@@ -704,6 +704,12 @@ Open: Backend `CLAUDE.md`, the root `CLAUDE.md` and `website/AGENTS.md` still li
 
 ## Verification log
 
+- 2026-11-30 (hosted dev, API 0.35.0, user sign-off 2026-11-27: "Yes, I'll run it"; runbook
+  [dev-deploy-0.35](plans/dev-deploy-0.35.md), pinned to `d224124`). Public checks (this session): `/api/v1/health` 200,
+  `/api/v1/health/ready` 200 `{"status":"ready"}`, `/api/docs/openapi.yaml` `version: 0.35.0`, `GET /v1/me/roles` and
+  `GET /v1/me/progress` with no token 401, an unsigned session-cookie-shaped token on `GET /v1/me/roles` 401,
+  `GET /v1/public/plane-of-the-day` 200. **Not yet recorded:** the server-side results of runbook steps 1 and 3 (admin key
+  present, 34 migrations, a clean start log). A real session cookie has not been tried on dev yet.
 - 2026-11-27 (local, Firebase session cookies, API 0.35.0; plan [session-cookies](plans/session-cookies.md), brief
   `../docs/briefs/backend-session-cookie-credential.md`, website plan D2/D3/S1). Plan gate: senior-lead and backend-expert,
   both "approve with changes", folded in. Built in four slices (verifier, revocation, wiring, contract); independent code review
