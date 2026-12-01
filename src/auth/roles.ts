@@ -19,6 +19,9 @@ import { accountRoles } from "../db/schema.js";
 
 const ROLES_KEY = "requiredRoles";
 
+/** Longest session-cookie lifetime (exp - iat) that still carries admin authority: 24 h (docs/plans/admin-session-refresh.md P3). */
+export const ADMIN_SESSION_MAX_SECONDS = 86_400;
+
 /** Roles that also need `email_verified === true` (and an email claim) in the verified token. */
 const VERIFIED_EMAIL_ROLES: ReadonlySet<AccountRole> = new Set(["photographer", "admin"]);
 
@@ -78,7 +81,10 @@ export class RolesService {
     return ACCOUNT_ROLES.filter((role) => found.has(role));
   }
 
-  /** Load the roles, record them on the request and enforce `required`. Throws 403 `forbidden`. */
+  /**
+   * Load the roles, record them on the request and enforce `required`. Throws 403 `forbidden`, or 401 `unauthorized` when only the
+   * session-cookie authority cap (docs/plans/admin-session-refresh.md P3/P4) stands between the caller and an admin-only route.
+   */
   async authorize(req: Request, required: readonly AccountRole[]): Promise<readonly AccountRole[]> {
     // A role route behind @Public() has no verified principal: refuse rather than guess.
     if (!req.principal) throw forbidden(required);
@@ -87,9 +93,20 @@ export class RolesService {
     if (req.anonymous !== false) throw forbidden(required);
     const rows = await this.activeRoles(req.principal);
     // The shared demo account holds no privileged role whatever the table says (ADR-0002 follow-up, incident 2026-11-04).
-    const active = isDemoPrincipal(this.config, req.principal) ? rows.filter((role) => !VERIFIED_EMAIL_ROLES.has(role)) : rows;
+    const uncapped = isDemoPrincipal(this.config, req.principal) ? rows.filter((role) => !VERIFIED_EMAIL_ROLES.has(role)) : rows;
+    // A session cookie lives up to 14 days, so it carries no admin authority unless it lives at most 24 h. A missing or non-numeric
+    // lifetime counts as too long (fail closed). `!(x <= n)` is also true for NaN.
+    const capped = req.credentialKind === "sessionCookie" && !(req.sessionLifetimeSeconds !== undefined && req.sessionLifetimeSeconds <= ADMIN_SESSION_MAX_SECONDS);
+    const active = capped ? uncapped.filter((role) => role !== "admin") : uncapped;
     req.roles = active;
-    if (!satisfiesRoles(required, active, { emailVerified: req.emailVerified, email: req.email })) throw forbidden(required);
+    const caller = { emailVerified: req.emailVerified, email: req.email };
+    if (!satisfiesRoles(required, active, caller)) {
+      // Only the cap refused an admin-only route: the website session is too old for it, so ask for a fresh sign-in (401), not a 403.
+      if (capped && required.length === 1 && required[0] === "admin" && satisfiesRoles(required, uncapped, caller)) {
+        throw new ApiError(401, "unauthorized", "Sign in required.", { "WWW-Authenticate": "Bearer" });
+      }
+      throw forbidden(required);
+    }
     return active;
   }
 }

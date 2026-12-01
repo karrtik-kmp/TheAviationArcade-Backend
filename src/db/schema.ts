@@ -3,6 +3,7 @@ import {
   bigint,
   boolean,
   check,
+  customType,
   date,
   doublePrecision,
   foreignKey,
@@ -20,6 +21,9 @@ import {
 import type {
   AccountRole,
   AdminAuditAction,
+  AdminRefreshFamilyState,
+  AdminRefreshRevokeReason,
+  AdminRefreshTokenState,
   StoredDocumentName,
   ContentSource,
   ContentStatus,
@@ -689,7 +693,7 @@ export const adminAudit = pgTable(
   (t) => [
     check(
       "admin_audit_action_check",
-      sql`${t.action} IN ('content_import', 'content_publish', 'content_edit', 'content_retire', 'content_restore', 'role_request', 'role_approve', 'role_reject', 'role_grant', 'role_revoke', 'role_block', 'role_unblock', 'role_email_edit', 'media_upload', 'media_version', 'media_edit', 'media_publish', 'media_withdraw', 'content_media_link', 'media_rights', 'media_import', 'store_product_create', 'store_product_edit', 'store_product_retire', 'store_product_restore', 'editorial_create', 'editorial_save', 'content_prepare', 'release_create', 'release_activate', 'release_restore', 'media_review', 'role_self_activate')`,
+      sql`${t.action} IN ('content_import', 'content_publish', 'content_edit', 'content_retire', 'content_restore', 'role_request', 'role_approve', 'role_reject', 'role_grant', 'role_revoke', 'role_block', 'role_unblock', 'role_email_edit', 'media_upload', 'media_version', 'media_edit', 'media_publish', 'media_withdraw', 'content_media_link', 'media_rights', 'media_import', 'store_product_create', 'store_product_edit', 'store_product_retire', 'store_product_restore', 'editorial_create', 'editorial_save', 'content_prepare', 'release_create', 'release_activate', 'release_restore', 'media_review', 'role_self_activate', 'refresh_reuse')`,
     ),
   ],
 );
@@ -1392,3 +1396,61 @@ export type ContentImportRow = typeof contentImports.$inferSelect;
 export type StoreProductRow = typeof storeProducts.$inferSelect;
 export type StoreTransactionRow = typeof storeTransactions.$inferSelect;
 export type StoreSubscriptionRow = typeof storeSubscriptions.$inferSelect;
+
+/** Raw bytes: node-postgres sends and returns a Buffer for bytea. */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
+
+/**
+ * The Admin's refresh-token families (docs/plans/admin-session-refresh.md R1, migration 0034). One row per family; `envelope` is the
+ * Admin's own encrypted Firebase refresh token (opaque here: never decrypted, never logged). No foreign key to `players`: an Admin
+ * account may have no player row. Timestamps come from the database clock (no defaults). Written only by src/admin-refresh/.
+ */
+export const adminRefreshFamilies = pgTable(
+  "admin_refresh_families",
+  {
+    familyId: uuid("family_id").primaryKey(),
+    principal: text("principal").notNull(),
+    envelope: bytea("envelope").notNull(),
+    state: text("state").$type<AdminRefreshFamilyState>().notNull(),
+    revokeReason: text("revoke_reason").$type<AdminRefreshRevokeReason>(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    absoluteExpiresAt: timestamp("absolute_expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    check("admin_refresh_families_principal_check", sql`length(${t.principal}) BETWEEN 1 AND 256 AND ${t.principal} LIKE 'firebase:%:_%'`),
+    check("admin_refresh_families_envelope_check", sql`octet_length(${t.envelope}) BETWEEN 1 AND 4096`),
+    check("admin_refresh_families_state_check", sql`${t.state} IN ('active', 'revoked')`),
+    check("admin_refresh_families_revoke_reason_check", sql`${t.revokeReason} IS NULL OR ${t.revokeReason} IN ('reused', 'signed_out', 'role_revoked', 'blocked', 'evicted')`),
+    check("admin_refresh_families_reason_rule_check", sql`(${t.state} = 'active') = (${t.revokeReason} IS NULL)`),
+    check("admin_refresh_families_revoked_at_rule_check", sql`(${t.state} = 'revoked') = (${t.revokedAt} IS NOT NULL)`),
+    check("admin_refresh_families_absolute_check", sql`${t.absoluteExpiresAt} > ${t.createdAt} AND ${t.absoluteExpiresAt} <= ${t.createdAt} + interval '14 days 5 minutes'`),
+    index("admin_refresh_families_principal_active").on(t.principal).where(sql`${t.state} = 'active'`),
+    index("admin_refresh_families_absolute").on(t.absoluteExpiresAt),
+  ],
+);
+
+/** One row per token of a family: only the SHA-256 of the opaque token is stored. Exactly one `current` row per family (partial unique index). */
+export const adminRefreshTokens = pgTable(
+  "admin_refresh_tokens",
+  {
+    tokenHash: bytea("token_hash").primaryKey(),
+    familyId: uuid("family_id")
+      .notNull()
+      .references(() => adminRefreshFamilies.familyId, { onDelete: "cascade" }),
+    state: text("state").$type<AdminRefreshTokenState>().notNull(),
+    successorHash: bytea("successor_hash"),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    idleExpiresAt: timestamp("idle_expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    check("admin_refresh_tokens_hash_check", sql`octet_length(${t.tokenHash}) = 32`),
+    check("admin_refresh_tokens_successor_hash_check", sql`${t.successorHash} IS NULL OR octet_length(${t.successorHash}) = 32`),
+    check("admin_refresh_tokens_state_check", sql`${t.state} IN ('current', 'used')`),
+    check("admin_refresh_tokens_used_rule_check", sql`(${t.state} = 'used') = (${t.successorHash} IS NOT NULL AND ${t.usedAt} IS NOT NULL)`),
+    uniqueIndex("admin_refresh_tokens_one_current").on(t.familyId).where(sql`${t.state} = 'current'`),
+    index("admin_refresh_tokens_family_idle").on(t.familyId, t.idleExpiresAt),
+  ],
+);

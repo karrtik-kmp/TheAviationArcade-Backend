@@ -33,6 +33,9 @@ import {
   TRIP_OUTCOMES,
   TRIP_STATUSES,
   UGS_LINK_EVENT_KINDS,
+  ADMIN_REFRESH_FAMILY_STATES,
+  ADMIN_REFRESH_REVOKE_REASONS,
+  ADMIN_REFRESH_TOKEN_STATES,
 } from "../src/db/enums.js";
 import { MEDIA_IMPORT_SOURCE_SYSTEMS } from "../src/content/media/media-import.js";
 import * as schema from "../src/db/schema.js";
@@ -98,6 +101,9 @@ export const EXPECTED_ENUM_CHECKS: Readonly<Record<string, readonly string[]>> =
   "store_subscriptions.store_subscriptions_store_check": STORES,
   "store_subscriptions.store_subscriptions_status_check": STORE_SUBSCRIPTION_STATUSES,
   "ugs_link_events.ugs_link_events_kind_check": UGS_LINK_EVENT_KINDS,
+  "admin_refresh_families.admin_refresh_families_state_check": ADMIN_REFRESH_FAMILY_STATES,
+  "admin_refresh_families.admin_refresh_families_revoke_reason_check": ADMIN_REFRESH_REVOKE_REASONS,
+  "admin_refresh_tokens.admin_refresh_tokens_state_check": ADMIN_REFRESH_TOKEN_STATES,
 };
 
 /**
@@ -123,6 +129,10 @@ const RULE_CHECKS: ReadonlySet<string> = new Set([
   "rounds.rounds_abandoned_at_check",
   // `jsonb_typeof(deck) = 'array' AND jsonb_array_length(deck) = 10`: a shape rule (migration 0030), tested in migration-0030.e2e.test.ts.
   "trip_decks.trip_decks_deck_check",
+  // `(state = 'active') = (revoke_reason IS NULL)` and the like (migration 0034): rules, tested in migration-0034.e2e.test.ts.
+  "admin_refresh_families.admin_refresh_families_reason_rule_check",
+  "admin_refresh_families.admin_refresh_families_revoked_at_rule_check",
+  "admin_refresh_tokens.admin_refresh_tokens_used_rule_check",
 ]);
 
 /** The quoted string literals of a CHECK expression, in order. Works on schema.ts text and on pg_get_constraintdef output. */

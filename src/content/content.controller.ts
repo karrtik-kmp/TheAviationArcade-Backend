@@ -19,6 +19,7 @@ import { MEDIA_ID_PATTERN } from "./item-media-id.js";
 import { preparationBody } from "./preparation/military-preparation.js";
 import type { PreparationBody } from "./preparation/military-preparation.js";
 import { XLSX_MIME } from "./xlsx.js";
+import { SessionCookieAllowed } from "../auth/session-cookie.decorator.js";
 
 // dryRun and confirm are the only query parameters; anything else, or a bad value, is a 400.
 // confirm is the planHash (sha256 hex) from a dry run of the same file.
@@ -99,6 +100,7 @@ export class ContentController {
    * dryRun=true plans only (200) and returns the planHash. Otherwise 201 on apply, 200 `replayed: true` for
    * bytes already imported. A client sheet that would update or retire stored items needs ?confirm=<planHash>.
    */
+  @SessionCookieAllowed()
   @Post(":module/imports")
   async importFile(
     @Principal() principal: string,
@@ -126,6 +128,7 @@ export class ContentController {
    * Per-rank Trip coverage of the module's approved items (B3 `tripCoverage`), optionally for a subset. Read-only,
    * so 200. A module with a mapping but no deal policy is 404 (the server does not deal it).
    */
+  @SessionCookieAllowed()
   @Post(":module/trip-coverage")
   @HttpCode(200)
   async tripCoverage(
@@ -147,6 +150,7 @@ export class ContentController {
     return this.content.tripCoverage(mapping.module, body?.itemIds);
   }
 
+  @SessionCookieAllowed()
   @Get(":module/items")
   async items(@Param("module") module: string) {
     mappingFor(module);
@@ -154,6 +158,7 @@ export class ContentController {
   }
 
   /** Edit one item in place (rank and/or the whole module payload). Optimistic on `version`; see ContentItemEditService. */
+  @SessionCookieAllowed()
   @Patch(":module/items/:id")
   async editItem(
     @Principal() principal: string,
@@ -166,6 +171,7 @@ export class ContentController {
   }
 
   /** Link (or with null unlink) the item's image. Optimistic on `expectedVersion`; see ContentItemEditService.setMedia. */
+  @SessionCookieAllowed()
   @Put(":module/items/:id/media")
   async linkMedia(
     @Principal() principal: string,
@@ -181,6 +187,7 @@ export class ContentController {
    * Save the Military preparation (stage, evidence and linked photo) of one item. Optimistic on `version`; Military only (any other
    * module is 404). See ContentItemEditService.prepare.
    */
+  @SessionCookieAllowed()
   @Put(":module/items/:id/preparation")
   async prepareItem(
     @Principal() principal: string,
@@ -192,6 +199,7 @@ export class ContentController {
     return this.edits.prepare(mapping.module, itemId(id), body, principal);
   }
 
+  @SessionCookieAllowed()
   @Post(":module/items/:id/retire")
   @HttpCode(200)
   async retireItem(
@@ -204,6 +212,7 @@ export class ContentController {
     return this.edits.setStatus(mapping.module, itemId(id), body.version, "retired", principal);
   }
 
+  @SessionCookieAllowed()
   @Post(":module/items/:id/restore")
   @HttpCode(200)
   async restoreItem(
@@ -216,6 +225,7 @@ export class ContentController {
     return this.edits.setStatus(mapping.module, itemId(id), body.version, "approved", principal);
   }
 
+  @SessionCookieAllowed()
   @Get(":module/export")
   async export(@Param("module") module: string, @Res({ passthrough: true }) res: Response) {
     const mapping = mappingFor(module);

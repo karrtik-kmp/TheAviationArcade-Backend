@@ -1,10 +1,27 @@
 openapi: 3.1.0
 info:
   title: Airplane Games backend API
-  version: 0.35.0
+  version: 0.36.0
   description: |
     Contract for the Unity client. The code is the source of truth; `test/openapi.e2e.test.ts` fails when
     this file and the code drift (routes, error codes, enums, sample responses).
+
+    **Changelog 0.36.0 (the Admin's session cookies and refresh-token store; docs/plans/admin-session-refresh.md; ADDITIVE for the game
+    and for every existing client; migration 0034).** **Session cookies on every Admin route:** the `firebaseSessionCookie` scheme is now
+    an alternative on every `/v1/admin` operation except `GET /v1/admin/me` (accounts, audit, content, documents, editorial, media
+    including review, publish and withdraw, role requests, store products, purchases and entitlements), plus the new register route.
+    No other `/v1/me/*` route takes a cookie. **24 h authority cap:** a session cookie whose lifetime (`exp - iat`) is over 86,400 s, or
+    has no lifetime, loses the `admin` role for that request (the account's row is untouched; `GET /v1/me/roles` still lists it). On an
+    admin-only route that answers 401 `unauthorized` (sign in again); on a route that also admits a photographer (the media desk) the
+    request continues as a non-admin: it passes only with an active `photographer` role, else 403 `forbidden`. ID tokens are not capped.
+    **Register:** `POST /v1/me/admin-refresh-families` (`registerAdminRefreshFamily`) records one refresh-token family at Admin
+    sign-in; the bearer must be a session cookie living 24 h or less (an ID token or a longer cookie is 401); a blocked account and the
+    shared demo account are 403; a duplicate family id or token hash is 409 new code `family_exists`. **Internal routes (tag `internal`,
+    for the Admin's server only):** `POST /v1/internal/admin-refresh/rotate`, `POST /v1/internal/admin-refresh/envelope` and
+    `POST /v1/internal/admin-refresh/families/{familyId}/revoke`. They answer only to a loopback caller with no proxy header and the
+    right `X-Internal-Key`; every other caller gets 404, as if the routes did not exist. A refused rotate or envelope call is 401 with a
+    `reason` beside `error`. New audit action `refresh_reuse` (actor `system:admin-refresh`). Migration 0034 adds two tables and widens
+    the audit CHECK. The Backend never decrypts the envelope and never mints a token.
 
     **Changelog 0.35.0 (Apple accounts and Firebase session cookies for the website; user ruling 2026-11-27;
     docs/plans/session-cookies.md; ADDITIVE: no request, response or game behaviour changes).** **Apple:** an `apple.com` ID token
@@ -450,6 +467,8 @@ info:
       instead of a build number and is exempt. That is a compatibility label, not a credential: the token is still verified, and the app
       must never send it.
     - Retry guidance: 503 and 429 carry `Retry-After` (seconds). Never retry any other 4xx unchanged.
+    - A session cookie that lives more than 24 h (or has no lifetime) carries no `admin` authority (0.36.0): 401 on admin-only routes, 403
+      on routes that also admit a photographer unless the caller holds `photographer`.
     - Admin routes (`/v1/admin/*`, tag `admin`) need the `admin` role and are called by the website admin, not the
       app: the verified principal must hold an ACTIVE `admin` row in the backend's `account_roles` table and the token's
       email must be verified (403 `forbidden` otherwise; Backend ADR-0002). Roles are read on every request, so a revoke
@@ -483,6 +502,8 @@ tags:
     description: Images with their licence, rights statement and description; upload, edit and publish for staff; batch reads of published images (signed-in and guest).
   - name: editorial
     description: Staff editorial desks (Aircraft Identifier, Plane of the Day) and the public Plane of the Day read.
+  - name: internal
+    description: The Admin's refresh-token routes. Loopback and `X-Internal-Key` only; 404 otherwise. Not for the game or the browser.
 
 paths:
   /v1/health:
@@ -743,6 +764,62 @@ paths:
         "413": { $ref: "#/components/responses/BodyRejected" }
         "415": { $ref: "#/components/responses/BodyRejected" }
         "426": { $ref: "#/components/responses/ClientUpdateRequired" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/me/admin-refresh-families:
+    post:
+      tags: [roles]
+      operationId: registerAdminRefreshFamily
+      summary: Register an Admin refresh-token family (Admin sign-in)
+      description: |
+        For the Admin's server at sign-in. The bearer must be a Firebase **session cookie** whose lifetime (`exp - iat`) is 24 h or
+        less; an ID token, a longer cookie or no lifetime is 401 (checked before the body is validated). The cookie is verified like any
+        other, revocation included. The principal comes from the cookie, never from the body. The shared demo account and an account
+        whose `photographer` row is `blocked` are 403 `forbidden`. Strict body: `familyId` a UUID (stored lower case), `tokenHash`
+        the lower-case hex SHA-256 of the 32 decoded token bytes, `envelope` canonical unpadded base64url of 1 to 4096 bytes (opaque to
+        the Backend: it is never decrypted), `absoluteExpiresAt` an ISO time with offset, in the future and at most 14 days and 5 minutes
+        ahead (otherwise 400). The first idle deadline is two days ahead, never past `absoluteExpiresAt`. A principal keeps at most 20
+        active families; past that the oldest is revoked (`evicted`). A duplicate `familyId` or `tokenHash` is 409 `family_exists`;
+        nothing is written. Needs no `X-Client-Version`.
+      security:
+        - firebaseSessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminRefreshRegisterRequest" }
+      responses:
+        "201":
+          description: The family is recorded.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminRefreshRegistered" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: "`forbidden`: the account is blocked, or it is the shared demo account. Nothing is written."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [forbidden]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: "`family_exists`: that `familyId` or `tokenHash` is already stored. Nothing was written."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [family_exists]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "413": { $ref: "#/components/responses/BodyRejected" }
+        "415": { $ref: "#/components/responses/BodyRejected" }
         "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
 
@@ -1731,6 +1808,9 @@ paths:
       description: |
         Admin only. All products in any status, with `title` (a staff label, never shown to players), `demo`, `status` and the
         `version` the edit routes check. Exempt from the client version gate.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: Every product.
@@ -1766,6 +1846,9 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/AdminStoreProductRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: The product as it is now (an edit, or no change).
@@ -1834,6 +1917,9 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/StoreProductVersionRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: The product as it is now.
@@ -1877,6 +1963,9 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/StoreProductVersionRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: The product as it is now.
@@ -1952,6 +2041,9 @@ paths:
           in: query
           required: false
           schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: A page of purchases (possibly none).
@@ -1980,6 +2072,9 @@ paths:
         player; 400 for a malformed principal or any query parameter. Exempt from the client version gate.
       parameters:
         - $ref: "#/components/parameters/AccountPrincipal"
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: The player's entitlements.
@@ -2125,6 +2220,9 @@ paths:
         `changes.attributionText`, `changes.sourceUrl` and `changes.licenceUrl`; staff typed `note` on role and content writes,
         `changes.description` on `content_publish`, `diff` values and `fileName`. `actor` is a principal, never an email or a name.
         Exempt from the client version gate.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: The newest audit events.
@@ -2165,6 +2263,9 @@ paths:
           in: query
           required: false
           schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: A page of rows.
@@ -2202,6 +2303,9 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/RoleDecisionRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: The row as it is now.
@@ -2241,6 +2345,9 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/RoleDecisionRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: The row as it is now.
@@ -2281,6 +2388,9 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/RoleDecisionRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: The row as it is now.
@@ -2333,6 +2443,9 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/AdminGrantRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: The row as it is now.
@@ -2371,6 +2484,9 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/AdminEmailEditRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: The row as it is now.
@@ -2481,6 +2597,9 @@ paths:
         content:
           application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
             schema: { type: string, format: binary }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: A dry-run plan, a dry run that would replay the latest import, or a replay of it.
@@ -2597,6 +2716,9 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/TripCoverageRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: Coverage per rank, in rank order.
@@ -2662,6 +2784,9 @@ paths:
         included (see `status`).
       parameters:
         - $ref: "#/components/parameters/ContentModule"
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: Items.
@@ -2706,6 +2831,9 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/ContentItemEditRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: "The item as it is now. `changed: false` means nothing was written (no version bump, no audit row)."
@@ -2770,6 +2898,9 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/ContentItemVersionRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: "The item as it is now. `changed: false` means nothing was written (no version bump, no audit row)."
@@ -2824,6 +2955,9 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/ContentItemVersionRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: "The item as it is now. `changed: false` means nothing was written (no version bump, no audit row)."
@@ -2874,6 +3008,9 @@ paths:
         linked image, `med-<n>`, or blank) are informational and are ignored on import; an export never retires anything.
       parameters:
         - $ref: "#/components/parameters/ContentModule"
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: The spreadsheet.
@@ -2902,6 +3039,9 @@ paths:
         version players are served (`publishedVersion`, null for `clipper-cards` before it was first sealed), the draft
         revision (`draftVersion`, 0 = no draft yet), whether a publish would change anything and the pending edits.
         Nothing here is visible to players until it is published.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: The three documents.
@@ -2972,6 +3112,9 @@ paths:
         content:
           application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
             schema: { type: string, format: binary }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: "A dry-run plan, or an apply of a sheet that changes nothing (`applied: false`)."
@@ -3066,6 +3209,9 @@ paths:
         differs per host), so identical content has the same digest on every host. `sourceHost` is the host of this request,
         informational only. Answers with `Content-Disposition: attachment; filename="faq-v<sourceVersion>.json"`. 404 `not_found`
         before the first publish.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: The export file.
@@ -3116,6 +3262,9 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/FaqImportRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: The draft after the import (without `body`; read the draft for the preview), as `PATCH` returns it.
@@ -3151,6 +3300,9 @@ paths:
         until the first publish. The FAQ is not in `GET /v1/admin/content/documents`.
       parameters:
         - $ref: "#/components/parameters/ContentDocumentNamePath"
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: The draft and the preview.
@@ -3213,6 +3365,9 @@ paths:
                 - { $ref: "#/components/schemas/ClipperCardsDraftEdit" }
                 - { $ref: "#/components/schemas/AircraftTagsDraftEdit" }
                 - { $ref: "#/components/schemas/FaqEditRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: The draft after the edit (without `body`; read the draft for the preview).
@@ -3254,6 +3409,9 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/ContentDraftVersion" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: The draft after the discard.
@@ -3315,6 +3473,9 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/ContentPublishRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "201":
           description: Published.
@@ -3842,6 +4003,9 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/MediaReviewRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: "The item as it is now (`review` set, replaced, or null after `decision: null`)."
@@ -3891,6 +4055,9 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/MediaRevisionRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: The item as it is now.
@@ -3945,6 +4112,9 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/MediaRevisionRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: The item as it is now.
@@ -3986,6 +4156,9 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/ContentItemMediaRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: "The item as it is now (with `mediaId`). `changed: false` means nothing was written."
@@ -4052,6 +4225,9 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/ContentItemPreparationRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: "The item as it is now. `changed: false` means nothing was written."
@@ -4105,6 +4281,9 @@ paths:
         (number descending) and `ownRankCounts` (per rank, non-retired items whose preparation is approved and current; non-blocking, C13).
       parameters:
         - $ref: "#/components/parameters/ContentModule"
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: The pointer, the releases and the counts.
@@ -4140,6 +4319,9 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/ReleaseUploadRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "201":
           description: The new release, status `uploaded`.
@@ -4206,6 +4388,9 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/ReleasePointerRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: The pointer and the newest releases as they are now.
@@ -4263,6 +4448,9 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/ReleasePointerRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: The pointer and the newest releases as they are now.
@@ -4494,6 +4682,9 @@ paths:
         `kind` is 404.
       parameters:
         - $ref: "#/components/parameters/EditorialKind"
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: Items.
@@ -4524,6 +4715,9 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/EditorialCreateRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "201":
           description: The new draft.
@@ -4577,6 +4771,9 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/EditorialSaveRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
       responses:
         "200":
           description: "The item as it is now. `changed: false` means nothing was written."
@@ -4604,6 +4801,133 @@ paths:
         "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
 
+  /v1/internal/admin-refresh/rotate:
+    post:
+      tags: [internal]
+      operationId: rotateAdminRefreshToken
+      summary: Exchange the current refresh token for its successor
+      description: |
+        Loopback and `X-Internal-Key` only; 404 `not_found` otherwise (the route looks absent). All of these must hold: the TCP peer is 127.0.0.1, ::1 or ::ffff:127.0.0.1; no `X-Forwarded-For`, `X-Real-IP` or `Forwarded` header (even an empty one); `X-Internal-Key` equals the environment's key. A caller that fails them is not counted and gets the same 404 as an unknown path. No bearer token. These routes do not count against the player rate limit or the client version gate; they have their own 600 per minute bucket (429 `rate_limited` with `Retry-After`). Not for browsers or the game.
+
+        Strict body: `token` (43 base64url characters, canonical) and `successorHash` (lower-case hex SHA-256 of the successor's 32 bytes;
+        equal to the token's own hash is 400). Possession of the token is the credential. A `current` token of an active, unexpired family
+        becomes `used` and the successor becomes `current`; the answer carries the family's envelope (never decrypted here) and the
+        `uid` for the Admin to mint a session. The same call repeated within 60 s with the same `successorHash`, while the successor is
+        still `current`, gets the same answer. Any other use of a `used` token (later, another successor, successor already rotated)
+        revokes the whole family and is 401 with reason `reused`. The idle deadline moves to two days ahead, never past the absolute one.
+      security:
+        - internalKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminRefreshRotateRequest" }
+      responses:
+        "200":
+          description: The successor is current.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminRefreshRenewal" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401":
+          description: |
+            The token cannot be used. `reason` says why: `idle_expired` (not used for two days), `absolute_expired` (past the family's absolute deadline),
+            `revoked` (signed out or ended by an account change), `unknown` (no such token) or `reused` (an old token was presented).
+            For a rotate, `reused` and `revoked` after a reuse mean the whole family was just revoked and a `refresh_reuse` audit row written;
+            that revocation is kept. Never retry unchanged.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+            WWW-Authenticate: { $ref: "#/components/headers/WWWAuthenticate" }
+          x-error-codes: [unauthorized]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminRefreshRefusal" }
+        "404": { $ref: "#/components/responses/UnknownRoute" }
+        "413": { $ref: "#/components/responses/BodyRejected" }
+        "415": { $ref: "#/components/responses/BodyRejected" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/internal/admin-refresh/envelope:
+    post:
+      tags: [internal]
+      operationId: updateAdminRefreshEnvelope
+      summary: Replace the family's envelope
+      description: |
+        Loopback and `X-Internal-Key` only; 404 `not_found` otherwise (the route looks absent). All of these must hold: the TCP peer is 127.0.0.1, ::1 or ::ffff:127.0.0.1; no `X-Forwarded-For`, `X-Real-IP` or `Forwarded` header (even an empty one); `X-Internal-Key` equals the environment's key. A caller that fails them is not counted and gets the same 404 as an unknown path. No bearer token. These routes do not count against the player rate limit or the client version gate; they have their own 600 per minute bucket (429 `rate_limited` with `Retry-After`). Not for browsers or the game.
+
+        Strict body: `token` (the family's `current` token) and `envelope` (canonical unpadded base64url, 1 to 4096 bytes). Only the
+        current token of an active, unexpired family may replace the envelope; an old (`used`) token is refused with reason `reused`
+        and nothing is revoked.
+      security:
+        - internalKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminRefreshEnvelopeRequest" }
+      responses:
+        "204":
+          description: The envelope was replaced.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401":
+          description: |
+            The token cannot be used for this. `reason` says why: `idle_expired` (not used for two days), `absolute_expired` (past the family's absolute deadline),
+            `revoked` (signed out or ended by an account change), `unknown` (no such token) or `reused` (an old token was presented).
+            For a rotate, `reused` and `revoked` after a reuse mean the whole family was just revoked and a `refresh_reuse` audit row written;
+            that revocation is kept. Never retry unchanged.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+            WWW-Authenticate: { $ref: "#/components/headers/WWWAuthenticate" }
+          x-error-codes: [unauthorized]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminRefreshRefusal" }
+        "404": { $ref: "#/components/responses/UnknownRoute" }
+        "413": { $ref: "#/components/responses/BodyRejected" }
+        "415": { $ref: "#/components/responses/BodyRejected" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/internal/admin-refresh/families/{familyId}/revoke:
+    post:
+      tags: [internal]
+      operationId: revokeAdminRefreshFamily
+      summary: Sign out (revoke a family)
+      description: |
+        Loopback and `X-Internal-Key` only; 404 `not_found` otherwise (the route looks absent). All of these must hold: the TCP peer is 127.0.0.1, ::1 or ::ffff:127.0.0.1; no `X-Forwarded-For`, `X-Real-IP` or `Forwarded` header (even an empty one); `X-Internal-Key` equals the environment's key. A caller that fails them is not counted and gets the same 404 as an unknown path. No bearer token. These routes do not count against the player rate limit or the client version gate; they have their own 600 per minute bucket (429 `rate_limited` with `Retry-After`). Not for browsers or the game.
+
+        No body. Marks an active family `revoked` (reason `signed_out`). Idempotent: 204 also for an unknown or already ended family, and
+        a family revoked for reuse keeps its reason. Anyone holding the internal key can revoke a family whose id they know.
+      security:
+        - internalKey: []
+      parameters:
+        - name: familyId
+          in: path
+          required: true
+          description: The family id (UUID). Anything else is 400.
+          schema: { type: string, format: uuid }
+      responses:
+        "204":
+          description: The family is revoked or was never active. Nothing else is said.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/UnknownRoute" }
+        "413": { $ref: "#/components/responses/BodyRejected" }
+        "415": { $ref: "#/components/responses/BodyRejected" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
 components:
   securitySchemes:
     firebaseBearer:
@@ -4619,10 +4943,19 @@ components:
       bearerFormat: JWT
       description: |
         A Firebase session cookie value (website only; issuer `https://session.firebase.google.com/<projectId>`), sent as
-        `Authorization: Bearer`. Offered as an alternative to `firebaseBearer` on exactly nine operations (the role, progress and
-        media routes the website calls); on any other route it is 401. Providers password, google.com and apple.com only. The server
+        `Authorization: Bearer`. Offered as an alternative to `firebaseBearer` on `GET /v1/me/roles`, `POST /v1/me/roles/photographer`,
+        `GET /v1/me/progress` and every `/v1/admin` operation except `GET /v1/admin/me` (0.36.0), and alone on `POST /v1/me/admin-refresh-families`;
+        on any other route it is 401. **A cookie that lives more than 24 h (`exp - iat` over 86,400 s) or has no lifetime carries no `admin`
+        authority:** 401 on admin-only routes, and on the media desk it works only for an account that holds `photographer`. Providers password, google.com and apple.com only. The server
         looks the account up on every request (cached up to 60 s): disabled or revoked is 401; Google or the server's Firebase Admin
         credential unavailable is 503 `auth_unavailable`. Game clients keep using `firebaseBearer`.
+    internalKey:
+      type: apiKey
+      in: header
+      name: X-Internal-Key
+      description: |
+        The per-environment shared secret of the Admin's server, for `/v1/internal/**` only. Valid only from a loopback socket with no proxy
+        header; otherwise the route answers 404. Not a user credential: it names no account.
 
   parameters:
     XClientVersion:
@@ -4818,7 +5151,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     Unauthorized:
-      description: Missing, malformed, expired or wrongly issued token.
+      description: Missing, malformed, expired or wrongly issued token; a session cookie on a route that does not take one; or (0.36.0) a session cookie that lives more than 24 h on an admin-only route.
       headers:
         X-Request-Id: { $ref: "#/components/headers/XRequestId" }
         Cache-Control: { $ref: "#/components/headers/NoStore" }
@@ -4837,7 +5170,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     Forbidden:
-      description: Signed in, but without the required ACTIVE role in `account_roles`, or the role needs a verified email and the token's is not (Backend ADR-0002); or an admin who does not own the item on an owner-only route (new file version, rights statement).
+      description: Signed in, but without the required ACTIVE role in `account_roles` (a session cookie over 24 h counts as holding no `admin` role, so on a route that also admits a photographer it needs `photographer`), or the role needs a verified email and the token's is not (Backend ADR-0002); or an admin who does not own the item on an owner-only route (new file version, rights statement).
       headers:
         X-Request-Id: { $ref: "#/components/headers/XRequestId" }
         Cache-Control: { $ref: "#/components/headers/NoStore" }
@@ -5180,6 +5513,7 @@ components:
                 - callsign_invalid
                 - callsign_taken
                 - callsign_change_too_soon
+                - family_exists
             message:
               type: string
               description: For logs, not for display or logic.
@@ -5208,8 +5542,8 @@ components:
         action:
           type: string
           description: One of the audit actions; the list is pinned to `ADMIN_AUDIT_ACTIONS` by a test.
-          enum: [content_import, content_publish, content_edit, content_retire, content_restore, role_request, role_approve, role_reject, role_grant, role_revoke, role_block, role_unblock, role_email_edit, media_upload, media_version, media_edit, media_publish, media_withdraw, content_media_link, media_rights, media_import, store_product_create, store_product_edit, store_product_retire, store_product_restore, editorial_create, editorial_save, content_prepare, release_create, release_activate, release_restore, media_review, role_self_activate]
-        actor: { type: string, description: "The stored actor string as-is: `firebase:<project>:<uid>`, `operator:<os user>`, `system:signup` or `system:self-serve-0031`. Never an email or a name." }
+          enum: [content_import, content_publish, content_edit, content_retire, content_restore, role_request, role_approve, role_reject, role_grant, role_revoke, role_block, role_unblock, role_email_edit, media_upload, media_version, media_edit, media_publish, media_withdraw, content_media_link, media_rights, media_import, store_product_create, store_product_edit, store_product_retire, store_product_restore, editorial_create, editorial_save, content_prepare, release_create, release_activate, release_restore, media_review, role_self_activate, refresh_reuse]
+        actor: { type: string, description: "The stored actor string as-is: `firebase:<project>:<uid>`, `operator:<os user>`, `system:signup`, `system:self-serve-0031` or `system:admin-refresh` (the Admin's refresh store, action `refresh_reuse`, entity = the principal, detail `{ familyId }`). Never an email or a name." }
         detail:
           type: object
           additionalProperties: true
@@ -6063,6 +6397,59 @@ components:
         callsign: { type: string, pattern: "^[A-Z0-9]{3,16}$" }
         claimedAt: { type: string, format: date-time, description: When the current Callsign was claimed (database clock). }
         changed: { type: boolean, description: False when the caller already held this Callsign (nothing written). }
+    AdminRefreshRegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [familyId, tokenHash, envelope, absoluteExpiresAt]
+      properties:
+        familyId: { type: string, format: uuid, description: A new family id chosen by the Admin; stored lower case. }
+        tokenHash: { type: string, pattern: "^[0-9a-f]{64}$", description: Lower-case hex SHA-256 of the first token's 32 decoded bytes. }
+        envelope:
+          type: string
+          pattern: "^[A-Za-z0-9_-]+$"
+          minLength: 1
+          maxLength: 5462
+          description: Canonical unpadded base64url of 1 to 4096 bytes. Opaque to the Backend; it is never decrypted, logged or returned except to the internal rotate call.
+        absoluteExpiresAt: { type: string, format: date-time, description: With an offset. In the future and at most 14 days and 5 minutes ahead. }
+    AdminRefreshRegistered:
+      type: object
+      additionalProperties: false
+      required: [familyId, idleExpiresAt, absoluteExpiresAt]
+      properties:
+        familyId: { type: string, format: uuid }
+        idleExpiresAt: { type: string, format: date-time, description: Two days after registration, never past `absoluteExpiresAt`. }
+        absoluteExpiresAt: { type: string, format: date-time }
+    AdminRefreshRotateRequest:
+      type: object
+      additionalProperties: false
+      required: [token, successorHash]
+      properties:
+        token: { type: string, pattern: "^[A-Za-z0-9_-]{43}$", description: The current token, canonical base64url of 32 bytes. Never logged. }
+        successorHash: { type: string, pattern: "^[0-9a-f]{64}$", description: Lower-case hex SHA-256 of the successor's 32 decoded bytes. Not the token's own hash. }
+    AdminRefreshRenewal:
+      type: object
+      additionalProperties: false
+      required: [uid, familyId, envelope, idleExpiresAt, absoluteExpiresAt]
+      properties:
+        uid: { type: string, description: The Firebase uid of the family's account (this project's principal, without the prefix). }
+        familyId: { type: string, format: uuid }
+        envelope: { type: string, pattern: "^[A-Za-z0-9_-]+$", description: The family's current envelope, exactly as stored. }
+        idleExpiresAt: { type: string, format: date-time }
+        absoluteExpiresAt: { type: string, format: date-time }
+    AdminRefreshEnvelopeRequest:
+      type: object
+      additionalProperties: false
+      required: [token, envelope]
+      properties:
+        token: { type: string, pattern: "^[A-Za-z0-9_-]{43}$" }
+        envelope: { type: string, pattern: "^[A-Za-z0-9_-]+$", minLength: 1, maxLength: 5462 }
+    AdminRefreshRefusal:
+      type: object
+      additionalProperties: false
+      required: [error, reason]
+      properties:
+        error: { $ref: "#/components/schemas/Error/properties/error" }
+        reason: { type: string, enum: [idle_expired, absolute_expired, revoked, unknown, reused], description: Why the refresh token was refused. }
     CallsignChangeTooSoon:
       type: object
       additionalProperties: false

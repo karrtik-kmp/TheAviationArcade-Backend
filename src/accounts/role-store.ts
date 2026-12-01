@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger, Optional } from "@nestjs/common";
 import { and, asc, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
+import { deleteFamiliesOf, revokeFamiliesOf } from "../admin-refresh/families.js";
 import { ApiError } from "../common/errors.js";
 import { APP_CONFIG } from "../config/config.module.js";
 import type { AppConfig } from "../config/config.module.js";
@@ -342,6 +343,8 @@ export class RoleStore {
         .returning();
       if (!row) throw new Error("Role update was not stored."); // the lock makes this unreachable
       await audit(tx, { actor: actorName(actor), action: transition.action, principal, role, from: snapshot(current), to: snapshot(row), note, at });
+      // An admin whose admin role ends loses every Admin refresh family (docs/plans/admin-session-refresh.md R7), in this transaction.
+      if (role === "admin") await revokeFamiliesOf(tx, principal, "role_revoked");
       return { ok: true, row };
     });
   }
@@ -545,6 +548,8 @@ export class RoleStore {
         note,
         at,
       });
+      // A blocked account loses every Admin refresh family (R7), in this transaction.
+      if (blocking) await revokeFamiliesOf(tx, principal, "blocked");
       return { ok: true, row };
     });
   }
@@ -595,7 +600,7 @@ export class RoleStore {
    * Account deletion: clear the emails kept on role rows (a photographer's request email, an admin's typed email). Role rows and
    * audit rows stay (ADR-0002, decision 1); no state change; it bumps `revision` and `updated_at` (database clock) so an editor holding the old row is fenced.
    * It takes the role lock like every other role write: a decision that read the row before the bump would otherwise find its
-   * revision-fenced UPDATE matching nothing and fail with a 500 instead of waiting. Idempotent.
+   * revision-fenced UPDATE matching nothing and fail with a 500 instead of waiting. Idempotent. Also deletes the account's Admin refresh families.
    */
   async clearEmails(principal: string): Promise<void> {
     await this.database.withTransaction(async (tx) => {
@@ -605,6 +610,8 @@ export class RoleStore {
         .update(accountRoles)
         .set({ requestEmail: null, grantEmail: null, updatedAt: at, revision: sql`${accountRoles.revision} + 1` })
         .where(and(eq(accountRoles.principal, principal), or(isNotNull(accountRoles.requestEmail), isNotNull(accountRoles.grantEmail))));
+      // The Admin's refresh envelopes are the account's encrypted Firebase refresh tokens: they go with the account (R7). Runs with no player row too.
+      await deleteFamiliesOf(tx, principal);
     });
   }
 

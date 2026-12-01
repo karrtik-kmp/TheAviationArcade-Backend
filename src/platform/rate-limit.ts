@@ -3,6 +3,7 @@ import type { ExecutionContext } from "@nestjs/common";
 import { ThrottlerGuard } from "@nestjs/throttler";
 import type { ThrottlerLimitDetail, ThrottlerModuleOptions, ThrottlerStorage } from "@nestjs/throttler";
 import type { Request } from "express";
+import { INTERNAL_ONLY } from "../admin-refresh/internal-access.js";
 import { ApiError } from "../common/errors.js";
 import type { AppConfig } from "../config/config.module.js";
 
@@ -74,7 +75,9 @@ export function throttlerOptions(
 @Injectable()
 export class RateLimitGuard extends ThrottlerGuard {
   protected override async shouldSkip(context: ExecutionContext): Promise<boolean> {
-    return alreadyCounted(context.switchToHttp().getRequest<object>());
+    // The internal admin-refresh routes are counted in their own bucket by the access middleware (src/admin-refresh/internal-access.ts), not here.
+    const internal = this.reflector.getAllAndOverride<boolean | undefined>(INTERNAL_ONLY, [context.getHandler(), context.getClass()]);
+    return internal === true || alreadyCounted(context.switchToHttp().getRequest<object>());
   }
 
   protected override async getTracker(req: Record<string, any>): Promise<string> {

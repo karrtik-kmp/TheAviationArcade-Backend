@@ -10,6 +10,7 @@ import { SkipClientVersion } from "../../platform/client-version.js";
 import { MEDIA_ID_PATTERN, parseMediaId } from "../item-media-id.js";
 import { isEditorialKind, parseEditorialId } from "./editorial-rules.js";
 import { EditorialService } from "./editorial.service.js";
+import { SessionCookieAllowed } from "../../auth/session-cookie.decorator.js";
 
 // Structure only (strict: an unknown key such as `imageUrl` is a 400). The VALUES (lengths, distractor count, rank, handle) are
 // checked by normaliseEditorialData and answer 422 with the reasons. Every key is required: a save replaces the whole state.
@@ -53,12 +54,14 @@ function kindOf(kind: string): EditorialKind {
 export class EditorialAdminController {
   constructor(private readonly editorial: EditorialService) {}
 
+  @SessionCookieAllowed()
   @Get(":kind/items")
   async items(@Param("kind") kind: string) {
     return { items: await this.editorial.list(kindOf(kind)) };
   }
 
   /** 201 `{ item }`: a draft v1 for a published photo. */
+  @SessionCookieAllowed()
   @Post(":kind/items")
   async create(
     @Principal() principal: string,
@@ -72,6 +75,7 @@ export class EditorialAdminController {
   }
 
   /** 200 `{ changed, item }`. Optimistic on `version`; see EditorialService.save. */
+  @SessionCookieAllowed()
   @Put(":kind/items/:id")
   async save(
     @Principal() principal: string,

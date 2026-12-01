@@ -790,6 +790,38 @@ Open: Backend `CLAUDE.md`, the root `CLAUDE.md` and `website/AGENTS.md` still li
 
 ## Verification log
 
+- 2026-12-01 (local, API 0.36.0: Admin session cookies with a 24 h cap by authority, and the Admin refresh-token store; plan
+  [admin-session-refresh](plans/admin-session-refresh.md), briefs `../docs/briefs/backend-session-cookie-credential.md` item 3
+  and `../docs/briefs/backend-admin-refresh-tokens.md`). Plan gate approved with changes, folded in. User rulings: internal
+  routes by shared secret, the staff photographer-desk regression accepted, blocked and demo accounts refused at register.
+  Built in three slices: cap and allowlist; refresh store and migration 0034; contract and docs. Independent code review:
+  "ship after fixes". Its two should-fix items and six nits were all fixed:
+  - the production internal mount is now tested, with an oversized forwarded body answering 404, not 413;
+  - the hosted API docs hide the `internal` routes;
+  - eviction counts only live families;
+  - one shared 24 h constant;
+  - wording, a vacuous check and unscoped test deletes fixed.
+  `yaml` moved to `dependencies`: deploys prune dev dependencies, and the docs filter needs it at runtime.
+
+  Results:
+  - `npm run typecheck`: clean.
+  - `npx vitest run`: 1509/1510. The one failure is the known `dealer.test` military-v1 (`mil-a7`), left for the dealer contract wave.
+  - The wave's e2e files (`admin-refresh`, `admin-refresh-internal`, `api-docs`, `openapi`, `session-cap`, `session-cookie`,
+    `migration-0034`): 156/156.
+  - Full `npm run test:e2e` on a private database: 1546/1623 passed, 18 failed, 59 skipped. Every failure is a 30 s timeout or a
+    503 from the 5 s pool connect in lock and concurrency tests (`trips`, `editorial`, `api.test`, `schema-hardening-media`,
+    migration tests). Re-run, a different set failed; run alone, some passed.
+  - The same four files at the previous commit (`a302aa5`, exported to a scratch folder, own database) also failed 4/212 the same
+    way. So this load flakiness predates the wave. Another project's Postgres container was busy on the machine.
+  - No clean full e2e pass was obtained.
+
+  Not done:
+  - hosted dev (runbook [dev-deploy-0.36](plans/dev-deploy-0.36.md), needs the user's sign-off, the key file and the nginx deny);
+  - a real Admin cookie and refresh round trip.
+- 2026-12-01 (user ruling, no code): the short Trainee decks (Military Trainee 5 questions, Airport Spotter Trainee 4) are
+  playable on **dev only**, behind a dev-only server switch (default off). Production keeps those ranks locked until the user
+  rules. Built in the dealer contract wave; the contract gives each deck's size and whether it is playable.
+
 - 2026-12-01 (docs only): user ruling recorded: hosted dev keeps `mil-a7` as is until Josh answers Q10; Q10 reworded to ask
   directly whether `MA_B1b_102326_1.jpg` is genuinely a B-1B. No code, no test, no dev change.
 

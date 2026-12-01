@@ -1,6 +1,7 @@
 import express from "express";
 import type { NextFunction, Request, Response } from "express";
 import type { NestExpressApplication } from "@nestjs/platform-express";
+import { internalAccess } from "./admin-refresh/internal-access.js";
 import { SessionRevocation } from "./accounts/session-revocation.js";
 import { authenticate } from "./auth/authenticate.js";
 import { RolesService } from "./auth/roles.js";
@@ -46,7 +47,7 @@ function roleBodyReader(
   app: NestExpressApplication,
   required: readonly AccountRole[],
   read: (req: Request, res: Response, next: NextFunction) => void,
-  /** True only for the media upload reader: a Firebase session cookie may authenticate it (docs/plans/session-cookies.md C8). */
+  /** True for every reader: a Firebase session cookie may authenticate it, subject to the 24 h admin cap in RolesService.authorize (docs/plans/admin-session-refresh.md P6). */
   sessionCookies = false,
 ) {
   return (req: Request, res: Response, next: NextFunction): void => {
@@ -56,7 +57,7 @@ function roleBodyReader(
     const storage = app.get<ThrottlerStorage>(ThrottlerStorage);
     // Same order as the guard (C6): verify, cookie rules, count (cookies), Admin key, revocation. A revoked cookie is refused before any byte is read.
     authenticate(token, { config, revocation: app.get(SessionRevocation), storage }, req, sessionCookies).then(
-      ({ identity, kind }) => {
+      ({ identity, kind, sessionLifetimeSeconds }) => {
         // A throwaway view of the request: the guards set the real identity later from the same token.
         const probe = {
           principal: identity.principal,
@@ -64,6 +65,7 @@ function roleBodyReader(
           emailVerified: identity.emailVerified,
           anonymous: identity.anonymous,
           credentialKind: kind,
+          sessionLifetimeSeconds,
         } as Request;
         // Count the request against the rate limit first, exactly as RateLimitGuard would (it then skips this request), so a
         // caller refused below is still counted and a flood of refusals cannot run unlimited role queries. A session cookie was
@@ -91,8 +93,12 @@ function roleBodyReader(
  *
  * `apiDocs` (off by default here; on locally by default, and on the hosted dev instance only with API_DOCS=true on a _dev
  * database) serves Swagger UI for docs/openapi.yaml at /docs/ (/docs redirects); see src/platform/api-docs.ts.
+ * `internalLimitPerMin` overrides the internal bucket's 600 a minute (tests only).
  */
-export function configureApp(app: NestExpressApplication, options: { trustProxy?: false | number; apiDocs?: { specPath: string } } = {}): void {
+export function configureApp(
+  app: NestExpressApplication,
+  options: { trustProxy?: false | number; apiDocs?: { specPath: string }; internalLimitPerMin?: number } = {},
+): void {
   app.set("trust proxy", options.trustProxy ?? false);
   // First, so even a rejected body is logged and carries a request id.
   app.use(requestContext);
@@ -111,10 +117,12 @@ export function configureApp(app: NestExpressApplication, options: { trustProxy?
   // Default headers, and no X-Powered-By. Before the body parser so a 413 carries them too.
   app.useSecurityHeaders();
   if (options.apiDocs) mountApiDocs(app, options.apiDocs);
-  app.use("/v1/admin/content/:module/imports", roleBodyReader(app, ["admin"], readXlsx));
-  app.use("/v1/admin/content/documents/field-awards/imports", roleBodyReader(app, ["admin"], readXlsx));
-  app.use("/v1/admin/content/:module/trip-coverage", roleBodyReader(app, ["admin"], readCoverageJson));
-  app.use("/v1/admin/content/documents/faq/import", roleBodyReader(app, ["admin"], readFaqImportJson));
+  // The Admin refresh routes: loopback, no proxy header, X-Internal-Key, else 404 (docs/plans/admin-session-refresh.md R6). Ahead of the body parser and every guard.
+  app.use("/v1/internal", internalAccess(app, options.internalLimitPerMin === undefined ? {} : { limitPerMin: options.internalLimitPerMin }));
+  app.use("/v1/admin/content/:module/imports", roleBodyReader(app, ["admin"], readXlsx, true));
+  app.use("/v1/admin/content/documents/field-awards/imports", roleBodyReader(app, ["admin"], readXlsx, true));
+  app.use("/v1/admin/content/:module/trip-coverage", roleBodyReader(app, ["admin"], readCoverageJson, true));
+  app.use("/v1/admin/content/documents/faq/import", roleBodyReader(app, ["admin"], readFaqImportJson, true));
   // Media upload: raw JPEG/PNG, 5 MB, photographer (admins pass). Only two exact paths: the collection ("/") and a well-formed
   // item's "/med-<n>/versions"; every other sub-route keeps the 16 KB JSON rule.
   const readMediaUpload = roleBodyReader(app, ["photographer"], readImage, true);

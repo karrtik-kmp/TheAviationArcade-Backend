@@ -7,6 +7,7 @@ import { SkipClientVersion } from "../../platform/client-version.js";
 import { RELEASE_MODULE, pointerBody, uploadBody } from "./release-rules.js";
 import type { PointerBody, UploadBody } from "./release-rules.js";
 import { ReleaseStore } from "./release-store.js";
+import { SessionCookieAllowed } from "../../auth/session-cookie.decorator.js";
 
 /** Only the Military module has releases; any other module (or an unknown name) is a 404, like an unknown route. */
 function militaryOnly(module: string): void {
@@ -29,12 +30,14 @@ function releaseNumber(raw: string): number {
 export class ReleasesController {
   constructor(private readonly releases: ReleaseStore) {}
 
+  @SessionCookieAllowed()
   @Get(":module/releases")
   async list(@Param("module") module: string) {
     militaryOnly(module);
     return this.releases.list();
   }
 
+  @SessionCookieAllowed()
   @Post(":module/releases")
   async upload(
     @Principal() principal: string,
@@ -46,6 +49,7 @@ export class ReleasesController {
   }
 
   // `restore` is a different path shape from `:version/activate`, so the two never compete for a request.
+  @SessionCookieAllowed()
   @Post(":module/releases/restore")
   @HttpCode(200)
   async restore(
@@ -57,6 +61,7 @@ export class ReleasesController {
     return this.releases.restore(body.expectedPointerVersion, body.note, principal);
   }
 
+  @SessionCookieAllowed()
   @Post(":module/releases/:version/activate")
   @HttpCode(200)
   async activate(

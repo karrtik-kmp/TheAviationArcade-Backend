@@ -35,6 +35,18 @@ describe("verifyCredential: session cookies", () => {
     expect(identity.emailVerified).toBe(true);
   });
 
+  it("reports exp - iat as sessionLifetimeSeconds for a cookie (exact boundary values), none for an ID token", async () => {
+    // signedSessionCookie: iat = now + iat, exp = now + exp.
+    const exactly = await verify(await signedSessionCookie(key, PROJECT, { iat: -60, exp: 86_340 }));
+    expect(exactly.sessionLifetimeSeconds).toBe(86_400);
+    const over = await verify(await signedSessionCookie(key, PROJECT, { iat: -60, exp: 86_341 }));
+    expect(over.sessionLifetimeSeconds).toBe(86_401);
+    const emulated = await verifyCredential(emulatorSessionCookie("uid-5", DEMO, "password", { lifetimeSeconds: 3600 }), { projectId: DEMO, emulator: true });
+    expect(emulated.sessionLifetimeSeconds).toBe(3600);
+    const id = await verifyCredential(emulatorToken("uid-9", DEMO), { projectId: DEMO, emulator: true });
+    expect(id.sessionLifetimeSeconds).toBeUndefined();
+  });
+
   it("reports kind idToken for an ID token", async () => {
     const { identity, kind } = await verifyCredential(emulatorToken("uid-9", DEMO), { projectId: DEMO, emulator: true });
     expect(kind).toBe("idToken");

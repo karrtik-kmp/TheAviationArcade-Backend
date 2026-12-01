@@ -262,6 +262,7 @@ export class MediaController {
   }
 
   @Roles("admin")
+  @SessionCookieAllowed()
   @Post(":mediaId/publish")
   @HttpCode(200)
   publish(
@@ -275,6 +276,7 @@ export class MediaController {
 
   /** Admin: send a photo back (`changes_requested`), decline an unverified one, or withdraw the decision (`decision: null`); see MediaService.review. */
   @Roles("admin")
+  @SessionCookieAllowed()
   @Post(":mediaId/review")
   @HttpCode(200)
   review(
@@ -287,6 +289,7 @@ export class MediaController {
   }
 
   @Roles("admin")
+  @SessionCookieAllowed()
   @Post(":mediaId/withdraw")
   @HttpCode(200)
   withdraw(

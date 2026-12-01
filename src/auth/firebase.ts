@@ -350,6 +350,12 @@ export function sessionCookieKeys(options: SessionKeyOptions = {}): JWTVerifyGet
 
 const defaultSessionKeys = sessionCookieKeys();
 
+/** A verified credential. `sessionLifetimeSeconds` (exp - iat) is set for a session cookie only (docs/plans/admin-session-refresh.md P2). */
+export type VerifiedCredential = { identity: FirebaseIdentity; kind: CredentialKind; sessionLifetimeSeconds?: number };
+
+/** exp - iat of claims validateIdentity already proved to be numbers (a cookie that reaches here has both). */
+const lifetimeOf = (claims: JWTPayload): number => (claims.exp as number) - (claims.iat as number);
+
 /**
  * Verify a website credential: a Firebase ID token or a Firebase session cookie. The unverified `iss` only chooses the path (exact
  * match on the session issuer); each path then verifies with its own fixed issuer, key set and RS256 only. Key parameters are for
@@ -359,7 +365,7 @@ export async function verifyCredential(
   token: string,
   options: FirebaseTokenOptions,
   keysForTests?: { idToken?: JWTVerifyGetKey; sessionCookie?: JWTVerifyGetKey },
-): Promise<{ identity: FirebaseIdentity; kind: CredentialKind }> {
+): Promise<VerifiedCredential> {
   if (token.length === 0 || token.length > 24_000 || !options.projectId.trim()) return invalidToken();
   let unverifiedIssuer: unknown;
   try {
@@ -385,7 +391,8 @@ export async function verifyCredential(
     } catch {
       return invalidToken();
     }
-    return { identity: validateIdentity(claims, options.projectId, false, "sessionCookie"), kind: "sessionCookie" };
+    const identity = validateIdentity(claims, options.projectId, false, "sessionCookie");
+    return { identity, kind: "sessionCookie", sessionLifetimeSeconds: lifetimeOf(claims) };
   }
   if (header.alg !== "RS256") return invalidToken();
   try {
@@ -396,7 +403,8 @@ export async function verifyCredential(
       requiredClaims: ["sub", "iat", "exp", "auth_time"],
       clockTolerance: 0,
     });
-    return { identity: validateIdentity(payload, options.projectId, false, "sessionCookie"), kind: "sessionCookie" };
+    const identity = validateIdentity(payload, options.projectId, false, "sessionCookie");
+    return { identity, kind: "sessionCookie", sessionLifetimeSeconds: lifetimeOf(payload) };
   } catch (error) {
     if (error instanceof InvalidTokenError || error instanceof AuthUnavailableError) throw error;
     if (error instanceof errors.JWKSTimeout || error instanceof errors.JWKSInvalid) throw new AuthUnavailableError();

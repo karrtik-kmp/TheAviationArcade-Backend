@@ -42,6 +42,7 @@ export const ADMIN_AUDIT_ACTIONS = [
   "release_restore",
   "media_review",
   "role_self_activate",
+  "refresh_reuse",
 ] as const;
 export const TRIP_STATUSES = ["open", "completed", "abandoned"] as const;
 /** Formats of a stored Trip deck (`trip_decks.format`, migration 0030). Only Code Search deals one: `grid.v1` (docs/plans/code-search.md section G). */
@@ -107,6 +108,11 @@ export const RELEASE_ACTIVATION_KINDS = ["activate", "restore"] as const;
 /** UGS link history (migration 0027): first link, a different UGS id for the same player, and the stale holder losing the id to another player. */
 export const UGS_LINK_EVENT_KINDS = ["linked", "replaced", "moved_away"] as const;
 
+/** Admin refresh-token families (docs/plans/admin-session-refresh.md R1, migration 0034). */
+export const ADMIN_REFRESH_FAMILY_STATES = ["active", "revoked"] as const;
+export const ADMIN_REFRESH_REVOKE_REASONS = ["reused", "signed_out", "role_revoked", "blocked", "evicted"] as const;
+export const ADMIN_REFRESH_TOKEN_STATES = ["current", "used"] as const;
+
 export type RoundStatus = (typeof ROUND_STATUSES)[number];
 export type RoundCompletion = (typeof ROUND_COMPLETIONS)[number];
 export type ContentStatus = (typeof CONTENT_STATUSES)[number];
@@ -136,6 +142,9 @@ export type PrepStage = (typeof PREP_STAGES)[number];
 export type ReleaseDealRule = (typeof RELEASE_DEAL_RULES)[number];
 export type ReleaseFlightKind = (typeof RELEASE_FLIGHT_KINDS)[number];
 export type ReleaseActivationKind = (typeof RELEASE_ACTIVATION_KINDS)[number];
+export type AdminRefreshFamilyState = (typeof ADMIN_REFRESH_FAMILY_STATES)[number];
+export type AdminRefreshRevokeReason = (typeof ADMIN_REFRESH_REVOKE_REASONS)[number];
+export type AdminRefreshTokenState = (typeof ADMIN_REFRESH_TOKEN_STATES)[number];
 export type UgsLinkEventKind = (typeof UGS_LINK_EVENT_KINDS)[number];
 export type EditorialKind = (typeof EDITORIAL_KINDS)[number];
 export type EditorialStatus = (typeof EDITORIAL_STATUSES)[number];

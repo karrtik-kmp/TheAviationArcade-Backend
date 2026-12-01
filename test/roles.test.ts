@@ -178,6 +178,68 @@ describe("RolesGuard", () => {
   });
 });
 
+describe("RolesService: the 24 h session-cookie authority cap (docs/plans/admin-session-refresh.md P3/P4)", () => {
+  const admin = "firebase:demo-airplane-games:admin";
+  const both = "firebase:demo-airplane-games:both";
+  const make = () => new RolesGuard(new StubRoles({ [admin]: ["admin"], [both]: ["admin", "photographer"] }), new Reflector());
+  const caller = (principal: string, extra: Record<string, unknown>) => ({
+    principal,
+    email: "x@sites.test",
+    emailVerified: true,
+    anonymous: false,
+    ...extra,
+  });
+  const cookie = (principal: string, sessionLifetimeSeconds?: number) =>
+    caller(principal, { credentialKind: "sessionCookie", sessionLifetimeSeconds });
+
+  async function unauthorized(promise: Promise<unknown>): Promise<void> {
+    const error = await promise.then(
+      () => undefined,
+      (thrown: unknown) => thrown,
+    );
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ status: 401, code: "unauthorized", headers: { "WWW-Authenticate": "Bearer" } });
+  }
+
+  it("exactly 86400 s keeps admin; 86401 s drops it (admin-only route: 401)", async () => {
+    const guard = make();
+    const at: Record<string, unknown> = cookie(admin, 86_400);
+    expect(await guard.canActivate(context(AdminOnly, at))).toBe(true);
+    expect(at["roles"]).toEqual(["admin"]);
+    const over: Record<string, unknown> = cookie(admin, 86_401);
+    await unauthorized(guard.canActivate(context(AdminOnly, over)));
+    expect(over["roles"]).toEqual([]);
+  });
+
+  it("a cookie with no (or a non-numeric) lifetime is capped", async () => {
+    const guard = make();
+    await unauthorized(guard.canActivate(context(AdminOnly, cookie(admin, undefined))));
+    await unauthorized(guard.canActivate(context(AdminOnly, cookie(admin, Number.NaN))));
+  });
+
+  it("an ID token is never capped, whatever lifetime field is present", async () => {
+    const req: Record<string, unknown> = caller(admin, { credentialKind: "idToken", sessionLifetimeSeconds: 999_999 });
+    expect(await make().canActivate(context(AdminOnly, req))).toBe(true);
+    expect(req["roles"]).toEqual(["admin"]);
+  });
+
+  it("a long cookie on a mixed route: admin-only holder is 403, an admin who is also a photographer passes without admin in the roles", async () => {
+    const guard = make();
+    await forbidden(guard.canActivate(context(MethodLevel, cookie(admin, 432_000))));
+    const req: Record<string, unknown> = cookie(both, 432_000);
+    expect(await guard.canActivate(context(MethodLevel, req))).toBe(true);
+    expect(req["roles"]).toEqual(["photographer"]);
+  });
+
+  it("ASSUMPTION: an admin with an unverified email under a long cookie is 403 (the email rule fails either way)", async () => {
+    await forbidden(make().canActivate(context(AdminOnly, { ...cookie(admin, 432_000), emailVerified: false })));
+  });
+
+  it("a non-admin under a long cookie is still 403, not 401", async () => {
+    await forbidden(make().canActivate(context(AdminOnly, cookie("firebase:demo-airplane-games:nobody", 432_000))));
+  });
+});
+
 describe("STAFF_EMAILS is retired", () => {
   const root = join(import.meta.dirname, "..");
   const files = (dir: string): string[] =>

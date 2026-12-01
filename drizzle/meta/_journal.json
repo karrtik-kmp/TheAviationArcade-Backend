@@ -239,6 +239,13 @@
       "when": 1795678113879,
       "tag": "0033_guest_callsign",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796011099852,
+      "tag": "0034_admin_refresh",
+      "breakpoints": true
     }
   ]
 }

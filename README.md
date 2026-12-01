@@ -85,6 +85,7 @@ keys. Players created this way live in your local database only.
 | `GOOGLE_PLAY_PACKAGE_NAME`, `GOOGLE_PLAY_SERVICE_ACCOUNT_FILE` or `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | Google Play Developer API (all or none; one key form). Only with `STORE_VERIFIER=stores`. A key file may be outside the repo or in its own git-ignored `secrets/` folder (not in production) |
 | `FIREBASE_ADMIN_SERVICE_ACCOUNT_FILE` | Real projects only. Path to a service-account JSON key of `FIREBASE_PROJECT_ID` (its `project_id` must match) with the Firebase Authentication Admin role, read like the store keys (outside the repo, or its git-ignored `secrets/` folder when not in production). Granting `admin` uses it to mark the account's email verified (ADR-0002 follow-up 2026-11-19). Unset: the server starts with a warning and every admin grant answers 503. Owner and server steps: [docs/setup/firebase-admin.md](docs/setup/firebase-admin.md) |
 | `FIREBASE_AUTH_EMULATOR_HOST` | `demo-airplane-games` only, never in production: loopback `host:port` of the Auth Emulator that admin grants use instead (`npm run auth:emulator`, 127.0.0.1:9199). The e2e suite sets it and starts the emulator itself |
+| `ADMIN_REFRESH_INTERNAL_KEY_FILE` | Optional. Path to a file holding the per-environment shared secret (at least 32 bytes of key, from a random generator such as `openssl rand -base64 32`) that the Admin's server sends as `X-Internal-Key` to the loopback-only `/v1/internal/admin-refresh/*` routes (0.36.0). A different key on every environment, read like the store keys (outside the repo, or its git-ignored `secrets/` folder when not in production). Unset: those routes always answer 404 and start-up logs one warning. A set path that is missing, unreadable or too short stops the start. Never logged |
 | `STORE_ENABLED` | Production with `stores` only: `apple`, `google` or `apple,google`, matching the configured stores |
 | `SHUTDOWN_PRESTOP_MS` | Default 5000 in production, 0 elsewhere. How long `/ready` reports 503 before the listener closes, so load balancers stop routing first. Counts inside `SHUTDOWN_DRAIN_MS`; both must stay below the host's termination grace period (Kubernetes default 30 s) |
 
@@ -476,8 +477,12 @@ the backend never reads it back. Off unless all `UGS_*` settings are given. Desi
   (403 `account_required`), and new guests are limited per IP (`GUEST_CREATE_PER_IP_PER_HOUR`, default 20; needs
   `TRUST_PROXY` behind a proxy). No email or display name is stored here. The Callsign (a public name tag, not a
   credential) is stored on the player: unique ignoring case, freed when the player is deleted.
-  The website may also send a Firebase session cookie as the Bearer on its nine routes (roles, progress, media; revalidated
+  The website may also send a Firebase session cookie as the Bearer on its routes (roles, progress, media; revalidated
   against Firebase on each request; 0.35.0, [plans/session-cookies.md](docs/plans/session-cookies.md)); game tokens are unchanged.
+  Since 0.36.0 the Admin's `/v1/admin` routes take a cookie too, but a cookie that lives more than 24 h carries no `admin` authority
+  (401 on admin-only routes), and the Admin keeps its staff signed in with a refresh-token store: a register route and three
+  loopback-only `/v1/internal/admin-refresh/*` routes (key `ADMIN_REFRESH_INTERNAL_KEY_FILE`; see ARCHITECTURE.md "Admin session
+  cookies and the refresh store", [plans/admin-session-refresh.md](docs/plans/admin-session-refresh.md)).
 - **The server is authoritative for the economy.** The client reports only what happened in a Round.
   Perfect Streak, First Class Pass and Pleasure Cruise are decided server-side, and request bodies are
   strict, so extra fields are rejected.

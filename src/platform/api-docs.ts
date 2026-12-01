@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import type { NextFunction, Request, Response } from "express";
 import type { NestExpressApplication } from "@nestjs/platform-express";
+import type * as YamlModule from "yaml";
 
 /**
  * Swagger UI for docs/openapi.yaml, served same-origin under /docs/ (config API_DOCS). Local by default; on the hosted dev backend only
@@ -15,6 +16,8 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
  * 2026-11-17) and the request log shows route "(unmatched)". Only the exact paths below answer, GET and HEAD only; everything else
  * falls through to the global filter's 404. The page is at /docs/ only; /docs redirects to it (relative Location, so a proxy prefix
  * is kept).
+ *
+ * The served spec hides the Admin's internal routes (hideInternalApi); the file on disk keeps them.
  *
  * swagger-ui-dist is a dependency: it is resolved only here, only when docs are on, and never imported at module load.
  */
@@ -55,6 +58,73 @@ function stripSourceMap(text: string): string {
   return text.replace(/\n?(?:\/\/# sourceMappingURL=[^\n]*|\/\*# sourceMappingURL=[^\n]*?\*\/)\s*$/, "\n");
 }
 
+const HTTP_METHODS = ["get", "put", "post", "delete", "options", "head", "patch", "trace"] as const;
+const SCHEMA_REF = /^#\/components\/schemas\/([^/]+)/;
+
+function collectSchemaRefs(node: unknown, into: Set<string>): void {
+  if (Array.isArray(node)) {
+    for (const item of node) collectSchemaRefs(item, into);
+  } else if (node !== null && typeof node === "object") {
+    for (const [key, value] of Object.entries(node)) {
+      if (key === "$ref" && typeof value === "string") {
+        const name = SCHEMA_REF.exec(value)?.[1];
+        if (name !== undefined) into.add(name);
+      } else collectSchemaRefs(value, into);
+    }
+  }
+}
+
+/**
+ * The spec served to the hosted dev docs without the Admin's internal routes (docs/plans/admin-session-refresh.md R6): every operation
+ * tagged `internal` (and a path left with none), the `internal` tag, the `internalKey` security scheme and every schema only those
+ * operations used. docs/openapi.yaml on disk is untouched. Done once, at load.
+ *
+ * `yaml` is resolved here, only when docs are on (like swagger-ui-dist); it is pinned in package.json.
+ */
+export function hideInternalApi(specText: string): string {
+  const { parse, stringify } = createRequire(import.meta.url)("yaml") as typeof YamlModule;
+  const spec = parse(specText) as Record<string, any>;
+  const removed: unknown[] = [];
+  for (const [path, item] of Object.entries<Record<string, any>>(spec.paths ?? {})) {
+    for (const method of HTTP_METHODS) {
+      if (item[method]?.tags?.includes("internal")) {
+        removed.push(item[method]);
+        delete item[method];
+      }
+    }
+    if (!HTTP_METHODS.some((method) => item[method] !== undefined)) delete spec.paths[path];
+  }
+  if (Array.isArray(spec.tags)) spec.tags = spec.tags.filter((tag: { name?: string }) => tag.name !== "internal");
+  delete spec.components?.securitySchemes?.internalKey;
+  // Schemas the removed operations reached (through other schemas too), dropped unless something that stays still reaches them.
+  const schemas: Record<string, unknown> = spec.components?.schemas ?? {};
+  const candidates = new Set<string>();
+  collectSchemaRefs(removed, candidates);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const name of [...candidates]) {
+      const more = new Set<string>();
+      collectSchemaRefs(schemas[name], more);
+      for (const next of more) if (!candidates.has(next)) (candidates.add(next), (grew = true));
+    }
+  }
+  // A candidate reached from what stays is kept, and so is whatever it reaches: repeat until nothing more is rescued.
+  for (let rescued = true; rescued; ) {
+    rescued = false;
+    const staying = { ...spec, components: { ...spec.components, schemas: Object.fromEntries(Object.entries(schemas).filter(([name]) => !candidates.has(name))) } };
+    const reached = new Set<string>();
+    collectSchemaRefs(staying, reached);
+    for (const name of [...candidates]) {
+      if (reached.has(name)) {
+        candidates.delete(name);
+        rescued = true;
+      }
+    }
+  }
+  for (const name of candidates) delete schemas[name];
+  return stringify(spec, { lineWidth: 0 });
+}
+
 export function mountApiDocs(app: NestExpressApplication, options: { specPath: string }): void {
   let dist: string;
   try {
@@ -70,7 +140,7 @@ export function mountApiDocs(app: NestExpressApplication, options: { specPath: s
     ["/docs/init.js", { type: "text/javascript; charset=utf-8", body: Buffer.from(INIT_JS) }],
     ["/docs/swagger-ui.css", { type: "text/css; charset=utf-8", body: Buffer.from(stripSourceMap(readFileSync(join(dist, "swagger-ui.css"), "utf8"))) }],
     ["/docs/swagger-ui-bundle.js", { type: "text/javascript; charset=utf-8", body: Buffer.from(stripSourceMap(readFileSync(join(dist, "swagger-ui-bundle.js"), "utf8"))) }],
-    ["/docs/openapi.yaml", { type: "application/yaml; charset=utf-8", body: readFileSync(options.specPath) }],
+    ["/docs/openapi.yaml", { type: "application/yaml; charset=utf-8", body: Buffer.from(hideInternalApi(readFileSync(options.specPath, "utf8"))) }],
   ]);
   app.use((req: Request, res: Response, next: NextFunction) => {
     if (req.method !== "GET" && req.method !== "HEAD") return next();

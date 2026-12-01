@@ -67,6 +67,16 @@ describe("FirebaseAuthGuard", () => {
     expect(context.switchToHttp().getRequest()).toMatchObject({ principal: identity.principal, credentialKind: "sessionCookie" });
   });
 
+  it("copies the verified cookie lifetime onto the request next to credentialKind (admin cap input)", async () => {
+    check.mockReset().mockResolvedValue("ok");
+    const handler = () => undefined;
+    SessionCookieAllowed()({}, "handler", { value: handler });
+    vi.mocked(verifyCredential).mockResolvedValueOnce({ identity, kind: "sessionCookie", sessionLifetimeSeconds: 86_400 });
+    const context = contextWith("Bearer abc", handler);
+    await guard.canActivate(context);
+    expect(context.switchToHttp().getRequest()).toMatchObject({ credentialKind: "sessionCookie", sessionLifetimeSeconds: 86_400 });
+  });
+
   it("an ID token never touches revocation", async () => {
     check.mockClear();
     vi.mocked(verifyCredential).mockResolvedValueOnce({ identity, kind: "idToken" });

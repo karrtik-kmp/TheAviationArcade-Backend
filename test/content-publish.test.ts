@@ -266,6 +266,7 @@ describe("codes and audit actions", () => {
       "release_restore",
       "media_review",
       "role_self_activate",
+      "refresh_reuse",
     ]);
   });
 });

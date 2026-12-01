@@ -18,7 +18,7 @@ export type AuthenticateDeps = {
   storage: ThrottlerStorage;
 };
 
-export type Authenticated = { identity: FirebaseIdentity; kind: CredentialKind };
+export type Authenticated = { identity: FirebaseIdentity; kind: CredentialKind; sessionLifetimeSeconds?: number };
 
 /**
  * One place that turns a Bearer token into an identity for FirebaseAuthGuard and the upload pre-reader (docs/plans/session-cookies.md

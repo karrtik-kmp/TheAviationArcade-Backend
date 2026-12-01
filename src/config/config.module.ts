@@ -1,4 +1,4 @@
-import { createPrivateKey } from "node:crypto";
+import { createHash, createPrivateKey } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -95,7 +95,16 @@ export type AppConfig = {
    * `unverified` and not `declined`; a new upload over it is 429 `submission_limit`. Admins and media:import are exempt.
    */
   mediaPendingCapPerAccount: number;
+  /**
+   * SHA-256 of the key in ADMIN_REFRESH_INTERNAL_KEY_FILE (docs/plans/admin-session-refresh.md R6): the shared secret the Admin sends as
+   * `X-Internal-Key` to the loopback-only /v1/internal routes. Only the digest is kept, never the key. Undefined = the internal routes
+   * answer 404 always.
+   */
+  adminRefreshInternalKeyDigest?: Buffer | undefined;
 };
+
+/** The shortest internal key accepted, in bytes after trimming (`head -c 32 /dev/urandom | base64` gives 44 characters). */
+export const MIN_INTERNAL_KEY_BYTES = 32;
 
 export type DealFromItemsModule = "code-search";
 export const DEAL_FROM_ITEMS_MODULES: readonly DealFromItemsModule[] = ["code-search"];
@@ -320,6 +329,8 @@ const envSchema = z.object({
     (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
     z.coerce.number().int().min(1).max(1000).default(20),
   ),
+  /** Path to the file holding the per-environment internal key of the Admin's refresh routes (R6). Read like the store keys. Unset = routes always 404. */
+  ADMIN_REFRESH_INTERNAL_KEY_FILE: optionalText,
 });
 
 /** Parse the environment once. Fails fast, naming the bad variables but never their values. */
@@ -369,6 +380,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     API_DOCS,
     FIREBASE_ADMIN_SERVICE_ACCOUNT_FILE,
     FIREBASE_AUTH_EMULATOR_HOST,
+    ADMIN_REFRESH_INTERNAL_KEY_FILE,
   } = parsed.data;
   const databaseSsl: DatabaseSsl = parsed.data.DATABASE_SSL ?? (APP_ENV === "production" ? "verify-full" : "disable");
   const caCert = DATABASE_CA_CERT ? DATABASE_CA_CERT.replace(/\\n/g, "\n") : undefined;
@@ -555,7 +567,20 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     apiDocs,
     dealFromItems,
     mediaPendingCapPerAccount: MEDIA_PENDING_CAP_PER_ACCOUNT,
+    adminRefreshInternalKeyDigest: parseInternalKey(ADMIN_REFRESH_INTERNAL_KEY_FILE, APP_ENV),
   };
+}
+
+/**
+ * ADMIN_REFRESH_INTERNAL_KEY_FILE (R6): unset gives undefined (routes off); a set path that cannot be read, sits inside the repo, or holds
+ * fewer than MIN_INTERNAL_KEY_BYTES bytes of key after trimming stops the start. Errors name the setting only, never the path or content.
+ */
+function parseInternalKey(file: string | undefined, appEnv: AppEnv): Buffer | undefined {
+  if (file === undefined) return undefined;
+  const setting = "ADMIN_REFRESH_INTERNAL_KEY_FILE";
+  const key = readKeyFile(setting, file, appEnv).trim();
+  if (Buffer.byteLength(key, "utf8") < MIN_INTERNAL_KEY_BYTES) throw storeConfigError(`${setting} must hold at least ${MIN_INTERNAL_KEY_BYTES} bytes of key`);
+  return createHash("sha256").update(key, "utf8").digest();
 }
 
 const STORE_NAMES = ["apple", "google"] as const;
@@ -937,6 +962,11 @@ function parseUgsConfig(
         if (config.firebaseAdmin === undefined) {
           new Logger("Config").warn(
             "Firebase admin access is not configured (FIREBASE_ADMIN_SERVICE_ACCOUNT_FILE, or FIREBASE_AUTH_EMULATOR_HOST with a demo- project): granting the admin role answers 503 until it is.",
+          );
+        }
+        if (config.adminRefreshInternalKeyDigest === undefined) {
+          new Logger("Config").warn(
+            "ADMIN_REFRESH_INTERNAL_KEY_FILE is not set: the Admin's refresh routes (/v1/internal/admin-refresh/*) answer 404 until it is.",
           );
         }
         if (config.devDemoWaiver !== undefined) {

@@ -35,7 +35,7 @@ unverified social login and subscription grants, committed and publicly served k
 
 A repository class per table (services own their SQL; add a cross-aggregate service only when one use
 case spans two) · a response envelope repeating the status, or non-HTTP codes (433/327) · our own JWT/
-password/OTP auth (Firebase owns credentials) · HMAC request signing (the secret ships in the app; use
+password/OTP auth (Firebase owns credentials; the one exception is the Admin's refresh-token store, see "Admin session cookies and the refresh store") · HMAC request signing (the secret ships in the app; use
 Firebase App Check later if genuine-app proof is needed) · runtime secret fetch from Infisical (secrets come
 from the host's environment/secret manager) · player uploads/multer (the uploads we do accept are role-gated and route-scoped, raw body only: a staff xlsx on `/v1/admin/content/:module/imports` and a JPEG/PNG on `/v1/admin/media`, 5 MB each; players never upload) · image resizing or transcoding, a public image URL or a URL stored in a row (links are signed per request; the anonymous guest read still returns signed 24 h links, which are not public URLs) · socket.io · nodemailer/Twilio/OTP
 (Firebase handles email flows) · Stripe/PayPal (the product sells nothing on the web; digital goods go
@@ -57,6 +57,7 @@ src/players/, src/rounds/, src/trips/ feature modules: controller (HTTP) + servi
 src/storage/              BlobStore (Bunny / memory / none), key validation
 src/content/              staff xlsx import/export: module mappings, pure import planner, service, controller
 src/admin/                GET /v1/admin/me (admin check for the website; lists the caller's active roles)
+src/admin-refresh/        the Admin's refresh-token families: register route, loopback-only internal routes (internal-access.ts), cleanup worker
 src/ugs/                  UGS progress mirror: link route, token check, outbox helper, worker, admin client
 ```
 
@@ -616,10 +617,11 @@ The website keeps its members signed in with a Firebase session cookie and forwa
   verifies against its own fixed issuer and its own keys (RS256 only; the cookie keys are Google's X.509 map, cached by
   `max-age`, refetched at most once a minute on an unknown `kid`). A cookie key never validates an ID token and vice versa.
   Providers are password, google.com and apple.com; guests and linked-anonymous tokens are refused as cookies.
-- **Allowlist.** `@SessionCookieAllowed()` on nine handlers (never a class): `GET /v1/me/roles`,
-  `POST /v1/me/roles/photographer`, `GET /v1/me/progress` and the six website media routes (list, get, upload, new version,
-  edit, rights). Anywhere else (including media review, publish and withdraw) a cookie is 401 before any lookup. A test pins the
-  list from controller metadata.
+- **Allowlist.** `@SessionCookieAllowed()` on handlers, never a class. 0.35.0 had nine (`GET /v1/me/roles`,
+  `POST /v1/me/roles/photographer`, `GET /v1/me/progress` and six media routes); **0.36.0 grew it** to every `/v1/admin` handler
+  except `GET /v1/admin/me`, plus the register route `POST /v1/me/admin-refresh-families`. Anywhere else a cookie is 401 before any
+  lookup. A test pins the list from controller metadata, and checks that every cookie-allowed admin handler has a non-empty role rule
+  (so none can skip the 24 h cap).
 - **Revocation authority.** Firebase is asked, per request, through `SessionRevocation` (`src/accounts`): a disabled or unknown
   account, or `auth_time` before the account's `validSince`, is 401. Definitive answers are cached per project and uid for 60 s
   (10,000 entries): an OK is reused, a refusal is cached as a refusal, an error is never cached. So a disable or revoke can take
@@ -632,3 +634,45 @@ The website keeps its members signed in with a Firebase session cookie and forwa
   about **6 s** for one request, normally nothing (cached) or at most 3 s.
 - **Logging.** `Authorization` is never logged (the request log has rid, ip, method, route pattern, status and time only); a test
   asserts the log line carries no bearer.
+
+## Admin session cookies and the refresh store (0.36.0, docs/plans/admin-session-refresh.md)
+
+**The 24 h authority cap.** A website cookie lives up to 14 days; the Admin's staff sessions must not. `verifyCredential` returns the
+cookie's lifetime (`exp - iat`), `FirebaseAuthGuard` puts it on the request beside the credential kind, and `RolesService.authorize`
+(`src/auth/roles.ts`, `ADMIN_SESSION_MAX_SECONDS = 86400`) drops `admin` from the active roles of a request whose cookie lives
+longer, or has no lifetime (fail closed). The cap sits in `authorize` because every staff check goes through it: `RolesGuard`, the
+body-reader probe and `@CallerRoles()`, so a handler that reads `roles.includes("admin")` (the media desk) never sees `admin`
+either. If only the cap makes the check fail on an admin-only route, the answer is 401 (sign in again), not 403. On a route that also
+admits a photographer the request continues as a non-admin: it passes with an active `photographer` role, else 403. A staff member
+without that role turns it on once at `POST /v1/me/roles/photographer`. `GET /v1/me/roles` still lists the `admin` row: it reads
+roles and does not use them. ID tokens are never capped.
+
+**The refresh store is an explicit exception to "our own auth is not built"** (user ruling 2026-11-30). The Admin keeps its staff
+signed in past 24 h by holding a Firebase refresh token, encrypted by the Admin itself (the "envelope"), and renewing it with its own
+opaque token. Firebase still owns every credential. The Backend stores `admin_refresh_families` and `admin_refresh_tokens` (migration
+0034): the envelope as opaque bytes it never decrypts, and only SHA-256 hashes of the opaque tokens. It never mints a token, never
+calls Firebase with the envelope, and never reads `account_roles` on rotate. Tokens rotate once per use; reuse beyond a 60 s retry
+window revokes the whole family and writes the audit action `refresh_reuse`. A family ends at 14 days (absolute) or 2 days idle, on
+sign-out, on admin revoke, on block, and on account deletion (its rows are deleted). Register takes a session cookie of 24 h or
+less; rotate, envelope update and revoke are the `/v1/internal/admin-refresh/*` routes, reachable only by the Admin's own server.
+
+**Internal access (R6).** Express middleware ahead of the body parser and every guard answers 404 `not_found` unless all hold: the
+TCP peer (`req.socket.remoteAddress`, never `req.ip`) is loopback; no `X-Forwarded-For`, `X-Real-IP` or `Forwarded` header is present (an
+empty one counts); and `X-Internal-Key` equals the key in `ADMIN_REFRESH_INTERNAL_KEY_FILE` (constant-time, different per
+environment). Unset, the routes are always 404. A route-level `@InternalOnly()` repeats the check. They have their own throttle
+bucket (600 per minute).
+
+**Nginx must keep setting `X-Real-IP` and `X-Forwarded-For` on `api.` and `dev.api.`.** The loopback rule works only because every proxied
+request carries one of them: nginx also reaches the backend from 127.0.0.1, so the headers are what tell a public request from the
+Admin's own call. Do not remove or blank them in any location. Defence in depth: nginx returns 404 for
+`location ~* ^/api/v1/internal(/|$)` (placed before the `\.env` regex; owned by the design-docs session).
+
+**Risks, accepted:**
+- An envelope plus the Admin's encryption key can mint Firebase ID tokens valid on the game routes of that account. The Backend holds
+  ciphertext only; the key lives in the Admin. A database leak alone is not enough, a database leak plus the Admin key is.
+- Reuse detection ends a family when an old token is replayed, which also logs out the honest holder if a thief rotates first. That
+  is intended; the staff member signs in again.
+- Anyone holding the internal key and running on the server's loopback can revoke a family whose id they can name, and can rotate with
+  a token they hold. The key is per environment, 0640 `root:aviation`, never logged.
+- The security of the loopback rule rests on nginx behaviour (above) and on the backend not being reachable except through nginx
+  and loopback.

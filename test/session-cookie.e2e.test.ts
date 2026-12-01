@@ -145,7 +145,7 @@ function rawStatus(uid: string, path: string, headers: Record<string, string>, d
     setTimeout(() => req.destroy(), 5_000).unref();
   });
 }
-describe("the nine allowed routes accept a session cookie", () => {
+describe("the original nine routes accept a session cookie", () => {
   it("GET /v1/me/roles, GET /v1/me/progress", async () => {
     const uid = newUid("me");
     const roles = await request(main).get("/v1/me/roles").set(cookie(uid));
@@ -213,10 +213,9 @@ describe("a session cookie is refused everywhere else, with no lookup", () => {
     ["PUT /v1/me", (uid: string) => request(main).put("/v1/me").set(cookie(uid))],
     ["POST /v1/rounds", (uid: string) => request(main).post("/v1/rounds").set(cookie(uid)).send({})],
     ["DELETE /v1/me", (uid: string) => request(main).delete("/v1/me").set(cookie(uid))],
-    ["POST /v1/admin/media/:id/publish", (uid: string) => request(main).post(`${MEDIA}/med-1/publish`).set(cookie(uid)).send({})],
-    ["POST /v1/admin/media/:id/review", (uid: string) => request(main).post(`${MEDIA}/med-1/review`).set(cookie(uid)).send({})],
-    ["POST /v1/admin/media/:id/withdraw", (uid: string) => request(main).post(`${MEDIA}/med-1/withdraw`).set(cookie(uid)).send({})],
-    ["GET /v1/admin/role-requests", (uid: string) => request(main).get("/v1/admin/role-requests").set(cookie(uid))],
+    // The Admin session is a separate credential path: /v1/admin/me never takes a cookie (docs/plans/admin-session-refresh.md P1).
+    ["GET /v1/admin/me", (uid: string) => request(main).get("/v1/admin/me").set(cookie(uid))],
+    ["GET /v1/me/logbook", (uid: string) => request(main).get("/v1/me/logbook").set(cookie(uid))],
   ])("%s -> 401 and zero lookups", async (_name, call) => {
     const uid = newUid("deny");
     const res = await call(uid);
@@ -226,8 +225,10 @@ describe("a session cookie is refused everywhere else, with no lookup", () => {
     expect(accounts.lookups).toEqual([]);
   });
 
-  it("the xlsx import route: 401, no lookup, no body read", async () => {
+  it("the xlsx import route: a cookie lasting 5 days is 401 and no body is read", async () => {
     const uid = newUid("xlsx");
+    principals.push(demoPrincipal(uid));
+    await seedRole(sql, demoPrincipal(uid), "admin");
     // A declared length far over any import limit and a body that never ends: a 401 (not a 413, not a hang) proves no body was read.
     const status = await rawStatus(
       uid,
@@ -236,15 +237,15 @@ describe("a session cookie is refused everywhere else, with no lookup", () => {
       512 * 1024 * 1024,
     );
     expect(status).toBe(401);
-    expect(accounts.lookups).toEqual([]);
   });
 
-  it("the other role-protected body readers (coverage, FAQ import) refuse a cookie the same way", async () => {
+  it("the other role-protected body readers (coverage, FAQ import) refuse a 5-day admin cookie with 401", async () => {
     const uid = newUid("readers");
+    principals.push(demoPrincipal(uid));
+    await seedRole(sql, demoPrincipal(uid), "admin");
     const coverage = await request(main).post("/v1/admin/content/aircraft-identifier/trip-coverage").set(cookie(uid)).send({});
     const faq = await request(main).post("/v1/admin/content/documents/faq/import").set(cookie(uid)).send({});
     expect([coverage.status, faq.status]).toEqual([401, 401]);
-    expect(accounts.lookups).toEqual([]);
   });
 });
 
@@ -394,35 +395,72 @@ describe("logs", () => {
 });
 
 describe("the allowlist is pinned", () => {
-  it("exactly nine handlers carry @SessionCookieAllowed(), none on a class", () => {
-    const found: string[] = [];
+  type Route = { route: string; decorated: boolean; roles: readonly string[] | undefined; onClass: boolean };
+
+  /** Every route of every registered controller: "METHOD /path", whether its handler carries the decorator, and its @Roles(). */
+  function routes(): Route[] {
+    const found: Route[] = [];
     for (const wrapper of new DiscoveryService(mainApp.get(ModulesContainer)).getControllers()) {
       const { metatype, instance } = wrapper;
       if (!metatype || !instance) continue;
-      expect(Reflect.getMetadata(SESSION_COOKIE_ALLOWED, metatype), `${metatype.name} must not carry the decorator on the class`).toBeUndefined();
       const controllerPath = String(Reflect.getMetadata("path", metatype) ?? "");
       const proto = Object.getPrototypeOf(instance) as Record<string, unknown>;
       for (const name of Object.getOwnPropertyNames(proto)) {
         const handler = proto[name];
         if (typeof handler !== "function" || name === "constructor") continue;
-        if (Reflect.getMetadata(SESSION_COOKIE_ALLOWED, handler) !== true) continue;
-        const method = RequestMethod[Reflect.getMetadata("method", handler) as number];
+        const method = Reflect.getMetadata("method", handler) as number | undefined;
+        if (method === undefined) continue;
         const handlerPath = String(Reflect.getMetadata("path", handler) ?? "");
-        found.push(`${method} /${[controllerPath, handlerPath === "/" ? "" : handlerPath].filter(Boolean).join("/")}`);
+        found.push({
+          route: `${RequestMethod[method]} /${[controllerPath, handlerPath === "/" ? "" : handlerPath].filter(Boolean).join("/")}`,
+          decorated: Reflect.getMetadata(SESSION_COOKIE_ALLOWED, handler) === true,
+          roles: (Reflect.getMetadata("requiredRoles", handler) ?? Reflect.getMetadata("requiredRoles", metatype)) as readonly string[] | undefined,
+          onClass: Reflect.getMetadata(SESSION_COOKIE_ALLOWED, metatype) !== undefined,
+        });
       }
     }
-    expect(found.sort()).toEqual(
-      [
-        "GET /v1/me/roles",
-        "POST /v1/me/roles/photographer",
-        "GET /v1/me/progress",
-        "GET /v1/admin/media",
-        "GET /v1/admin/media/:mediaId",
-        "POST /v1/admin/media",
-        "POST /v1/admin/media/:mediaId/versions",
-        "PATCH /v1/admin/media/:mediaId",
-        "PUT /v1/admin/media/:mediaId/rights",
-      ].sort(),
-    );
+    return found;
+  }
+
+  // The Admin prefixes of docs/plans/admin-session-refresh.md P1 (everything under /v1/admin except /v1/admin/me).
+  const ADMIN_PREFIXES = [
+    "/v1/admin/accounts/",
+    "/v1/admin/audit",
+    "/v1/admin/content/",
+    "/v1/admin/editorial/",
+    "/v1/admin/media",
+    "/v1/admin/role-requests",
+    "/v1/admin/store/players/",
+    "/v1/admin/store/products",
+    "/v1/admin/store/purchases",
+  ];
+  const NON_ADMIN = ["GET /v1/me/roles", "POST /v1/me/roles/photographer", "GET /v1/me/progress", "POST /v1/me/admin-refresh-families"];
+
+  const inAdminPrefix = (route: string) => {
+    const path = route.slice(route.indexOf(" ") + 1);
+    return ADMIN_PREFIXES.some((prefix) => (prefix.endsWith("/") ? path.startsWith(prefix) : path === prefix || path.startsWith(`${prefix}/`)));
+  };
+
+  it("the decorated set is exactly the routes under the Admin prefixes plus the literal non-admin list; never on a class", () => {
+    const all = routes();
+    expect(all.filter((r) => r.onClass).map((r) => r.route), "the decorator belongs on handlers, never a class").toEqual([]);
+    const decorated = all.filter((r) => r.decorated).map((r) => r.route);
+    const expected = [...all.map((r) => r.route).filter(inAdminPrefix), ...NON_ADMIN];
+    expect(decorated.sort()).toEqual([...new Set(expected)].sort());
+    expect(decorated.length).toBeGreaterThan(40);
+  });
+
+  it("/v1/admin/me and the economy and ledger routes are never decorated", () => {
+    const decorated = routes().filter((r) => r.decorated).map((r) => r.route);
+    expect(decorated).not.toContain("GET /v1/admin/me");
+    for (const forbidden of ["POST /v1/rounds", "PUT /v1/me", "DELETE /v1/me", "GET /v1/admin/me"]) expect(decorated).not.toContain(forbidden);
+    // Nothing outside /v1/admin and the three literal /v1/me routes: no economy, ledger, purchase, shop or store route.
+    for (const route of decorated) expect(inAdminPrefix(route) || NON_ADMIN.includes(route), route).toBe(true);
+  });
+
+  it("every decorated /v1/admin handler has a non-empty @Roles() list, so none can skip the 24 h cap", () => {
+    const adminRoutes = routes().filter((r) => r.decorated && r.route.includes(" /v1/admin/"));
+    expect(adminRoutes.length).toBeGreaterThan(40);
+    for (const r of adminRoutes) expect(r.roles?.length ?? 0, r.route).toBeGreaterThan(0);
   });
 });

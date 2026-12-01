@@ -13,6 +13,7 @@ import { EDIT_REQUESTS, publishRequest, versionOnlyRequest } from "./drafts.js";
 import { exportSourceHost, faqImportRequest } from "./faq.js";
 import { isStoredDocumentName } from "./documents.js";
 import type { StoredDocumentName } from "./documents.js";
+import { SessionCookieAllowed } from "../../auth/session-cookie.decorator.js";
 
 /** An unknown document name is a 404, like an unknown route. The FAQ (a site document) is a name here, not in the player routes. */
 function documentName(value: string): StoredDocumentName {
@@ -43,6 +44,7 @@ export class ContentAdminController {
    * dryRun=true plans only (200). Otherwise 201 with the draft written, or 200 `applied: false` when the sheet changes nothing. A plan
    * that changes anything needs ?confirm=<planHash> from a dry run. The result is a DRAFT edit: publish it with the publish route.
    */
+  @SessionCookieAllowed()
   @Post("field-awards/imports")
   async importFieldAwards(
     @Principal() principal: string,
@@ -68,6 +70,7 @@ export class ContentAdminController {
    * The published FAQ as one JSON file to carry to another host (docs/plans/faq-cms.md F10): { kind: "faq-export", format, sourceHost,
    * sourceVersion, publishedAt, sha256, categories }. 404 before the first publish.
    */
+  @SessionCookieAllowed()
   @Get("faq/export")
   async exportFaq(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const file = await this.admin.exportFaq(exportSourceHost(req.hostname));
@@ -80,6 +83,7 @@ export class ContentAdminController {
    * Replaces the FAQ DRAFT with an export file. The body is JSON up to 3 MB on this route only (src/app.setup.ts, after the admin role is
    * checked); everything inside `file` that is wrong is 422 content_invalid, a stale draftVersion 409.
    */
+  @SessionCookieAllowed()
   @Post("faq/import")
   @HttpCode(200)
   async importFaq(@Principal() principal: string, @Body() body: unknown) {
@@ -88,18 +92,21 @@ export class ContentAdminController {
   }
 
   /** Every document: the version in force, the draft revision and whether a publish would change anything. */
+  @SessionCookieAllowed()
   @Get()
   async list() {
     return { documents: await this.admin.list() };
   }
 
   /** The draft of one document: its pending edits and the document a publish would write (a preview, not yet served). */
+  @SessionCookieAllowed()
   @Get(":name/draft")
   async get(@Param("name") name: string) {
     return this.admin.get(documentName(name));
   }
 
   /** Edit the draft. `draftVersion` is the revision you read; a stale one is 409 `version_conflict` and nothing changes. */
+  @SessionCookieAllowed()
   @Patch(":name/draft")
   async edit(@Principal() principal: string, @Param("name") raw: string, @Body() body: unknown) {
     const name = documentName(raw);
@@ -112,6 +119,7 @@ export class ContentAdminController {
   }
 
   /** Throw away the pending edits. */
+  @SessionCookieAllowed()
   @Post(":name/draft/discard")
   @HttpCode(200)
   async discard(@Principal() principal: string, @Param("name") raw: string, @Body() body: unknown) {
@@ -121,6 +129,7 @@ export class ContentAdminController {
   }
 
   /** Publish the draft as the next document version. 201 with the new version; the manifest changes with it. */
+  @SessionCookieAllowed()
   @Post(":name/publish")
   @HttpCode(201)
   async publish(@Principal() principal: string, @Param("name") raw: string, @Body() body: unknown) {

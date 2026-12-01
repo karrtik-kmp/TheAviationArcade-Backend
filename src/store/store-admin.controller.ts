@@ -10,6 +10,7 @@ import type { AppConfig } from "../config/config.module.js";
 import { STORE_PASS_PERIODS, STORE_PRODUCT_KINDS } from "../db/enums.js";
 import { SkipClientVersion } from "../platform/client-version.js";
 import { StoreCatalogService } from "./store-catalog.service.js";
+import { SessionCookieAllowed } from "../auth/session-cookie.decorator.js";
 
 export const PRODUCT_ID_PATTERN = /^[a-z0-9][a-z0-9._]{0,99}$/;
 const productVersion = z.number().int().min(1).max(2_147_483_647);
@@ -58,12 +59,14 @@ export class StoreAdminController {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
+  @SessionCookieAllowed()
   @Get()
   async list() {
     return { products: await this.catalog.listAll() };
   }
 
   /** 201 on create, 200 on edit or no change. */
+  @SessionCookieAllowed()
   @Put(":productId")
   async put(
     @Principal() principal: string,
@@ -80,6 +83,7 @@ export class StoreAdminController {
     return result.product;
   }
 
+  @SessionCookieAllowed()
   @Post(":productId/retire")
   @HttpCode(200)
   async retire(
@@ -90,6 +94,7 @@ export class StoreAdminController {
     return this.catalog.setStatus(principal, knownId(productId), body.version, "retired");
   }
 
+  @SessionCookieAllowed()
   @Post(":productId/restore")
   @HttpCode(200)
   async restore(

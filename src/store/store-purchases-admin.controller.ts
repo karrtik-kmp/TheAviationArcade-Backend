@@ -11,6 +11,7 @@ import { STORES } from "../db/enums.js";
 import { SkipClientVersion } from "../platform/client-version.js";
 import { PRODUCT_ID_PATTERN } from "./store-admin.controller.js";
 import { StorePurchasesAdminService } from "./store-purchases-admin.service.js";
+import { SessionCookieAllowed } from "../auth/session-cookie.decorator.js";
 
 export const PURCHASES_DEFAULT_LIMIT = 50;
 export const PURCHASES_MAX_LIMIT = 100;
@@ -55,6 +56,7 @@ export class StorePurchasesAdminController {
     );
   }
 
+  @SessionCookieAllowed()
   @Get("purchases")
   async list(@Query() rawQuery: unknown) {
     const query: PurchasesQuery = this.queryPipe.transform(rawQuery);
@@ -73,6 +75,7 @@ export class StorePurchasesAdminController {
     );
   }
 
+  @SessionCookieAllowed()
   @Get("players/:principal/entitlements")
   async entitlements(
     @Param("principal", AccountPrincipalPipe) principal: string,

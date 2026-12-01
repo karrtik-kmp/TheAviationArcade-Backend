@@ -14,6 +14,11 @@ declare module "express-serve-static-core" {
     anonymous?: boolean;
     /** Set by FirebaseAuthGuard / the upload pre-reader: which kind of Firebase credential authenticated this request. */
     credentialKind?: "idToken" | "sessionCookie";
+    /**
+     * A session cookie's `exp − iat` in seconds, set with credentialKind (docs/plans/admin-session-refresh.md P3). Undefined for an
+     * ID token. The admin-authority cap treats a session cookie without it as too long (fail closed).
+     */
+    sessionLifetimeSeconds?: number;
     /** The caller's ACTIVE roles, set by RolesGuard on @Roles() routes only (read from account_roles for this request). */
     roles?: readonly AccountRole[];
   }

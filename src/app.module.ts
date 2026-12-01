@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 import { APP_FILTER, APP_GUARD } from "@nestjs/core";
 import { ThrottlerModule } from "@nestjs/throttler";
 import { AccountsModule } from "./accounts/accounts.module.js";
+import { AdminRefreshModule } from "./admin-refresh/admin-refresh.module.js";
 import { AdminModule } from "./admin/admin.module.js";
 import { AccountRequiredGuard } from "./auth/account-required.js";
 import { FirebaseAuthGuard } from "./auth/firebase-auth.guard.js";
@@ -48,6 +49,7 @@ import { UgsModule } from "./ugs/ugs.module.js";
     StoreModule,
     PurchasesModule,
     AdminModule,
+    AdminRefreshModule,
     ContentModule,
     MediaModule,
     EditorialModule,

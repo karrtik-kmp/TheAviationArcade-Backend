@@ -15,7 +15,7 @@ const UNAUTHORIZED_HEADERS = { "WWW-Authenticate": "Bearer" } as const;
 
 /**
  * Registered globally (APP_GUARD): requires a verified Firebase ID token on every route not marked
- * @Public(), or a Firebase session cookie on the nine routes marked @SessionCookieAllowed()
+ * @Public(), or a Firebase session cookie on the routes marked @SessionCookieAllowed()
  * (docs/plans/session-cookies.md; see authenticate()). The principal is the only identity handlers see; no
  * client-supplied ID, role or name is ever trusted.
  */
@@ -40,7 +40,7 @@ export class FirebaseAuthGuard implements CanActivate {
     if (!match?.[1]) throw new ApiError(401, "unauthorized", "Sign in required.", UNAUTHORIZED_HEADERS);
     // Handler metadata only (plan C4): a session cookie is allowed per route, never by a class decorator.
     const sessionCookieAllowed = this.reflector.get<boolean | undefined>(SESSION_COOKIE_ALLOWED, context.getHandler()) === true;
-    const { identity, kind } = await authenticate(
+    const { identity, kind, sessionLifetimeSeconds } = await authenticate(
       match[1],
       { config: this.config, revocation: this.revocation, storage: this.storage },
       req,
@@ -51,6 +51,7 @@ export class FirebaseAuthGuard implements CanActivate {
     req.emailVerified = identity.emailVerified;
     req.anonymous = identity.anonymous;
     req.credentialKind = kind;
+    req.sessionLifetimeSeconds = sessionLifetimeSeconds;
     return true;
   }
 }

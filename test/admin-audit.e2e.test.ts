@@ -216,6 +216,7 @@ const DETAILS: Record<AdminAuditAction, { target: string; detail: Record<string,
   release_create: { target: "aircraft-identifier-military", detail: { release: 1, itemCount: 31, basis: "mil-a1:2,mil-a2:2" } },
   release_activate: { target: "aircraft-identifier-military", detail: { release: 1, previous: null, itemCount: 31, sequence: 1 } },
   release_restore: { target: "aircraft-identifier-military", detail: { release: 1, replaced: 2, sequence: 3 } },
+  refresh_reuse: { target: principal, detail: { familyId: "3f0c9a52-6d1e-4b7a-9c58-0a1b2c3d4e5f" }, actor: "system:admin-refresh" },
 };
 
 /** Every key anywhere in the value, with the path to it. */

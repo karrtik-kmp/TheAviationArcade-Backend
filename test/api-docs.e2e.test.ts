@@ -81,7 +81,29 @@ describe("API docs (Swagger UI)", () => {
     expect(new URL("docs/", "http://h/docs").pathname).toBe("/docs/");
   });
 
-  it("serves the spec file byte for byte, as YAML whose first server is relative to the document", async () => {
+  it("serves the spec without the internal routes, tag, key scheme and their own schemas; the file on disk keeps them", async () => {
+    const served = (await request(on.getHttpServer()).get("/docs/openapi.yaml")).text;
+    const hidden: any = parse(served);
+    const disk: any = parse(specBytes.toString("utf8"));
+    expect(Object.keys(disk.paths).some((p) => p.startsWith("/v1/internal"))).toBe(true);
+    expect(disk.components.securitySchemes.internalKey).toBeDefined();
+    expect(disk.tags.some((t: { name: string }) => t.name === "internal")).toBe(true);
+    expect(Object.keys(hidden.paths).filter((p) => p.startsWith("/v1/internal"))).toEqual([]);
+    expect(served).not.toContain("internalKey");
+    expect(hidden.components.securitySchemes.internalKey).toBeUndefined();
+    expect(hidden.tags.some((t: { name: string }) => t.name === "internal")).toBe(false);
+    for (const name of ["AdminRefreshRotateRequest", "AdminRefreshRenewal", "AdminRefreshEnvelopeRequest", "AdminRefreshRefusal"]) {
+      expect(disk.components.schemas[name], name).toBeDefined();
+      expect(hidden.components.schemas[name], name).toBeUndefined();
+    }
+    // What the public register route uses stays, and so does everything else.
+    expect(hidden.components.schemas.AdminRefreshRegisterRequest).toBeDefined();
+    expect(hidden.components.schemas.AdminRefreshRegistered).toBeDefined();
+    expect(Object.keys(hidden.paths)).toEqual(Object.keys(disk.paths).filter((p) => !p.startsWith("/v1/internal")));
+    expect(JSON.stringify(hidden)).not.toMatch(/"#\/components\/schemas\/(AdminRefreshRotateRequest|AdminRefreshRenewal|AdminRefreshEnvelopeRequest|AdminRefreshRefusal)"/);
+  });
+
+  it("serves the spec as YAML whose first server is relative to the document", async () => {
     const res = await request(on.getHttpServer())
       .get("/docs/openapi.yaml")
       .buffer(true)
@@ -90,7 +112,6 @@ describe("API docs (Swagger UI)", () => {
         r.on("data", (c: Buffer) => chunks.push(c));
         r.on("end", () => cb(null, Buffer.concat(chunks)));
       });
-    expect(Buffer.compare(res.body as Buffer, specBytes)).toBe(0);
     const spec: any = parse((res.body as Buffer).toString("utf8"));
     expect(spec.servers[0].url).toBe("..");
     expect(spec.openapi).toMatch(/^3\./);

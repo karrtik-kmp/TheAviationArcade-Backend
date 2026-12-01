@@ -177,6 +177,7 @@ export class AdminRolesController {
   constructor(private readonly roles: RoleStore) {}
 
   /** Role rows in one state (default `pending`), oldest request first, with an opaque cursor. */
+  @SessionCookieAllowed()
   @Get("role-requests")
   async queue(@Query(new ZodValidationPipe(queueQuery, "Expected ?state=pending|active|rejected|revoked|blocked, ?cursor and ?limit (1-100).")) query: QueueQuery) {
     const limit = query.limit === undefined ? QUEUE_DEFAULT_LIMIT : Number(query.limit);
@@ -191,6 +192,7 @@ export class AdminRolesController {
   }
 
   /** Block a photographer row (any state but blocked) from the role. Fixed route: never the `:role` revoke route. */
+  @SessionCookieAllowed()
   @Post("accounts/:principal/roles/photographer/block")
   @HttpCode(200)
   block(
@@ -203,6 +205,7 @@ export class AdminRolesController {
   }
 
   /** Lift a block: `blocked` becomes `revoked`, so the account may self-activate again. */
+  @SessionCookieAllowed()
   @Post("accounts/:principal/roles/photographer/unblock")
   @HttpCode(200)
   unblock(
@@ -215,6 +218,7 @@ export class AdminRolesController {
   }
 
   /** Revoke `photographer` or `admin` (self-revoke allowed while another admin remains). Any other role segment is 404. */
+  @SessionCookieAllowed()
   @Post("accounts/:principal/roles/:role/revoke")
   @HttpCode(200)
   revoke(
@@ -229,6 +233,7 @@ export class AdminRolesController {
   }
 
   /** Grant `admin` (a missing or revoked admin row becomes active). Photographer is never granted here: accounts activate it themselves. */
+  @SessionCookieAllowed()
   @Post("accounts/:principal/roles/admin/grant")
   @HttpCode(200)
   async grant(
@@ -246,6 +251,7 @@ export class AdminRolesController {
   }
 
   /** Correct or clear the typed email of an admin row. Display only; unverified. */
+  @SessionCookieAllowed()
   @Put("accounts/:principal/roles/admin/email")
   async editEmail(
     @Principal() actor: string,

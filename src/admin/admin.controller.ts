@@ -6,6 +6,7 @@ import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
 import type { AccountRole } from "../db/enums.js";
 import { SkipClientVersion } from "../platform/client-version.js";
 import { AuditReadService } from "./audit-read.js";
+import { SessionCookieAllowed } from "../auth/session-cookie.decorator.js";
 
 const emptyQuery = z.strictObject({});
 
@@ -25,6 +26,7 @@ export class AdminController {
   }
 
   /** The audit desk (docs/plans/website-content.md W4): the newest 50 `admin_audit` rows, admin only, no query parameters. */
+  @SessionCookieAllowed()
   @Get("audit")
   async auditEvents(@Query(new ZodValidationPipe(emptyQuery, "Expected no query parameters.")) _query: Record<string, never>) {
     return this.audit.latest();

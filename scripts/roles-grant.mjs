@@ -145,6 +145,7 @@ try {
       already_verified: "Its Firebase email was already verified.",
       no_email: "The account has no email, so it could not be verified; it cannot use the admin role until it has a verified email.",
     }[outcome.emailVerification];
+    console.log("Note: a signed-in admin's session keeps the old email_verified until its next renewal (within 24 h) or sign-in.");
     console.log(`Granted: admin is now ${outcome.row.state} at revision ${outcome.row.revision} for ${principal}. One audit row was written. ${verification}`);
   }
 } catch (thrown) {
