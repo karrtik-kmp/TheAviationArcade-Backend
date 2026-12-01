@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../src/config/config.module.js";
 import type { AppConfig } from "../src/config/config.module.js";
 import { RoleStore } from "../src/accounts/role-store.js";
@@ -590,6 +590,164 @@ describe("review fixes", () => {
   });
 });
 
+describe("content holds (mil-a7: the B-1B row whose photo is a C-17)", () => {
+  const HELD = `${MIL} mil-a7`;
+  const HELD_FILE = "MA_B1b_102326_1.jpg";
+  const contentLine = (report: SeedReport) => {
+    const found = report.lines.find((l) => l.subject === HELD && l.section === "content");
+    if (!found) throw new Error(`no content line for ${HELD}`);
+    return found;
+  };
+  const status = async (id = "mil-a7") => (await sql.query("SELECT status, media_id, version FROM content_items WHERE module = $1 AND id = $2", [MIL, id])).rows[0];
+  /** The synthetic folders with `rows` Military rows, row 7 naming the held file, and that photo in the folder. */
+  async function heldFolders(rows = 7): Promise<{ docs: string; delivery: string }> {
+    const folders = await syntheticFolders();
+    await writeFile(path.join(folders.docs, "Military Airplane Identifier v1.xlsx"), await heldSheet(rows));
+    await writeFile(path.join(folders.docs, "Military Airplane Identifier - Pictures -2026-001", "Military Airplane Identifier - Pictures_", HELD_FILE), png());
+    return folders;
+  }
+  const heldSheet = (rows = 7) =>
+    clientSheet(rows, (all) => {
+      (all[4] as TestCell[])[5] = "MA_test_2"; // as syntheticFolders
+      (all[5] as TestCell[])[5] = "ma_TEST_3.JPG";
+      (all[6] as TestCell[])[5] = "MA_missing.jpg";
+      (all[7] as TestCell[])[6] = null;
+      (all[9] as TestCell[])[5] = HELD_FILE; // sheet row 10 = mil-a7
+    });
+
+  it("retires the held item on the first apply, never links it, still uploads its file, and a second apply is unchanged", async () => {
+    const inputs = await loaded(await heldFolders());
+    const report = await seed(inputs, "apply");
+    expect(report.lines.filter((l) => l.status === "failed" || l.status === "refused")).toEqual([]);
+    expect(exitCodeOf(report)).toBe(0);
+    expect(await status()).toMatchObject({ status: "retired", media_id: null, version: 2 });
+    expect(await count("admin_audit", "WHERE action = 'content_retire' AND target = $1 AND detail->>'id' = 'mil-a7' AND actor = 'operator:tester'", [MIL])).toBe(1);
+    expect(contentLine(report)).toMatchObject({ section: "content", status: "done", detail: expect.stringContaining("retired") });
+    expect(report.lines.some((l) => l.subject === HELD && l.section === "link" && l.status === "note" && (l.detail ?? "").includes("C-17"))).toBe(true);
+    expect(lines(report, "link", "done").some((l) => l.subject === HELD)).toBe(false);
+    // The file is a real client photo: uploaded as an unverified draft, then reported "no question".
+    expect(await count("media_imports", "WHERE source_system = 'demo-seed' AND source_id = $1", [`mil/${HELD_FILE}`])).toBe(1);
+    expect(hasNote(report, `mil/${HELD_FILE}`, "no question")).toBe(true);
+    // The other items are linked as before (mil-a1, a2, a3 and a5 have photos; a4 and a6 name files that are not there).
+    expect(await count("content_items", "WHERE module = $1 AND media_id IS NOT NULL", [MIL])).toBe(4);
+
+    const before = await counts();
+    const again = await seed(inputs, "apply");
+    expect(await counts()).toEqual(before);
+    expect(again.counts.done).toBe(0);
+    expect(again.counts.refused + again.counts.failed).toBe(0);
+    expect(exitCodeOf(again)).toBe(0);
+    expect(line(again, MIL).status).toBe("unchanged");
+    expect(await status()).toMatchObject({ status: "retired", version: 2 });
+  });
+
+  it("a dry run writes nothing: a held planned create 'would retire after create' and is not in the link list", async () => {
+    const inputs = await loaded(await heldFolders());
+    const before = await counts();
+    const report = await seed(inputs, "dry-run");
+    expect(await counts()).toEqual(before);
+    expect(blobs.size).toBe(0);
+    expect(contentLine(report)).toMatchObject({ section: "content", status: "would", detail: expect.stringContaining("would retire after create") });
+    expect(lines(report, "link", "would").map((l) => l.subject)).not.toContain(HELD);
+    expect(exitCodeOf(report)).toBe(0);
+  });
+
+  it("a dry run of a stored approved held item says 'would retire' and writes nothing", async () => {
+    const inputs = await loaded(await heldFolders());
+    await seed(inputs, "apply");
+    // Back to approved by a writer that leaves no restore audit row (an import's re-approval would look like this).
+    await sql.query("UPDATE content_items SET status = 'approved', version = version + 1, updated_at = now() WHERE module = $1 AND id = 'mil-a7'", [MIL]);
+    const before = await counts();
+    const report = await seed(inputs, "dry-run");
+    expect(await counts()).toEqual(before);
+    expect(contentLine(report)).toMatchObject({ status: "would", detail: "would retire (held)" });
+    expect((await status()).status).toBe("approved");
+  });
+
+  it("heals a run that crashed after the content apply: the next run (content unchanged or replayed) still retires it", async () => {
+    const folders = await heldFolders();
+    const inputs = await loaded(folders);
+    await new ContentService(database, blobs, new ContentDocumentsService(database)).apply(contentMappingFor(MIL)!, await heldSheet(), "Military Airplane Identifier v1.xlsx", "operator:tester");
+    expect((await status()).status).toBe("approved");
+    const report = await seed(inputs, "apply");
+    expect(line(report, MIL).status).toBe("unchanged");
+    expect(contentLine(report)).toMatchObject({ section: "content", status: "done" });
+    expect((await status()).status).toBe("retired");
+    expect(report.lines.filter((l) => l.status === "refused" || l.status === "failed")).toEqual([]);
+  });
+
+  it("leaves a staff restore alone: the newest retire/restore audit row decides", async () => {
+    const inputs = await loaded(await heldFolders());
+    await seed(inputs, "apply");
+    const edits = new ContentItemEditService(database, config);
+    await edits.setStatus(MIL, "mil-a7", (await status()).version, "approved", "staff");
+    const restored = await status();
+    const before = await counts();
+    const report = await seed(inputs, "apply");
+    expect(await counts()).toEqual(before);
+    expect(hasNote(report, HELD, "staff restored this held item; left alone")).toBe(true);
+    expect(await status()).toEqual(restored);
+    expect(report.lines.filter((l) => l.status === "refused" || l.status === "failed")).toEqual([]);
+    expect(lines(report, "link", "done").some((l) => l.subject === HELD)).toBe(false);
+    expect((await seed(inputs, "dry-run")).lines.some((l) => l.subject === HELD && l.status === "would")).toBe(false);
+    // A later staff retire makes a retire the newest row again; a re-approval with no audit row (as an import's) is then retired by the seed.
+    await edits.setStatus(MIL, "mil-a7", restored.version, "retired", "staff");
+    await sql.query("UPDATE content_items SET status = 'approved', version = version + 1, updated_at = now() WHERE module = $1 AND id = 'mil-a7'", [MIL]);
+    const healed = await seed(inputs, "apply");
+    expect(contentLine(healed)).toMatchObject({ section: "content", status: "done" });
+    expect((await status()).status).toBe("retired");
+  });
+
+  it("reports a version conflict on the retire as refused and never retries it", async () => {
+    const inputs = await loaded(await heldFolders());
+    await seed(inputs, "apply");
+    await sql.query("UPDATE content_items SET status = 'approved', version = version + 1, updated_at = now() WHERE module = $1 AND id = 'mil-a7'", [MIL]);
+    const original = ContentItemEditService.prototype.setStatus;
+    // Another writer bumps the version between the seed's read and its retire.
+    const spy = vi.spyOn(ContentItemEditService.prototype, "setStatus").mockImplementation(async function (this: ContentItemEditService, ...args) {
+      await sql.query("UPDATE content_items SET version = version + 1 WHERE module = $1 AND id = 'mil-a7'", [MIL]);
+      return original.apply(this, args);
+    });
+    try {
+      const report = await seed(inputs, "apply");
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(contentLine(report)).toMatchObject({ section: "content", status: "refused" });
+      expect((await status()).status).toBe("approved");
+      expect(await count("admin_audit", "WHERE action = 'content_retire' AND detail->>'id' = 'mil-a7'")).toBe(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("refuses the module when new rows would bring the held item back with them, and changes nothing", async () => {
+    const first = await heldFolders();
+    await seed(await loaded(first), "apply");
+    // The same folders with an eighth row: one new question and the held row's pending reactivation.
+    await writeFile(path.join(first.docs, "Military Airplane Identifier v1.xlsx"), await heldSheet(8));
+    const bigger = await loaded(first);
+    const before = await counts();
+    const report = await seed(bigger, "apply");
+    expect(line(report, MIL)).toMatchObject({ section: "content", status: "refused", detail: expect.stringContaining("mil-a7 would come back") });
+    expect(await count("content_items", "WHERE module = $1", [MIL])).toBe(7);
+    expect((await status()).status).toBe("retired");
+    expect(await counts()).toEqual(before);
+    expect(exitCodeOf(report)).toBe(3);
+  });
+
+  it("still refuses a module that differs in any other way, even with a held item in it", async () => {
+    const folders = await heldFolders();
+    const inputs = await loaded(folders);
+    await seed(inputs, "apply");
+    const edits = new ContentItemEditService(database, config);
+    const stored = (await sql.query("SELECT version, data FROM content_items WHERE module = $1 AND id = 'mil-a1'", [MIL])).rows[0];
+    await edits.edit(contentMappingFor(MIL)!, "mil-a1", stored.version, { data: { ...stored.data, answer: "Staff Edited Answer" } }, "staff");
+    const report = await seed(inputs, "apply");
+    expect(line(report, MIL)).toMatchObject({ status: "refused", detail: expect.stringContaining("mil-a1") });
+    expect(line(report, MIL).detail).not.toContain("mil-a7");
+    expect((await status()).status).toBe("retired");
+  });
+});
+
 describe("Plane of the Day", () => {
   it("waits for a published photo, then creates exactly that draft once", async () => {
     const inputs = await loaded(await syntheticFolders());
@@ -692,9 +850,13 @@ describe.skipIf(!haveReal)("the client's real files", () => {
     expect(await count("media_imports", "WHERE source_system = 'demo-seed' AND source_id LIKE 'potd/%'")).toBe(5);
     expect(await count("media_items", "WHERE owner = $1 AND state <> 'unverified'", [OWNER])).toBe(0);
 
-    // Military: 30 linked, mil-a5 (the C-17) has no photo. Identifier: 31 linked; ai-a11 and ai-a11-2 share one photo.
-    expect(await count("content_items", "WHERE module = $1 AND media_id IS NOT NULL", [MIL])).toBe(30);
+    // Military: mil-a5 (the C-17) has no photo and mil-a7 (the B-1B row whose photo is a C-17) is held: retired and unlinked, its file
+    // still uploaded (30 photos, 30 of 31 rows had one). So 29 are linked. Identifier: 31 linked; ai-a11 and ai-a11-2 share one photo.
+    expect(await count("content_items", "WHERE module = $1 AND media_id IS NOT NULL", [MIL])).toBe(29);
     expect((await sql.query("SELECT media_id FROM content_items WHERE module = $1 AND id = 'mil-a5'", [MIL])).rows[0].media_id).toBeNull();
+    expect((await sql.query("SELECT status, media_id FROM content_items WHERE module = $1 AND id = 'mil-a7'", [MIL])).rows[0]).toEqual({ status: "retired", media_id: null });
+    expect(await count("admin_audit", "WHERE action = 'content_retire' AND target = $1 AND detail->>'id' = 'mil-a7' AND actor = 'operator:tester'", [MIL])).toBe(1);
+    expect(hasNote(report, "mil/MA_B1b_102326_1.jpg", "no question")).toBe(true);
     expect(await count("content_items", "WHERE module = $1 AND media_id IS NOT NULL", [AI])).toBe(31);
     const shared = (await sql.query("SELECT id, media_id FROM content_items WHERE module = $1 AND id IN ('ai-a11', 'ai-a11-2')", [AI])).rows;
     expect(shared).toHaveLength(2);
@@ -717,6 +879,8 @@ describe.skipIf(!haveReal)("the client's real files", () => {
     const again = await seed(inputs, "apply");
     expect(await counts()).toEqual(applied);
     expect(again.counts.done).toBe(0);
+    expect(again.counts.refused + again.counts.failed).toBe(0);
+    expect(line(again, MIL).status).toBe("unchanged");
     expect(exitCodeOf(again)).toBe(0);
 
     // Licence, publish, and the next run creates that draft only.

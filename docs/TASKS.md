@@ -326,6 +326,18 @@ cleanup on a hosted database now needs `DISABLE TRIGGER` (also sign-off).
 |---|---|---|---|
 | 6.10 | Firebase Anonymous guests as players (`FIREBASE_ANONYMOUS_PLAYERS`; a token naming `anonymous` with an `email`/`google.com` identity is a linked account whatever the flag), `players.anonymous_since` cleared on the first account `PUT /v1/me`, per-IP guest creation limit (`GUEST_CREATE_PER_IP_PER_HOUR`, IPv6 /64, needs `TRUST_PROXY` in production), 403 `account_required` on purchases, the Miles shop and the photographer role; server-stored Callsigns (`GET /v1/callsigns/{value}/availability`, `POST /v1/callsigns/claim`, `profile` on `PUT /v1/me`), migration 0033 (API 0.34.0) [MG-PRF-02, OI-07, OI-16 in part] | **Done (local)** 2026-11-26, on `main` (`8a8e867`); **on hosted dev** (0.34.0 deploy, 2026-11-26), not prod | User rulings 2026-11-26 (Unity ADR-0006 amendment). Brief from the Unity S4/S5 orchestrator. Plan [plans/guest-callsign.md](plans/guest-callsign.md) (plan gate: senior-lead and backend-expert, approve with changes, folded in). ASSUMPTIONs (tests named so): 20 new guests per IP per hour; the Miles hint pack counts as buying; reserved Callsigns (staff names, PILOT, GUEST); first claim and first change free, then 30 days. UGS (`PUT /v1/me/ugs-link`) unchanged: the external id is the Firebase uid, which the link keeps (inferred from the UGS OIDC docs, not tested live). Verification in the verification log. |
 
+### Client answers 2026-11-25 wave (2026-12-01)
+
+Plan [plans/client-answers-2026-11-25.md](plans/client-answers-2026-11-25.md) (brief `../../docs/briefs/client-answers-2026-11-25.md`
+§2.1, §5). Plan gate: senior-lead, game-domain-expert, backend-expert (approve with changes, folded in). Wave A only is built.
+
+| # | Job | State | Notes |
+|---|---|---|---|
+| CA-A | Hold Military `mil-a7` (Rockwell B-1B Lancer): its client photo `MA_B1b_102326_1.jpg` is a C-17 | **Done (local)** 2026-12-01; **hosted dev not changed** (needs the user's sign-off) | `src/content/content-holds.ts` (`CONTENT_HOLDS`, `heldItem`: module + id + current `sourceFile`, so it releases itself when a new sheet names a B-1B photo and never catches `mil-a5`). The dev demo seed retires a held item (versioned, `content_retire` by the operator, newest staff retire/restore audit row decides, 409 = refused, never retried), never links it, still uploads its file, ignores the held reactivation diff on re-run, and refuses the module when new rows would bring it back. Retire (not unlink) because dealing keys on `sourceFile`. `mil-a5` untouched until Josh confirms (Q10). ⚠️ **Limit:** an Admin import of the Military sheet that still lists `mil-a7` re-approves it; retire it again until Q10 is answered. Enforcing holds in the importer is follow-up CA-A2. Unity told via the root session to exclude `mil-a7` too |
+| CA-A2 | Enforce `CONTENT_HOLDS` in the Admin client-sheet import (a held row stays retired) | Not started; decide with the user | Only needed if a Military sheet import happens before Josh sends the B-1B photo |
+| CA-2 | Clipper Cards 2026-11-28: 48 cards (23 Commercial, 25 Military; the brief says 49/26) | **Recorded** (plan item 2) | Commercial table vs cards: no family for ERJ-140, Dash 8, MD-80, MD-11, DC-3, Cessna 208; CRJ700 + CRJ900 vs one `CRJ`; families with no card 707, 727, A220, A300, A310, A318, DC-8 (fix with Unity). Military cards group by family (C14/J2, implied by card names; confirm before changing the frozen `mil:` keys). Earnable today about 33 Cards: Fleet Admiral, Heavy Metal, Regional, Great Rivalry and Rotorhead unreachable; thresholds unchanged, asked of Josh (Q10 and new questions in the plan) |
+| CA-3..7 | Liveries, member downloads, Aviation Community, marketplace, FAQ, OI-34 | **Recorded** (plan items 3-7) | Already in "Final scope" items 8, 9, 11 and Q3, Q6, Q16, Q17; the plan adds the download-collection shape (proposed, waits on Q6) and the marketplace shape (affiliate links only). OI-34 is decided (5 pairs); the Flight Manual agrees |
+
 ### Follow-ups (2026-11-04)
 
 - **`not_owner` error code** (website request): 403 for a non-owner admin on owner-only media routes, apart from
@@ -777,6 +789,13 @@ Unity client revokes (Firebase `revokeAccessToken` with the authorization code) 
 Open: Backend `CLAUDE.md`, the root `CLAUDE.md` and `website/AGENTS.md` still list only email/password and Google as providers.
 
 ## Verification log
+
+- 2026-12-01 (local, CA-A `mil-a7` hold): `npm run typecheck` clean; `npx vitest run test/demo-seed.test.ts` 33/33 (incl. the "content
+  holds" block and the real-sheet check, which ran); `npm run test:e2e -- test/demo-seed.e2e.test.ts` 39/39 on the local database, incl.
+  the real client files (31 + 31 questions, 66 photos, **29** Military links: `mil-a5` has no delivered file, `mil-a7` held and
+  retired). A first e2e run failed 18 tests on lock timeouts because another session's full e2e suite was using the same test database;
+  re-run alone, all passed. The full `npm test` / `npm run test:e2e` suites were not run (the shared checkout carries another session's
+  uncommitted work). Hosted dev not touched. Code review: ship after fixes (test gaps, all fixed).
 
 - 2026-12-01 (docs only): this file updated to the final scope (user 2026-12-01, `../docs/briefs/scope-final-2026-12-01.md`): new
   "Final scope (2026-12-01)" section, SRS rows and Phase 3/4 notes marked. No code, no tests, no deploy run. Checked for a Military

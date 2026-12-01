@@ -1,5 +1,5 @@
 import path from "node:path";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type pg from "pg";
 import { accountPrincipalFor, isDemoPrincipal, uidOfAccountPrincipal } from "../accounts/account-principal.js";
 import { RoleStore } from "../accounts/role-store.js";
@@ -12,6 +12,8 @@ import type { Database, Tx } from "../database/database.module.js";
 import { accountRoles, adminAudit, editorialItems, mediaImports, mediaItems, mediaVersions, players } from "../db/schema.js";
 import type { BlobStore } from "../storage/blob-store.js";
 import { ContentDocumentsService } from "./documents/content-documents.service.js";
+import { heldItem } from "./content-holds.js";
+import type { ContentHold } from "./content-holds.js";
 import { ContentItemEditService } from "./content-item-edit.service.js";
 import type { ContentModuleMapping } from "./content-module.js";
 import { contentMappingFor } from "./content-modules.js";
@@ -269,6 +271,8 @@ type ModuleState = {
   items: Item[];
   /** The sheet's own rows (payloads), parsed from the bytes; the source of credits, whatever is stored. */
   sheet: Record<string, unknown>[];
+  /** Items a content hold keeps out of play: never linked, retired by `retireHeld`. */
+  held: { item: Item; hold: ContentHold }[];
 };
 type PhotoOutcome = { mediaId?: number; usable: boolean };
 
@@ -364,8 +368,8 @@ async function steps(
   }
 
   // 2. Content.
-  const military = await seedModule(MILITARY_MODULE, inputs.military, mode, content, ctx, by, push);
-  const identifier = await seedModule(IDENTIFIER_MODULE, inputs.identifier, mode, content, ctx, by, push);
+  const military = await seedModule(MILITARY_MODULE, inputs.military, mode, content, edits, ctx, by, push);
+  const identifier = await seedModule(IDENTIFIER_MODULE, inputs.identifier, mode, content, edits, ctx, by, push);
 
   // 3. Photos.
   const milMatches = matchItems(military.items, inputs.military.files);
@@ -517,12 +521,36 @@ async function seedModule(
   input: FolderInput,
   mode: "dry-run" | "apply",
   content: ContentService,
+  edits: ContentItemEditService,
   ctx: SeedContext,
   by: string,
   push: (line: ReportLine) => void,
 ): Promise<ModuleState> {
   const mapping = contentMappingFor(module) as ContentModuleMapping;
-  const state: ModuleState = { module, refused: false, failed: false, items: [], sheet: [] };
+  const state: ModuleState = { module, refused: false, failed: false, items: [], sheet: [], held: [] };
+  await seedContent(state, mapping, input, mode, content, push, by);
+  // Held items (content-holds.ts) are retired whatever the content step's outcome, unless it failed: a run that crashed between the
+  // apply and this step is healed by the next one.
+  if (!state.failed) await retireHeld(state, mode, ctx, edits, by, push);
+  return state;
+}
+
+/** A dry-run row that only re-approves a retired item: the one diff the seed tolerates, and only for a held item. */
+function onlyReactivates(r: DryRunResult["rows"][number]): boolean {
+  const diff = r.diff ?? [];
+  return r.action === "update" && diff.length === 1 && diff[0]?.field === "status" && diff[0].from === "retired";
+}
+
+async function seedContent(
+  state: ModuleState,
+  mapping: ContentModuleMapping,
+  input: FolderInput,
+  mode: "dry-run" | "apply",
+  content: ContentService,
+  push: (line: ReportLine) => void,
+  by: string,
+): Promise<void> {
+  const module = state.module;
   let dry;
   try {
     dry = await content.dryRun(mapping, input.bytes);
@@ -530,9 +558,11 @@ async function seedModule(
     state.refused = true;
     state.failed = true;
     push(isApiError(error) && error.status < 500 ? { section: "content", subject: module, status: "refused", detail: reportOf(error) } : failureLine("content", module, error));
-    return state;
+    return;
   }
-  state.sheet = mapping.parse(await readFirstSheet(input.bytes)).rows.map((r) => r.data);
+  const parsed = mapping.parse(await readFirstSheet(input.bytes));
+  state.sheet = parsed.rows.map((r) => r.data);
+  const byRow = new Map(parsed.rows.map((r) => [r.row, r]));
   let planned: DryRunResult | undefined;
   if (dry.replay) {
     push({ section: "content", subject: module, status: "unchanged", detail: `same file as the last import (${dry.import.id}); nothing to do` });
@@ -541,10 +571,21 @@ async function seedModule(
     for (const w of dry.warnings.filter((issue) => issue.level === "warning").slice(0, 60)) {
       push({ section: "content", subject: `${module} row ${w.row}`, status: "note", detail: w.message });
     }
-    const { created, updated, unchanged, retired } = dry.counts;
-    if (updated > 0 || retired > 0) {
+    const { created, unchanged, retired } = dry.counts;
+    // A held item that is only retired in storage is not a difference: the seed leaves it retired (and never re-approves it).
+    const heldBack = dry.rows.filter((r) => onlyReactivates(r) && heldItem(module, r.id, byRow.get(r.row)?.data) !== undefined);
+    const updated = dry.counts.updated - heldBack.length;
+    if (heldBack.length > 0 && created > 0 && updated === 0 && retired === 0) {
       state.refused = true;
-      const changed = dry.rows.filter((r) => r.action === "update").map((r) => `${r.id} (${(r.diff ?? []).map((d) => d.field).join(", ") || "changed"})`);
+      push({
+        section: "content",
+        subject: module,
+        status: "refused",
+        detail: `the sheet has ${created} new rows, and held ${heldBack.map((r) => r.id).join(", ")} would come back (re-approved by the same import); import in the Admin. The seed never confirms a plan that overwrites a retire.`,
+      });
+    } else if (updated > 0 || retired > 0) {
+      state.refused = true;
+      const changed = dry.rows.filter((r) => r.action === "update" && !heldBack.includes(r)).map((r) => `${r.id} (${(r.diff ?? []).map((d) => d.field).join(", ") || "changed"})`);
       const retiring = dry.retirements.map((r) => `${r.id} (retire)`);
       const all = [...changed, ...retiring];
       push({
@@ -566,25 +607,68 @@ async function seedModule(
         state.refused = true;
         state.failed = true;
         push(failureLine("content", module, error));
-        return state;
+        return;
       }
     }
   }
 
+  // A held item is never linked: it leaves `items` (stored or planned) and goes to `held`, which retireHeld handles.
   const stored = (await content.listItems(module)).filter((i) => i.status === "approved");
   for (const i of stored) {
-    state.items.push({ id: i.id, version: i.version, data: i.data as Record<string, unknown>, mediaId: i.mediaId === null ? null : (parseMediaId(i.mediaId) ?? null), planned: false, prepared: i.preparation !== null });
+    const item: Item = { id: i.id, version: i.version, data: i.data as Record<string, unknown>, mediaId: i.mediaId === null ? null : (parseMediaId(i.mediaId) ?? null), planned: false, prepared: i.preparation !== null };
+    const hold = heldItem(module, i.id, i.data);
+    if (hold) state.held.push({ item, hold });
+    else state.items.push(item);
   }
   if (planned && mode === "dry-run" && planned.counts.created > 0 && !state.refused) {
-    const parsed = mapping.parse(await readFirstSheet(input.bytes));
-    const byRow = new Map(parsed.rows.map((r) => [r.row, r]));
-    const known = new Set(state.items.map((i) => i.id));
+    const known = new Set([...state.items, ...state.held.map((h) => h.item)].map((i) => i.id));
     for (const r of planned.rows) {
       const row = byRow.get(r.row);
-      if (r.action === "create" && row && !known.has(r.id)) state.items.push({ id: r.id, version: 1, data: row.data, mediaId: null, planned: true, prepared: false });
+      if (r.action !== "create" || !row || known.has(r.id)) continue;
+      const item: Item = { id: r.id, version: 1, data: row.data, mediaId: null, planned: true, prepared: false };
+      const hold = heldItem(module, r.id, row.data);
+      if (hold) state.held.push({ item, hold });
+      else state.items.push(item);
     }
   }
-  return state;
+}
+
+/**
+ * Take each held item out of play (the one place the seed changes stored content, and only ever takes an item OUT). A stored item is
+ * retired through the staff path (versioned, audited `content_retire`) unless the NEWEST retire/restore audit row for it is a restore
+ * (staff put it back on purpose). A version conflict is reported and never retried.
+ */
+async function retireHeld(state: ModuleState, mode: "dry-run" | "apply", ctx: SeedContext, edits: ContentItemEditService, by: string, push: (line: ReportLine) => void): Promise<void> {
+  for (const { item, hold } of state.held) {
+    const subject = `${state.module} ${item.id}`;
+    push({ section: "link", subject, status: "note", detail: `held out of play, not linked: ${hold.reason}` });
+    if (item.planned) {
+      push({ section: "content", subject, status: "would", detail: "would retire after create (held)" });
+      continue;
+    }
+    try {
+      const [last] = await ctx.database.db
+        .select({ action: adminAudit.action })
+        .from(adminAudit)
+        .where(and(inArray(adminAudit.action, ["content_retire", "content_restore"]), eq(adminAudit.target, state.module), sql`${adminAudit.detail}->>'id' = ${item.id}`))
+        .orderBy(desc(adminAudit.id))
+        .limit(1);
+      if (last?.action === "content_restore") {
+        push({ section: "content", subject, status: "note", detail: "staff restored this held item; left alone" });
+        continue;
+      }
+      if (mode === "dry-run") {
+        push({ section: "content", subject, status: "would", detail: "would retire (held)" });
+        continue;
+      }
+      const change = await edits.setStatus(state.module, item.id, item.version, "retired", by);
+      push({ section: "content", subject, status: change.changed ? "done" : "unchanged", detail: change.changed ? "retired (held)" : "already retired" });
+      if (change.changed && item.prepared) push({ section: "content", subject, status: "note", detail: "staff preparation of this item is now stale (the retire bumped its version)" });
+    } catch (error) {
+      // A version conflict (staff edited it since this run read it) is reported, never retried.
+      push(failureLine("content", subject, error));
+    }
+  }
 }
 
 // ---- photos ----

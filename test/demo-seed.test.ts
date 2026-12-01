@@ -4,6 +4,9 @@ import { cleanCredit, exitCodeOf, photoSourceId, potdEntryData, resolveSeedPrinc
 import type { SeedConfig, SeedReport } from "../src/content/demo-seed.js";
 import { instagramHandle, matchPhoto, parsePlaneOfTheDay, potdCredit } from "../src/content/demo-seed-sources.js";
 import { readFirstSheet } from "../src/content/xlsx.js";
+import { CONTENT_HOLDS, heldItem } from "../src/content/content-holds.js";
+import { contentMappingFor } from "../src/content/content-modules.js";
+import { MODULE_IDS } from "../src/rules/modules.js";
 import { xlsx } from "./fixtures.js";
 import type { TestCell } from "./fixtures.js";
 
@@ -256,5 +259,49 @@ describe("source ids and credits", () => {
     expect(cleanCredit("a\nb").ok).toBe(false);
     expect(cleanCredit("x".repeat(201)).ok).toBe(false);
     expect(cleanCredit("x".repeat(200)).ok).toBe(true);
+  });
+});
+
+// Content holds (docs/plans/client-answers-2026-11-25.md Wave A); the seed side is in test/demo-seed.e2e.test.ts.
+const HOLD_MIL = "aircraft-identifier-military";
+const HOLD_REAL_SHEET = "H:/Work/TheAviationArcade/docs/Military Airplane Identifier v1.xlsx";
+
+describe("content holds", () => {
+  it("holds mil-a7 while it names the C-17 photo, whatever the case or spacing of the file name", () => {
+    for (const file of ["MA_B1b_102326_1.jpg", "ma_b1b_102326_1.JPG", "  MA_B1b_102326_1.jpg ", "MA_B1b_102326_1.jpg\n"]) {
+      expect(heldItem(HOLD_MIL, "mil-a7", { sourceFile: file }), file).toMatchObject({ id: "mil-a7", module: HOLD_MIL });
+    }
+    expect(heldItem(HOLD_MIL, "mil-a7", { sourceFile: "MA_B1b_102326_1.jpg" })?.reason).toContain("C-17");
+  });
+
+  it("releases itself when the row points at another file, or has no usable file", () => {
+    expect(heldItem(HOLD_MIL, "mil-a7", { sourceFile: "MA_b1b_new_photo.jpg" })).toBeUndefined();
+    expect(heldItem(HOLD_MIL, "mil-a7", { sourceFile: "" })).toBeUndefined();
+    expect(heldItem(HOLD_MIL, "mil-a7", { sourceFile: 7 })).toBeUndefined();
+    expect(heldItem(HOLD_MIL, "mil-a7", {})).toBeUndefined();
+    expect(heldItem(HOLD_MIL, "mil-a7", null)).toBeUndefined();
+    expect(heldItem(HOLD_MIL, "mil-a7", undefined)).toBeUndefined();
+  });
+
+  it("never catches mil-a5 (the C-17 row) or the same id and file in another module", () => {
+    expect(heldItem(HOLD_MIL, "mil-a5", { sourceFile: "MA_B1b_102326_1.jpg" })).toBeUndefined();
+    expect(heldItem(HOLD_MIL, "mil-a5", { sourceFile: "MA_globemaster_102326_1.jpg" })).toBeUndefined();
+    expect(heldItem("identifier", "mil-a7", { sourceFile: "MA_B1b_102326_1.jpg" })).toBeUndefined();
+    expect(heldItem(HOLD_MIL, "mil-a70", { sourceFile: "MA_B1b_102326_1.jpg" })).toBeUndefined();
+  });
+
+  it("names only real modules and one hold per row", () => {
+    expect(CONTENT_HOLDS.every((h) => (MODULE_IDS as readonly string[]).includes(h.module))).toBe(true);
+    expect(new Set(CONTENT_HOLDS.map((h) => `${h.module}/${h.id}`)).size).toBe(CONTENT_HOLDS.length);
+  });
+
+  it.skipIf(!existsSync(HOLD_REAL_SHEET))("every hold names a row and a file that are in the client's sheet", async () => {
+    const mapping = contentMappingFor(HOLD_MIL)!;
+    const rows = mapping.parse(await readFirstSheet(readFileSync(HOLD_REAL_SHEET))).rows;
+    for (const hold of CONTENT_HOLDS.filter((h) => h.module === HOLD_MIL)) {
+      // A client sheet's ids are its data rows in order (mil-a1 ...), as the importer assigns them.
+      const n = Number(hold.id.replace("mil-a", ""));
+      expect(heldItem(HOLD_MIL, hold.id, rows[n - 1]?.data), hold.id).toBeDefined();
+    }
   });
 });
