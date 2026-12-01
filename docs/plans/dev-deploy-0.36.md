@@ -52,10 +52,10 @@ from the `server/` scripts folder. The public checks marked **(me)** are mine. D
 
 1. Deploy, pinned to the reviewed commit:
    ```bash
-   curl -fL -o /tmp/backend-<COMMIT>.zip https://github.com/karrtik-kmp/TheAviationArcade-Backend/archive/<COMMIT>.zip
-   sudo ./backend-deploy.sh dev --zip /tmp/backend-<COMMIT>.zip
+   curl -fL -o /tmp/backend-ff56752.zip https://github.com/karrtik-kmp/TheAviationArcade-Backend/archive/ff56752e9c86114d28705d167bf538d9e4ef86ae.zip
+   sudo ./backend-deploy.sh dev --zip /tmp/backend-ff56752.zip
    ```
-   `<COMMIT>` is the full 40-character hash of the reviewed commit; I fill it in once the wave is committed. The migrate step applies
+   `ff56752` is the reviewed wave commit. The migrate step applies
    `0034`. Judge it by its exit code.
 2. Check the database and the app on the server:
    ```bash
