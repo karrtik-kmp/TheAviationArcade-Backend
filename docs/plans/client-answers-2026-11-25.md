@@ -66,7 +66,9 @@ to exclude `mil-a7` too.
 - The client-files test (`… loads 31 + 31 questions, 66 photos and the links`) is updated: 29 Military links (31 rows; `mil-a5`'s file
   was never delivered; `mil-a7` held), `mil-a7` retired.
 
-### A4. Hosted dev (needs the user's explicit sign-off; prepared, not run)
+### A4. Hosted dev: PARKED (user ruling 2026-12-01: keep `mil-a7` on dev as is and ask Josh whether the photo is genuinely a B-1B)
+
+The steps below are kept for when Josh answers Q10 and the user signs off.
 
 Dev has `mil-a7` approved and linked (seed 2026-11-23). Steps are in the session report and in `docs/TASKS.md` once signed off:
 read the item's version from `GET …/items` right before → `POST /v1/admin/content/aircraft-identifier-military/items/mil-a7/retire`
