@@ -9,6 +9,79 @@ Done so far:
 | Re-platform to NestJS + PostgreSQL (Drizzle, Docker Compose) | Done (local) | Commit 80fbaa7 |
 | NestJS review fixes | Done (local) | Commit fd52d3e |
 
+## Final scope (2026-12-01)
+
+Source: Final scope, user 2026-12-01 (`../docs/briefs/scope-final-2026-12-01.md`, sections "Shared (all repos)" and "Backend"); rulings in
+`../../docs/PROJECT_STATE.md` §3 (rows dated 12-01) and `../../docs/SRS.md` §9 (open issues closed); what only Josh can supply is
+`../../docs/questionnaire-2026-12-01.md` Q1-Q19. This section sets scope, not order; each item follows the normal plan and review gates. Nothing
+below is built yet unless the State column says so. Rows elsewhere in this file that the rulings settle are marked "(2026-12-01)".
+
+**Shared rules that bind this repo** (brief, "Shared"):
+
+- Names: "Plane of the Day" everywhere; "Tail Identifier"; the eighth game is finally **Military Aircraft Identifier** (the working-title
+  caveat is gone). Contact address `atc@playairplanegames.com`. The wire id stays `aircraft-identifier-military` (the brief does not rename it).
+- "Daily" rules use the **player's local date** (the app sends its IANA time zone): Plane of the Day, the member's daily hint and the
+  rewarded-ad hint cap (OI-32).
+- Dealing: "up to 6 from your own rank, the rest from lower ranks, never higher" is a **hard cap**, Military included (OI-33, C13).
+- ATC Match and Call Sign Match: **5 pairs per round** (OI-34).
+- **No Status Point boosts** (OI-24; the proposal's item is overridden). P5 is dropped from every plan below.
+- Not at launch: avatars, profile borders, prestige titles (OI-15); "Type Ratings" (OI-14); website ads.
+
+**Backend tasks from the brief** (brief item numbers in the first column):
+
+| Brief # | Job | State | Notes |
+|---|---|---|---|
+| 1 | Dev deploy of 0.32.0 / 0.33.0 | **Stale, nothing to plan** | Hosted dev already runs API 0.35.0 (0.34.0 on 2026-11-26, 0.35.0 on 2026-11-30; see the verification log). Not re-planned. Follow-up kept: see "Military check on dev" below |
+| 1b | Run the Military check on dev and tell Unity | **Not done** (checked 2026-12-01) | No verification-log entry records a Military `POST /v1/trips` on dev: the 0.32 runbook step 7 ([plans/dev-deploy-0.32.md](plans/dev-deploy-0.32.md)) needs a player's Firebase ID token that only the user can obtain, and neither the 0.34.0 nor the 0.35.0 deploy entry mentions it. MG-MOD-08 still says "confirm with a Trip call". Dev has the 31 approved Military items (demo seed 2026-11-23) and all 30 Military photos published, so it can be answered with `PUT /v1/me` then `POST /v1/trips` for `aircraft-identifier-military`. Then tell Unity the result (or that it waits for S5). Needs the user (token) |
+| 2 | Refuse edits to client answers on `PATCH /v1/admin/content/{module}/items/{id}`; corrections come through a sheet import (B4, OI-10) | Not started | Today the route changes `data`, answers included (5.M). Contract change for the Admin, which must stop exposing answer edits (Admin item 2). Which fields stay editable (rank, retire, restore) is not stated in the brief: decide in the plan. Sheet re-import already exists (5.0, 5.N) |
+| 3 | Local date for the member's daily hint and the rewarded-ad hint cap (B6, OI-32) | Not started | The Plane of the Day read already takes `timeZone=<IANA>` (MG-POD-02). The two hint rules are themselves not built (MG-FCP-03, MG-ADS-07). ⚠️ The brief says the app sends an IANA time zone; the Trip routes take `localDate` + `utcOffsetMinutes` (5.E, `local_date_mismatch`). Settle one input for the hint rules in the plan |
+| 4 | Dealer hard cap of 6 own-rank; Military on the same rule, never higher (B7, OI-33) | Not started | `src/rules/dealer.ts`, `src/rules/dealer-fixture.ts`, `contracts/dealer.v1.json` change together with Unity (shared parity test). ⚠️ Contradicts today's code and tests: Military uses `nearest-ranks` (higher ranks allowed, nearest first) with an ASSUMPTION test "no own-rank cap of 6 for Military" (B3, 5.G). Re-run `tripCoverage` and the release coverage check (5.S W3) afterwards, since coverage was computed with the nearest-ranks policy. Rows MG-MOD-R2 |
+| 5 | Economy: Pleasure Cruise cap, then +50%, then streak bonus; bought Miles get no +50% and do not count toward Coast to Coast / Globe Trotter (MP-1, MP-2); refunded Miles pack claws back what is left, never below 0 (MP-3); perfect-Trip bonus +1,000 SP / +1,000 Miles per game at Trip completion, broken by a hint (OI-30); drop P5 | Partly built | Already in place: no +50% on bought Miles and bought Miles never touch SP, ranks, Trip counters or Field Awards (P-E ASSUMPTION tests); the cap applies before the Pass multiplier (`scoring.ts`, ASSUMPTION 2). To do: pin the order (cap, +50%, then streak bonus) in `src/rules/scoring.ts` with named tests (⚠️ today the streak Miles may be added before the multiplier: check); confirm MP-2 against the Coast to Coast / Globe Trotter metrics; refund clawback (R5, with P4 notifications, not built); the perfect-Trip bonus is **not built** (MG-PRG-08; no code adds it) and needs a Trip-completion write, a ledger kind and the results data for Unity item 5. P5 dropped (below) |
+| 6 | Stripe (B1, OI-21): Checkout + Billing under Josh's account; verify webhook signatures; grant into the same entitlements table as store subscriptions; same price as the stores | **Design now; build waits for prices** (waits on Josh, Q1) | New route and webhook receiver beside the store ones; one Pass window per principal (`first_class_until`) as MG-FCP-12. The 7-day trial is stores only. Needs Josh's Stripe account details (not a questionnaire item) |
+| 7a | Staff grants (B5, OI-25): rank and Pass changes only as ledger grants with a reason and audit; Pass grants carry an end date | Not started | Replaces the blocked AD-USR-02 / AD-USR-05 manual grants: no route today. Nothing edited in place |
+| 7b | Economy settings: a read-only view for the Admin (B3, OI-09) | Not started | Values stay in `src/rules`; expose a read of the numbers (AD-PRG-01...05, AD-FCP-05). Versioned editable settings are later |
+| 8 | Liveries: an entitlement bought with Miles (kept) plus Pass-granted (removed on lapse) | Not started (waits on Josh, Q3 for the price) | Atlantic, Pacific, Continental; Chartroom is the default and always free. Needs a catalog kind or entitlement table, a Miles ledger spend kind (a spend, not a bought-Miles pack) and the Pass grant that lapses with `first_class_until`. Unity item 4 |
+| 9 | Matching-kind importer for the ATC Match and Call Sign Match masters, 5 pairs per round (OI-34) | Not started | Client files `ATC_Match_Master_V2.xlsx` (6,000 rounds) and `Call_Sign_Match_Master.xlsx` (3,750 rounds); a `DEAL_POLICY` entry (none today: `DealNotSupportedError`) for 5 pairs. Rows MG-MOD-05, 06 |
+| 10 | Plane of the Day: archive = entries past their date (B9); optional "airport where taken" field (B10, OI-29); optional public photographer name-link set by the photographer (B10, OI-28); staff edit only the entry's credit text (B8, OI-26); gate the Instagram handle on display consent | Not started | A paged archive route (SH-14, WB-GAL-01) with search by aircraft, airport and the photographer's name-link; schema change for the airport and name-link fields (submission and Admin); the public `instagram` is staff-typed today and not gated by `instagramDisplayConsent` (NFR-07, WB-HOM-05). The Admin desk edits the credit text only |
+| 11 | "Aviation Community" as a site-only CMS document, like `faq` (B11) | Not started (content waits on Josh, Q17) | A second site-only document name outside the game manifest, staff PATCH, publish, public read and dev to live export / import, following 6.9 (migration to widen the name CHECKs, as 0032 did) |
+| 12 | Plane of the Day gallery public reads for the website (website request, 12-01; none is in the contract yet): an archive read with paging; search by aircraft, by the airport where taken, and by the photographer's name-link; a by-id read for the detail page | Not started | Belongs with items 10 (fields, archive meaning) above. Today the public read caps at 100 features with no cursor and has no by-id route (WB-GAL-01, 03, 04, 05, 07, 08, 09; SH-14). Needs a contract change (`x-planned` first), search over the new airport and name-link fields |
+| U6 | Awards rulings the Unity brief assigns to the backend (J3, J7, J9, J10, J11) | Not started | J3 Military cards count toward the card awards; J7 turboprops out of Quad-Engine Royalty (the criteria text lists the A400M); J9 Plane of the Day does not count toward day streaks; J10 Coast to Coast / Globe Trotter count Miles from completed Trips; J11 Study mode earns nothing. J3 and J10 already have ASSUMPTION tests: turn them into rulings and fix the J7 tag and text via a `field-awards` / `aircraft-tags` publish. Design doc open questions J1-J11 in [design/trips-awards-logbook.md](design/trips-awards-logbook.md) |
+| U8 | Leaderboards (later): Status Points, per rank, Callsign shown (OI-16) | Decided, still later (Phase 7) | Callsigns are stored (6.10); the metric is now decided. Not part of launch work |
+| W3 | Contact form mail through Resend: which side sends it, website or Backend | **Open, owner undecided; not planned here** | The root session is taking the question to the user. Mail goes via Resend under Josh's account to `atc@playairplanegames.com` (mailbox confirmation waits on Josh, Q15). No backend work until it is decided |
+| Shared | Names sweep: "Plane of the Day", "Tail Identifier", "Military Aircraft Identifier" in `docs/openapi.yaml`, README, ARCHITECTURE and this file | Partly done | This file is updated (2026-12-01). The code already uses `plane-of-the-day`; the other docs and the contract descriptions were not checked in this pass |
+
+**Waits on Josh (questionnaire Part A):**
+
+| Q | What | Backend task it unblocks |
+|---|---|---|
+| Q1 | First Class Pass prices, monthly and yearly (same in the stores and on the website) | Stripe build (brief 6); final catalog rows (K3) |
+| Q3 | Livery price in Miles (one price) | Liveries (brief 8) |
+| Q4 | Miles packs: confirm 5,000 and 25,000 Miles and their prices | Catalog rows `aa.miles.5000` / `aa.miles.25000` (CQ7); K3 |
+| Q5 | Hint pack prices (5 and 15 hints) | Catalog rows. ⚠️ Unity's `products.v1.json` already has 5 hints $0.99 and 15 hints $2.49 (IAP-1) and the Pass at $2.99 / $24.99, while Q1 and Q5 ask Josh for prices: treat those as placeholders until he answers |
+| Q6 | Wallpaper collections and photos | MG-FCP-05, AD-FCP-02 (OI-17): download tables and member gate |
+| Q7 | Tail Identifier answers for the 50 tail photos | MG-MOD-03: importer (no answer sheet yet) |
+| Q8 | Aircraft Identifier rows 37-244: photos, licence and credit, repeated wrong answers, spellings, rows 64/65 | MG-MOD-02 (ID-1...ID-5) |
+| Q9 | Runway Identifier sheet: header row, "Check Airman", photos for 124 rows | 5.P (parked) |
+| Q10 | Military: real B-1B photo, a Black Hawk question, 5 or more extra Trainee questions, corrected names (C-47 Skytrain, A-10) | Military coverage and the dealer hard cap (brief 4); until the B-1B photo arrives that question stays out |
+| Q11 | Photo credits for 4 Military photos and 30 Clipper Cards | The four Military photos still unpublished-credit on dev (med-12, med-26, med-27, med-30; see 2026-11-23 log); Clipper Card credits |
+| Q12 | Airport Spotter: row 10, row 38, row 44, more airports | 5.O (MG-MOD-01) |
+| Q13 | Code Search: are the 421 airports verified | 6.7 content; MG-MOD-07 |
+| Q15 | atc@playairplanegames.com mailbox exists | Contact mail (W3, owner undecided) |
+| Q16 | Marketplace starter products (about 10) | AD-MKT, SH-11 only if the data sits in the backend |
+| Q17 | Aviation Community entries for the seven categories | Aviation Community document (brief 11) |
+| Q18 | Store listing dates (Google Play internal test, App Store) | Final store product ids (K3); download links are the website's |
+| Q19 | Marketplace Discounts: when a partner offers one | AD-FCP-04, WB-FCP-08 (perk stays "coming soon") |
+
+Not backend work and not tagged here: Q2 (Pass benefits text), Q14 (Tail banner).
+
+**Dropped or deferred by the rulings:** P5 Status Point boosts (OI-24) is dropped, with IAP-2 and IAP-3 closed; "Type Ratings" (OI-14);
+avatars, profile borders, prestige titles and cosmetic spend (OI-15); website ads. See the SRS rows below, marked (2026-12-01).
+
+**Contradictions between the brief and this file** (flagged inline with ⚠️ where they sit): (1) brief item 1 is stale (dev is at 0.35.0);
+(2) the Military dealer is `nearest-ranks` with no own-rank cap and an ASSUMPTION test saying so, against the hard cap that never goes higher;
+(3) hints and "daily" use an IANA zone in the brief, `localDate` + `utcOffsetMinutes` in the Trip routes; (4) Pass and pack prices exist as
+Unity placeholders while Josh is asked for them (Q1, Q5); (5) the brief gives no new Military wire id, so `aircraft-identifier-military` stays.
+
 ## Roadmap (phases, agreed order 2026-10-27)
 
 ### Phase 1 — Ready for the app (no outside blockers) — done (local, uncommitted)
@@ -52,7 +125,7 @@ Module IDs on the wire are the Unity `ModuleRegistry` BackendIds. Unity split Co
 |---|---|---|---|
 | 3.1 | Miles ledger [MG-PRG-01, SH-02] | Done (local) | `miles_ledger`, UNIQUE(player, kind, ref); Round awards and hint-pack debits written as entries; backfilled from completed Rounds (migration 0003) |
 | 3.2 | Spending (hints, skips) [MG-PRG-02/03, SH-02] | Partial (local) | Server hint bank: 5 starter hints, `POST /v1/rounds/:id/hint` (1 per Round, idempotent), `POST /v1/shop/miles-hint-pack` 5,000 Miles → 10 hints (CF-53), `hint_ledger`. Numbers from Unity `HintBank`/`MilesHintPack`. Not built: Trip/7-day hint grants (need a server Trip concept), skips (no price anywhere) |
-| 3.3 | Flight Segment set bonuses [MG-ECO-06, MG-PRG-07/08] | Blocked | Josh: per Module? does a hint break Perfect Manifest? |
+| 3.3 | Flight Segment set bonuses [MG-ECO-06, MG-PRG-07/08] | **Ruled 2026-12-01 (OI-30), not built** | Perfect-Trip bonus +1,000 SP / +1,000 Miles, counted per game, broken by a hint, shown on the results screen. Build: "Final scope" item 5 |
 | 3.4 | Rule rulings | Blocked | Josh: per-Module/rank minimum Round time (the app still owes the timer table; 3 s floor stays). Hint vs streak: the app now agrees with the server (a hinted Round is Standard and breaks the streak, Unity `9576a63`); the ruling itself is still Josh's |
 | 3.5 | Field Awards | Not started | Client source is now `../docs/Field Awards #1.xlsx` (2026-10-28, 28 rows; supersedes `Draft_for_FieldAwards v2.xlsx`: Go Around is redefined as a full green Trip after a non-full one, Quad-Engine Royalty lists military types). Awards pay no Miles or Status Points. Use exactly the client's rows; the backend owns the catalog and progress (C12, 2026-10-28), delivered to Unity as data |
 
@@ -63,9 +136,9 @@ reconcile them. Irrelevant while local-only; matters for the first hosted deploy
 ### Phase 4 — Purchases
 
 Needs App Store Connect / Play Console access and credentials. First Class Pass subscriptions,
-consumables, Status Point boosts (refund reverses only an unused boost; confirm "used"), Apple ASSN v2 and
+consumables, ~~Status Point boosts~~ (dropped, OI-24, 2026-12-01; the boost refund rule below is moot), Apple ASSN v2 and
 Google RTDN. Design in ARCHITECTURE.md; port and slice in `../docs/briefs/backend.md` S8.
-SRS: MG-FCP-01/03, MG-IAP-01..06, SH-05, SH-07, NFR-08, MG-ADS-07 (see "SRS requirements (2026-11-26)"). P4 (notifications, refunds, sweeper) and P5 (SP boosts, blocked by OI-24) are Backlog; ads and Pass hint grants are Backlog.
+SRS: MG-FCP-01/03, MG-IAP-01..06, SH-05, SH-07, NFR-08, MG-ADS-07 (see "SRS requirements (2026-11-26)"). P4 (notifications, refunds, sweeper) and P5 (SP boosts) is **dropped** (OI-24 decided out, 2026-12-01) and is not planned; P4 stays Backlog; ads and Pass hint grants are Backlog.
 
 **Wave P built 2026-11-04 (API 0.20.0, migration 0020).** Verified on the final tree (PowerShell, H:): typecheck clean,
 `npm test` 36 files / 777 passed, `npm run test:e2e` 36 files / 989 passed (one full run, nothing else running). Independent
@@ -106,8 +179,8 @@ all fixed: Apple bundle-id typo no longer 422, contract text, repo-path check, r
 `contracts/` unchanged. **Not proven:** any real Apple or Google call (needs the owner's keys, a device build and a backend the
 device reaches). ASSUMPTIONs to confirm on the first sandbox calls: Google token-level error reasons; `refundableQuantity` absent on
 a refunded purchase. Open user decisions: final product ids (permanent in both stores), Play Cloud project, where the first sandbox
-purchase runs. Next waves: P4 notifications, refunds (R5), grace, acknowledge sweeper → ads and Pass hint grants → P5 Status Point
-boosts → final store ids.
+purchase runs. Next waves: P4 notifications, refunds (R5), grace, acknowledge sweeper → ads and Pass hint grants → ~~P5 Status Point
+boosts~~ (dropped 2026-12-01) → final store ids.
 **P-K K0-K2 built 2026-11-06 (no API change, no migration):** `npm run stores:check` (`scripts/stores-check.mjs` over
 `src/purchases/stores-check.ts`): read-only live check of the configured stores with the server's own config rules
 (`parseStoresEnv`). Google: token exchange, list one-time products and subscriptions (proves Play access and the package, reports
@@ -131,13 +204,13 @@ Verified: typecheck clean; `npm test` 45 files / 1116; `npm run test:e2e` 43 fil
 
 - **IAP-1 product catalog — settled on the Unity side** (CF-33, BLK-13, `Contracts/products.v1.json`): 5 hints
   $0.99, 15 hints $2.49, Pass monthly $2.99, yearly $24.99; no Miles sold (superseded: U11 / API 0.22.0, migration 0021, sells Miles packs; see below). Still open: final store ids (Unity Q4),
-  free trial (BLK-17), Family Sharing (Unity default D7 = off). (Corrected 2026-11-04; the first version of this list
+  free trial (BLK-17: answered 2026-12-01, 7 days, stores only, set in the store configuration; the website has none), Family Sharing (Unity default D7 = off). (Corrected 2026-11-04; the first version of this list
   wrongly treated the whole catalog as missing.)
-- **IAP-2 "used" boost.** Refunds reverse only an unused boost (ruling 2026-10-27). Is a boost "used" when
+- **IAP-2 "used" boost.** (Closed 2026-12-01: boosts are out, OI-24; IAP-3 likewise.) Refunds reverse only an unused boost (ruling 2026-10-27). Is a boost "used" when
   bought, when the player applies it, or when its SP certify a new rank?
 - **IAP-3 bought SP.** Do purchased Status Points count toward rank promotion exactly like earned SP
   (`points-progression.md` Q5)? Can a boost skip a rank?
-- **IAP-4 First Class multiplier.** User ruling 2026-11-04 (R2): the +50% stays on. Still for Josh (Unity CQ1): does +50% stack with the Perfect Streak Miles bonus (Q2), and does it apply
+- **IAP-4 First Class multiplier.** (Settled 2026-12-01: order is Pleasure Cruise cap, then +50%, then the streak bonus; see "Final scope" item 5.) User ruling 2026-11-04 (R2): the +50% stays on. Still for Josh (Unity CQ1): does +50% stack with the Perfect Streak Miles bonus (Q2), and does it apply
   before or after the Pleasure Cruise 10 SP/Miles cap (Q4)?
 - **IAP-5 First Class hints — settled on the Unity side:** +1 hint per day, banked, no expiry (BLK-14 / CF-30); a
   bonus hint every 2 Trips with the Pass, every 4 for everyone (BLK-24, closed). The deck's "3 free daily hints" is
@@ -291,21 +364,21 @@ are history.
 |---|---|---|---|
 | MG-PRF-01 | Profile after sign-in | Done | `PUT /v1/me` handshake (201 first call, then 200), principal from a verified token; Phase 2. App sign-in is G |
 | MG-PRF-02 | Guest users | Done, API 0.34.0; on hosted dev, flag not yet verified with a guest token | User rulings 2026-11-26 reverse OI-07 / Unity ADR-0006 D1: Firebase Anonymous guests are players behind `FIREBASE_ANONYMOUS_PLAYERS` (6.10). The SRS row and OI-07 still say out of scope (no guests); the root SRS has to follow the ruling |
-| MG-PRF-03 | Avatar and profile customization | Backlog, blocked by OI-15 | No avatar catalog supplied; no profile field in `players` |
+| MG-PRF-03 | Avatar and profile customization | **Not at launch** (OI-15, 2026-12-01) | No avatar catalog supplied; no profile field in `players` |
 | MG-PRF-04 | Statistics and career overview | Done (route) | `GET /v1/me/logbook` (5.K, API 0.10.0). SRS says planned; the app only has to call it |
 | MG-PRF-05 | Rank, SP, progress to next rank | Done | `GET /v1/me/progress` (`nextRank`, `src/players/progress-view.ts:43`) |
 | MG-PRF-06 | Awards and badges earned | Done | 28 Field Awards on the Unity code ids, evaluated on Trip completion (5.F), listed by the Logbook (5.K). Server evaluation is built, not planned |
 | MG-PRF-07 | Pass status | Done | `GET /v1/me/entitlements` (API 0.20.0: `firstClassPass`, `firstClassUntil`, `productId`) |
 | MG-PRF-08 | Which membership benefits are active | Backlog | Entitlements expose the Pass only; a benefit list needs AD-FCP-01 first |
 
-### 3.2 Picture of the Day (MG-POD)
+### 3.2 Plane of the Day (MG-POD) (renamed from "Picture of the Day", 2026-12-01)
 
 | SRS ID | Requirement (server side) | State | Evidence / next |
 |---|---|---|---|
-| MG-POD-02 | At most once per day | Done (server read); shown-once state is client-side | `GET /v1/public/plane-of-the-day?timeZone=<IANA>` derives `day` from the viewer's zone (default UTC), so the local-date rule of OI-32 is satisfiable. SRS says the HTTP path is UTC only; it is not |
+| MG-POD-02 | At most once per day | Done (server read); shown-once state is client-side | `GET /v1/public/plane-of-the-day?timeZone=<IANA>` derives `day` from the viewer's zone (default UTC), so the local-date rule of OI-32 (decided 2026-12-01) is satisfied for this read. SRS says the HTTP path is UTC only; it is not |
 | MG-POD-03 | High-resolution image | Done | `PublicFeature.image` (`ImageRef`, signed URL); the resolution is the photo's |
 | MG-POD-04 | Make, model, variant, description | Partial | `aircraft` is one text field, plus `title` and `description` (`editorial-rules.ts`, openapi `PublicFeature`). Make / model / variant need new editorial fields, a migration and submission fields (see WB-SUB-03). Backlog |
-| MG-POD-05 | Photographer name | Done | `PublicFeature.photographer` (staff-typed) and `image.licence.credit` (the one public credit). Two sources: OI-26 |
+| MG-POD-05 | Photographer name | Done | `PublicFeature.photographer` (staff-typed) and `image.licence.credit` (the one public credit). Two sources: OI-26 (decided 2026-12-01: staff edit only the entry's credit text; "Final scope" item 10) |
 | MG-POD-06 | Social link when provided | Partial | `PublicFeature.instagram` (staff-typed handle or https link); not linked to the submission's `instagramDisplayConsent`. Decision needed (see WB-HOM-05) |
 | MG-POD-09 | Last 5 featured images | Done (no new route needed) | The public read returns up to 100 features dated on or before the viewer's day, newest first; the app takes five. A smaller read is Backlog only if Unity asks |
 | MG-POD-10 | Link to the website archive | Backlog | Needs the archive read (SH-14, WB-GAL-01) |
@@ -317,14 +390,14 @@ are history.
 | SRS ID | Requirement (server side) | State | Evidence / next |
 |---|---|---|---|
 | MG-MOD-01 | Airport Spotter content | Partial | Importer done (5.O: 45 questions, `apt-a<N>`). Dealing from Postgres rows is not built (5.Q); the dealer ports cover only `identifier` and Military (`DEAL_POLICY`, `src/rules/dealer.ts:43`) |
-| MG-MOD-02 | Aircraft Identifier content | Partial | Importer `src/content/modules/aircraft-identifier.ts`; dealt by `lower-ranks`. Waits for client answers to ID-1...ID-5 (missing photos, 6-choice rows) |
-| MG-MOD-03 | Tail Identifier | Backlog | No importer; no answer sheet (client) |
-| MG-MOD-04 | Runway Identifier | Blocked by client content | 5.P parked (no header row, "Check Pilot", photo-less rows) |
-| MG-MOD-05, 06 | ATC Match, Call Sign Match | Backlog, blocked by OI-34 | A matching-kind importer and a deal rule; no `DEAL_POLICY` entry, so `DealNotSupportedError` today. Client masters (6,000 and 3,750 rounds) not imported |
+| MG-MOD-02 | Aircraft Identifier content | Partial | Importer `src/content/modules/aircraft-identifier.ts`; dealt by `lower-ranks`. Waits for client answers to ID-1...ID-5 (missing photos, 6-choice rows) (waits on Josh, Q8) |
+| MG-MOD-03 | Tail Identifier | Backlog (waits on Josh, Q7) | No importer; no answer sheet (client): airline, 3 wrong answers and rank for the 50 tail photos |
+| MG-MOD-04 | Runway Identifier | Blocked by client content (waits on Josh, Q9) | 5.P parked (no header row, "Check Pilot", photo-less rows) |
+| MG-MOD-05, 06 | ATC Match, Call Sign Match | Backlog; **5 pairs per round decided** (OI-34, 2026-12-01), importer is "Final scope" item 9 | A matching-kind importer and a deal rule; no `DEAL_POLICY` entry, so `DealNotSupportedError` today. Client masters (6,000 and 3,750 rounds) not imported |
 | MG-MOD-07 | Code Search | Done (local), not on hosted dev | 6.7 (API 0.31.0, migration 0030, 3,740 boards). SRS says it deals on dev: `DEAL_FROM_ITEMS=code-search` and the seed have not run on hosted dev |
-| MG-MOD-08 | Military Identifier | Partial | Importer and 31 rows (5.0), `nearest-ranks` dealing, W3 preparation and releases (5.S). The SRS statement that `/v1` refuses Military does not match the code: the module id is accepted (`MODULE_IDS`) and Military facts are checked (`rounds.service.ts:290`); confirm with a Trip call before the app wires it |
+| MG-MOD-08 | Military Aircraft Identifier (final name, 2026-12-01) | Partial; Military check on dev not yet run ("Final scope" 1b); content gaps wait on Josh, Q10 and Q11 | Importer and 31 rows (5.0), `nearest-ranks` dealing, W3 preparation and releases (5.S). The SRS statement that `/v1` refuses Military does not match the code: the module id is accepted (`MODULE_IDS`) and Military facts are checked (`rounds.service.ts:290`); confirm with a Trip call before the app wires it |
 | MG-MOD-R1 | Ten questions, no repeat | Done | `dealer.v1` golden decks (5.G, 5.H) |
-| MG-MOD-R2 | Six own-rank, rest lower | Partial, blocked by OI-33 | The port follows Unity's policy as it is; whether six is a hard cap is a Unity / client decision, then the port and `contracts/dealer.v1.json` change together |
+| MG-MOD-R2 | Six own-rank, rest lower | Partial; **ruled 2026-12-01 (OI-33): hard cap of 6, never higher, Military too**; not built ("Final scope" item 4) | The port follows Unity's policy as it was; the port, `contracts/dealer.v1.json` and Unity change together. ⚠️ Military `nearest-ranks` can deal higher ranks today |
 | MG-MOD-R3 | "Coming Soon" until validated | Partial | Releases and the pull manifest (5.J, 5.S W3) gate Military; the other modules have no release gate yet (5.Q) |
 
 ### 3.4 Progression (MG-PRG)
@@ -334,10 +407,10 @@ are history.
 | MG-PRG-01 | Miles earned in play | Done | 3.1 `miles_ledger` |
 | MG-PRG-02 | Spend Miles on hints | Done (server) | 3.2: `POST /v1/shop/miles-hint-pack` (5,000 Miles for 10 hints), `POST /v1/rounds/:id/hint` |
 | MG-PRG-03 | Spend Miles on skips | Backlog | No skip price anywhere (3.2); client question |
-| MG-PRG-04, 05 | Miles on cosmetics and themes | Backlog, blocked by OI-15 | No catalog or prices; no ledger kind |
+| MG-PRG-04, 05 | Miles on cosmetics and themes | Cosmetics not at launch (OI-15); themes = the liveries, bought with Miles ("Final scope" item 8, waits on Josh, Q3) | No catalog or prices; no ledger kind |
 | MG-PRG-06 | SP accumulate, never spent | Done | Rules and ledgers: no SP debit path exists |
 | MG-PRG-07 | Trip completion reward | Partial | `POST /v1/trips/:id/complete` returns Field Awards, Clipper Cards and the Trip hint (5.F). There is no Trip-level Miles / SP reward; set bonuses wait on 3.3. SRS says Built |
-| MG-PRG-08 | Perfect Manifest +1,000 SP / +1,000 Miles | Backlog, blocked by OI-30 and 3.3 | **Not built.** No code adds it (`src/rules/scoring.ts` has only the per-Round 50 SP/Miles Perfect Completion). SRS says Built. Open client questions: per Module? does a hint break it? |
+| MG-PRG-08 | Perfect Manifest +1,000 SP / +1,000 Miles | **Ruled 2026-12-01 (OI-30): per game, a hint breaks it; not built** ("Final scope" item 5) | **Not built.** No code adds it (`src/rules/scoring.ts` has only the per-Round 50 SP/Miles Perfect Completion). SRS says Built. Open client questions: per Module? does a hint break it? |
 | MG-PRG-09 | Streak rewards, per-Trip Perfect Streak | Done | +5 Miles per Round, cap 25 (`scoring.ts:14-15`); per-Trip streak D-3 (5.D, 5.E) |
 | MG-PRG-10 | Rank ladder | Done | `src/rules/ranks.ts`, thresholds 0 / 10k / 50k / 100k / 400k |
 | MG-PRG-11 | Pleasure Cruise | Done (server) | `PUT /v1/me/active-rank`, `isPleasureCruise`; the app sets and sends it |
@@ -347,12 +420,12 @@ are history.
 
 | SRS ID | Requirement | State | Evidence / next |
 |---|---|---|---|
-| MG-ACH-01 | Type Ratings | Blocked by OI-14 | Not ruled; nothing built |
+| MG-ACH-01 | Type Ratings | **Dropped for launch** (OI-14, 2026-12-01; Endorsement = Field Award) | Nothing built |
 | MG-ACH-02 | Logbook Endorsements = Field Awards | Done | 28-award catalog `src/rules/field-award-catalog.ts`, evaluation in 5.F, sheet re-import 5.N. "Flawless Dispatch" is not built (needs the Perfect Manifest, MG-PRG-08) |
 | MG-ACH-03 | Badges | Done (server) | Awards in the Logbook response (5.K) |
 | MG-ACH-04 | Milestone rewards (Miles, SP) | Backlog | The 28 client rows carry no Miles / SP values and there is no award-reward ledger kind (`ledger-kinds.ts`); needs client values first |
 | MG-ACH-05 | Career statistics | Done (route) | `GET /v1/me/logbook` (5.K) |
-| MG-ACH-06 | "Infinite" module levels | Blocked by OI-13 | Undefined against the five-rank ladder |
+| MG-ACH-06 | "Infinite" module levels | Decided 2026-12-01 (OI-13): endless Trips at Chief Pilot; mostly client-side, check that the server allows unlimited Trips at Chief Pilot | Was undefined against the five-rank ladder |
 
 ### 3.6 In-game economy (MG-ECO)
 
@@ -366,16 +439,16 @@ are history.
 | SRS ID | Requirement | State | Evidence / next |
 |---|---|---|---|
 | MG-FCP-01 | Buy the Pass in the app | Partial | `POST /v1/purchases` with Apple and Google verifiers (P2/P3, API 0.22.1, `STORE_VERIFIER=stores`); entitlements set `first_class_until`. Not proven with a real device purchase; store notifications (P4), refunds and the acknowledge sweeper are not built (see MG-IAP-06) |
-| MG-FCP-02 | Web-bought Pass honoured in the app | Blocked by OI-21 | No web purchase route; not built |
-| MG-FCP-03 | Daily free hints for members | Backlog (Phase 4 "ads and Pass hint grants") | Not built: hint ledger kinds are `starter, hint_pack, round_spend, trip_grant, day_streak_grant, store_purchase`; `TRIPS_PER_HINT = 4` for everyone (`src/rules/trips.ts:18`). Needs a migration (new kind), the "site day" definition (U7) and the Trip grant every 2 Trips for members |
+| MG-FCP-02 | Web-bought Pass honoured in the app | Decided 2026-12-01 (OI-21): Stripe; design now, build waits on Josh, Q1 ("Final scope" item 6) | No web purchase route; not built |
+| MG-FCP-03 | Daily free hints for members | Backlog (Phase 4 "ads and Pass hint grants"); "site day" = the player's local date (OI-32, 2026-12-01; "Final scope" item 3) | Not built: hint ledger kinds are `starter, hint_pack, round_spend, trip_grant, day_streak_grant, store_purchase`; `TRIPS_PER_HINT = 4` for everyone (`src/rules/trips.ts:18`). Needs a migration (new kind), the "site day" definition (U7) and the Trip grant every 2 Trips for members |
 | MG-FCP-04 | Fewer ads | Done (server read) | Nothing server-side beyond `firstClassPass` in entitlements; the client decides banners and interstitials |
-| MG-FCP-05 | Wallpaper downloads | Backlog, blocked by OI-17 | Needs SH-11 download tables, Bunny delivery, a member gate |
+| MG-FCP-05 | Wallpaper downloads | Backlog, blocked by OI-17 (waits on Josh, Q6) | Needs SH-11 download tables, Bunny delivery, a member gate |
 | MG-FCP-06 | +50% reward multiplier | Done | `scoring.ts:63-66` |
-| MG-FCP-07 | Exclusive UI themes | Backlog, open under OI-12 | Whether any livery is Pass-included is undecided |
+| MG-FCP-07 | Exclusive UI themes | Decided (OI-12, 2026-12-01): Atlantic, Pacific, Continental are free while the Pass is active, removed on lapse; Chartroom default; not built ("Final scope" item 8, price waits on Josh, Q3) | |
 | MG-FCP-08 | Premium airline skins | Out of scope (OI-12) | |
-| MG-FCP-09, 11 | Exclusive badges, prestige titles | Backlog | Needs an entitlement-gated catalog from the client (none supplied) |
-| MG-FCP-10 | Premium profile borders | Backlog (G only unless entitlement-gated) | No server work known |
-| MG-FCP-12 | Same membership in app and website | Partial | One `first_class_until` per principal, read by `GET /v1/me/entitlements`; web purchases blocked by OI-21 |
+| MG-FCP-09, 11 | Exclusive badges, prestige titles | Not at launch (OI-15, 2026-12-01) | Needs an entitlement-gated catalog from the client (none supplied) |
+| MG-FCP-10 | Premium profile borders | Not at launch (OI-15, 2026-12-01) | No server work known |
+| MG-FCP-12 | Same membership in app and website | Partial | One `first_class_until` per principal, read by `GET /v1/me/entitlements`; web purchases: Stripe, waits on Josh, Q1 (OI-21 decided 2026-12-01) |
 | MG-FCP-13 | Future membership tiers | Backlog | Today: one Pass window on `players` plus catalog kinds; a tier model is a schema design (SH-11) |
 
 ### 3.8 In-app purchases (MG-IAP)
@@ -383,10 +456,10 @@ are history.
 | SRS ID | Requirement | State | Evidence / next |
 |---|---|---|---|
 | MG-IAP-01, 03 | Miles packs, currency packs | Done | Catalog kinds hint pack, Miles pack, Pass (P-E, API 0.22.0, migration 0021); rows are `demo` placeholders until final ids replace them (K3, operator step) |
-| MG-IAP-02 | Status Point boosts | Blocked by OI-24 | P5 not built; no boost kind in the catalog or ledgers. IAP-2/IAP-3 open |
+| MG-IAP-02 | Status Point boosts | **Out of scope** (OI-24, 2026-12-01; overrides the proposal) | P5 dropped; no boost kind in the catalog or ledgers. IAP-2/IAP-3 closed |
 | MG-IAP-04 | No paywall on core content | Done (by absence) | No route gates play on a purchase |
 | MG-IAP-05 | Bought Miles never touch SP, rank, awards; no Pass multiplier | Done | P-E ASSUMPTION tests |
-| MG-IAP-06 | Refunds | Backlog (P4); SP-boost part blocked by OI-24 | Ruling R5 (2026-11-05): a refunded Miles pack takes back only unspent Miles, never below 0. Needs notifications (`/v1/store/notifications/*` answer 404, `x-planned`) |
+| MG-IAP-06 | Refunds | Backlog (P4); SP-boost part dropped (OI-24); Miles-pack clawback ruled again 2026-12-01 (MP-3) | Ruling R5 (2026-11-05): a refunded Miles pack takes back only unspent Miles, never below 0. Needs notifications (`/v1/store/notifications/*` answer 404, `x-planned`) |
 | SH-05 (part) | Apple ASSN v2 and Google RTDN receivers, acknowledge sweeper, refund / revoke after grant | Backlog (P4) | Needs a public HTTPS URL and the owner's store setup |
 
 ### 3.9 Advertising (MG-ADS), server side
@@ -401,10 +474,10 @@ are history.
 
 | SRS ID | Requirement | State | Evidence / next |
 |---|---|---|---|
-| MG-THM-03 | Premium themes by Pass or Miles | Backlog, open under OI-12 (payment) and OI-15 (price) | A catalog kind and an unlock ledger; nothing built |
-| MG-LDB-01, 02, 05 | Global and rank leaderboards, showcase | Blocked by OI-16 (metric) | Callsigns are stored from 0.34.0 (6.10); the metric and the showcase are still undecided |
+| MG-THM-03 | Premium themes by Pass or Miles | Decided (OI-12): see MG-FCP-07 and "Final scope" item 8; price waits on Josh, Q3 | A catalog kind and an unlock ledger; nothing built |
+| MG-LDB-01, 02, 05 | Global and rank leaderboards, showcase | Decided 2026-12-01 (OI-16): Status Points, per rank, Callsign shown; later, not built | Callsigns are stored from 0.34.0 (6.10); storage and reads are Phase 7 |
 | MG-LDB-03, 04 | Player statistics, career progress | Done (routes) | `GET /v1/me/logbook`, `GET /v1/me/progress` |
-| SH-12 | Leaderboard storage and reads | Blocked by OI-16 | Phase 7 |
+| SH-12 | Leaderboard storage and reads | Decided (OI-16), later | Phase 7 |
 
 ### 4 Admin panel (AD-*), server side
 
@@ -412,33 +485,34 @@ are history.
 |---|---|---|---|
 | AD-POD-01 | Upload images | Done | `POST /v1/admin/media` (5.R) |
 | AD-POD-02 | Schedule by date | Done | Editorial items `scheduled` + date (5.S W1) |
-| AD-POD-03, 04, 05 | Photographer details, social links, aircraft info | Partial | Editorial `photographer`, `instagram`, `aircraft` are single staff-typed texts; the submission has its own owner-set name and handle (API 0.29.0). Make / model / variant, more links and OI-26 need a schema change |
+| AD-POD-03, 04, 05 | Photographer details, social links, aircraft info | Partial | Editorial `photographer`, `instagram`, `aircraft` are single staff-typed texts; the submission has its own owner-set name and handle (API 0.29.0). Make / model / variant, more links need a schema change. OI-26 decided 2026-12-01: staff edit only the entry's credit text; the photographer's profile stays theirs; plus an optional public name-link (OI-28) and "airport where taken" (OI-29): "Final scope" item 10 |
 | AD-POD-06 | Preview a scheduled entry | No backend work expected | Staff can already read items and media |
 | AD-POD-07 | Publish and unpublish | Done | `POST /v1/admin/media/{id}/publish`, `.../withdraw`, editorial status; publishing needs a rights statement |
 | AD-POD-08, AD-GAL-02 | Gallery order | Backlog | An order field and route; the public archive read must honour it |
-| AD-GAL-01 | Archived images | Backlog, blocked by OI-27 | Archived entries or withdrawn media? |
+| AD-GAL-01 | Archived images | Backlog; decided 2026-12-01 (OI-27): archive = entries past their date ("Final scope" items 10 and 12) | Not withdrawn media |
 | AD-GAL-03 | Featured flag | Backlog | No flag in the editorial schema |
 | AD-SUB-01...05 | Review, decide, status, rights view, feature as PotD | Done | 6.5 (API 0.29.0), 6.6 (`POST /v1/admin/media/{id}/review`, 0.30.0), editorial `mediaId` link (5.S). On hosted dev since before 0.33.0 (2026-11-26) |
-| AD-CNT-01 | Manage questions | Partial, blocked by OI-10 for answer edits | `PATCH /v1/admin/content/{module}/items/{id}` (5.M) can change `data`, answers included; under OI-10 client answers are not edited, so the Admin must not expose it until the user rules |
+| AD-CNT-01 | Manage questions | Partial; **decided 2026-12-01 (OI-10): the backend refuses edits to client answers**, corrections come through a sheet import; not built ("Final scope" item 2) | `PATCH /v1/admin/content/{module}/items/{id}` (5.M) can still change `data`, answers included, until the refusal lands; the Admin must not expose it |
 | AD-CNT-02, 04, 05, 06 | Airport, call sign, tail, runway databases | Backlog | Wait for client data and importers (5.P, 5.Q, OI-34) |
 | AD-CNT-03 | Aircraft database | Partial | `src/rules/aircraft-tags.ts` (provisional) |
 | AD-CNT-07 | Code Search data | Done (local) | 6.7; `npm run demo:seed-code-search` |
 | AD-CNT-08 | xlsx import / export | Done (backend) | `POST /v1/admin/content/{module}/imports`, `GET .../export` (5.0), Field Awards re-import (5.N) |
-| AD-PRG-01...05 | Admin-editable economy | Blocked by OI-09 | Rules stay in `src/rules` per `points-progression.md`; not built |
+| AD-PRG-01...05 | Admin-editable economy | **Read-only view at launch** (OI-09, 2026-12-01); the read is "Final scope" item 7b, not built | Rules stay in `src/rules` per `points-progression.md`; later: versioned settings that never re-rank players |
 | AD-FCP-01, 03, 06 | Benefits, exclusive content, tiers | Backlog | SH-11 |
 | AD-FCP-02 | Premium downloads | Backlog, blocked by OI-17 | |
-| AD-FCP-04 | Partner discounts | Backlog, blocked by OI-18 | |
-| AD-FCP-05 | In-app benefit configuration | Blocked by OI-09 (multiplier); OI-11 is settled | Multiplier and hints stay code |
-| AD-MKT-01...07 | Marketplace desk | Backlog (OI-02 decided; waits for client content, website CQ-2) | SH-11 tables only if OI-19 puts them in the backend |
+| AD-FCP-04 | Partner discounts | Backlog, blocked by OI-18 (waits on Josh, Q19) | |
+| AD-FCP-05 | In-app benefit configuration | Read-only at launch (OI-09, 2026-12-01); OI-11 is settled | Multiplier and hints stay code |
+| AD-MKT-01...07 | Marketplace desk | Backlog (OI-02 decided; waits for client content, website CQ-2; starter products wait on Josh, Q16) | SH-11 tables only if OI-19 puts them in the backend |
 | AD-USR-01 | Find and view players | Partial | Staff reads exist by principal (`GET /v1/admin/store/players/{principal}/entitlements`, purchases list); no player search or list route |
-| AD-USR-02 | Manage a rank | Backlog, blocked by OI-25 | Ledger entry with a reason only; no route |
+| AD-USR-02 | Manage a rank | Backlog; decided 2026-12-01 (OI-25): logged grants with a reason and audit, nothing edited in place; not built ("Final scope" item 7a) | Ledger entry with a reason only; no route |
 | AD-USR-03 | Monitor achievements | Backlog | A staff read of a player's awards |
 | AD-USR-04 | Statistics dashboard | Backlog, blocked by OI-22 (metrics) | |
-| AD-USR-05 | Manage memberships | Partial; manual grants blocked by OI-25 | Read-only snapshot (P-D, API 0.21.0) |
+| AD-USR-05 | Manage memberships | Partial; manual grants decided (OI-25): reason, audit and an end date on Pass grants; not built ("Final scope" item 7a) | Read-only snapshot (P-D, API 0.21.0) |
 | AD-USR-06 | Staff role and photo-submission controls | Done (backend) | API 0.32.0: grant / revoke admin, revoke / block / unblock photographer; approve / reject removed. `GET /v1/admin/role-requests` stays (admin and blocked lists). The Admin still has to drop its screens |
 | AD-FAQ-01 | Edit and publish the FAQ | Done (backend), on hosted dev | 6.9 (API 0.33.0, migration 0032): staff `PATCH` by operations on the `faq` draft, publish needs one entry; one `content_publish` audit row per publish carries who edited the draft. Who edits: Josh with full `admin` (ruling 2026-11-26). Nothing published yet; the Admin desk is A |
 | AD-FAQ-02 | Copy the FAQ from dev to live | Done (backend), on hosted dev | 6.9: `GET /v1/admin/content/documents/faq/export` on dev, `POST .../faq/import` into the live draft (3 MB body limit, plan F10), then publish on live. Live is never edited from dev (OI-19 FAQ half). Not walked end to end: there is no live backend yet |
 | AD-COM-01 | Forum moderation | Backlog | SH-13; OI-04 decided in scope |
+| (new) Aviation Community desk | Staff edit and publish the "Aviation Community" document, dev to live copy | Not started (content waits on Josh, Q17) | B11 / "Final scope" item 11; same shape as AD-FAQ-01, AD-FAQ-02. No SRS ID quoted in the sources |
 
 ### 5 Website, server side
 
@@ -446,12 +520,12 @@ are history.
 |---|---|---|---|
 | WB-HOM-02, 03, 04 | Featured Picture of the Day, aircraft, photographer | Done (backend) | `GET /v1/public/plane-of-the-day` (5.S, API 0.23.0). SRS says planned; the website needs the hosted URL and its own cache (per-IP budget, 429 handling) |
 | WB-HOM-05, WB-GAL-06 | Photographer social link | Partial | The public read already returns `instagram` (staff-typed). Gating it on the submission's `instagramDisplayConsent` needs a rule: use the submitter's handle only with consent. Backlog |
-| WB-GAL-01 | Complete archive | Backlog | The public read caps at 100 with no cursor (`PlaneOfTheDay.features maxItems 100`); needs a paged archive route (SH-14) |
+| WB-GAL-01 | Complete archive | Backlog ("Final scope" item 12; archive = past entries) | The public read caps at 100 with no cursor (`PlaneOfTheDay.features maxItems 100`); needs a paged archive route (SH-14) |
 | WB-GAL-02 | Recent featured | Done (same read) | |
 | WB-GAL-03, 04, 05 | Detail page | Backlog | The openapi states there is no by-id route; add one on the public read |
 | WB-GAL-07 | Search by aircraft | Backlog | Search on the archive route |
-| WB-GAL-08 | Search by location | Blocked by OI-29 | No location field in schema or submission |
-| WB-GAL-09 | Search by photographer | Blocked by OI-28 | No public photographer key |
+| WB-GAL-08 | Search by location | Decided (OI-29, 2026-12-01): the airport where taken, optional; not built ("Final scope" items 10, 12) | No location field in schema or submission |
+| WB-GAL-09 | Search by photographer | Decided (OI-28, 2026-12-01): the photographer's optional public name-link; not built ("Final scope" items 10, 12) | No public photographer key |
 | WB-SUB-01 | Self-serve registration | Done (local, not deployed) | `POST /v1/me/roles/photographer` activates at once for a verified email, audit `role_self_activate` (6.8, API 0.32.0, migration 0031) |
 | WB-SUB-02 | Photo upload | Done | 5.R, 6.5 |
 | WB-SUB-03 | Aircraft information with the submission | Partial | Title and description only; make / model / variant need a submission schema change (MG-POD-04) |
@@ -459,15 +533,15 @@ are history.
 | WB-SUB-08 | 20 photos waiting per account | Done (local) | 429 `submission_limit`, `MEDIA_PENDING_CAP_PER_ACCOUNT` default 20, admins exempt (6.8, openapi 0.32.0 changelog) |
 | WB-SUB-09 | Blocked and unverified accounts | Done (local) | Blocked photographer row: 403 `forbidden`, no detail; unverified email: 403 (`openapi.yaml` `/v1/me/roles/photographer`) |
 | WB-AUT-04, 05 | Shared auth, verified email | Done (backend) | Same Firebase project and principal format; photographer and admin guards need a verified email |
-| WB-FCP-02 | Web subscription purchase | Blocked by OI-21 | No provider, no route |
+| WB-FCP-02 | Web subscription purchase | Decided (OI-21, 2026-12-01): Stripe Checkout + Billing; waits on Josh, Q1 ("Final scope" item 6) | No route yet |
 | WB-FCP-03, 04 | Member dashboard, membership status | Done (read) | `GET /v1/me/entitlements`. The website must vendor the contract and decide the 426 policy for web callers (`X-Client-Version`; the gate is off while `MIN_CLIENT_BUILD` is unset) |
 | WB-FCP-05, 10 | Exclusive content, future tiers | Backlog | SH-11 |
 | WB-FCP-06, 07 | Wallpaper and photo pack downloads | Backlog, blocked by OI-17 | |
-| WB-FCP-08 | Partner discounts | Backlog, blocked by OI-18 | |
+| WB-FCP-08 | Partner discounts | Backlog, blocked by OI-18 (waits on Josh, Q19) | |
 | WB-FCP-09 | Membership synced with the app | See MG-FCP-12 | |
 | WB-FAQ-01, 02, 04, 05 | FAQ, search, account support, subscription information | Done (backend), on hosted dev | 6.9: public `GET /v1/public/faq` (ETag, 304, 404 before the first publish) returns the published `faq` document; search runs on the website over that document. Account support and subscription answers are entries in it; a private support or recovery workflow is not backend work. Text from the client (website CQ-1, CQ-5) |
 | WB-FAQ-03 | Gameplay guides | Done (backend storage); waits for client text | Guides fit as a category of question / answer entries in `faq.v1`; a long-form guide format with sections or images is not modelled. Change only if the client's guides need it (website CQ-5) |
-| WB-MKT, WB-PTR, WB-CON | Marketplace, partners, contact | Backlog, only if OI-19 puts the data or mail in the backend | SH-11; contact mail also needs the client's SMTP service and a spam rule (WB-CON-05) |
+| WB-MKT, WB-PTR, WB-CON | Marketplace, partners, contact | Backlog, only if OI-19 puts the data or mail in the backend; contact mail via Resend, sender side (website or Backend) **open, owner undecided** (2026-12-01, not planned here; Q15) | SH-11; contact mail also needs the client's SMTP service and a spam rule (WB-CON-05) |
 | WB-COM-01 | Community forum | Backlog | SH-13 (Phase 7); OI-04 decided in scope |
 
 ### 6 Shared (SH) and non-functional (NFR)
@@ -479,13 +553,13 @@ are history.
 | SH-03 | Server-issued Trips | Done | `POST /v1/trips`, `/complete`, `/abandon` (5.E, 5.F); SRS says in progress |
 | SH-04 | Content manifest | Done | `GET /v1/content/manifest`, `GET /v1/content/documents/{name}/{version}` (5.J, API 0.9.0); SRS says planned |
 | SH-05 | Receipt checks and store notifications | Partial | Verification built (P2/P3); notifications Backlog (P4), see MG-IAP-06 |
-| SH-06 | Web purchase of the Pass | Blocked by OI-21 | |
+| SH-06 | Web purchase of the Pass | Decided (OI-21): Stripe webhooks into the shared entitlements table; waits on Josh, Q1 | |
 | SH-07 | Entitlement read | Done | `GET /v1/me/entitlements` (0.20.0); SRS says planned |
 | SH-08 | Bunny media, published-only anonymous reads | Done | 5.R (`GET /v1/public/media`, ADR-0001) |
 | SH-09 | Read-only UGS progress copy | Done | 5.1; proven on UGS `development` 2026-11-02, not `production` |
 | SH-10 | Audit of every staff write | Done | `GET /v1/admin/audit` (5.S W4), audit rows per write |
 | SH-11 | Tables for products, partners, tiers, downloads, contact | Backlog (depends on OI-02 decided, OI-17, OI-18, OI-19) | The FAQ is no longer part of it: it is the `faq` content document (SH-15) |
-| SH-12 | Leaderboards | Blocked by OI-16 | |
+| SH-12 | Leaderboards | Decided (OI-16), later | |
 | SH-13 | Forum storage | Backlog | Phase 7 |
 | SH-14 | Public Picture of the Day reads | Partial | Today's entry built; the archive with paging, search and a consented handle is Backlog |
 | SH-15 | Site-only `faq` document: staff writes, public read, outside the game manifest | Done, on hosted dev | 6.9 (API 0.33.0, migration 0032). Stored in `content_documents` / `content_drafts`, left out of `GET /v1/content/manifest`. SRS says planned and queued behind the deploy; it is deployed to dev (0.33.0, then 0.34.0), not prod |
@@ -504,7 +578,7 @@ are history.
   See ARCHITECTURE.md "File storage".
 - 2026-10-27: Chief Pilot is certified at 400,000 SP (user ruling; matches the Unity app).
 - 2026-10-28: module IDs on the wire are exactly the Unity `ModuleRegistry` BackendIds (Military =
-  `aircraft-identifier-military`, migration 0002). Final Military name/ID still a working title.
+  `aircraft-identifier-military`, migration 0002). Final Military name is **Military Aircraft Identifier** (ruling 2026-12-01; the working-title caveat is gone); the wire id stays `aircraft-identifier-military`.
 - 2026-10-28 (user): Backend Postgres is the source of truth for admin content; a staff-only admin API
   (import xlsx → items, export xlsx, list). Website admin and Unity consume it later.
 - 2026-10-28 (user): staff = token `email_verified === true` AND lowercased `email` in server-only
@@ -703,6 +777,10 @@ Unity client revokes (Firebase `revokeAccessToken` with the authorization code) 
 Open: Backend `CLAUDE.md`, the root `CLAUDE.md` and `website/AGENTS.md` still list only email/password and Google as providers.
 
 ## Verification log
+
+- 2026-12-01 (docs only): this file updated to the final scope (user 2026-12-01, `../docs/briefs/scope-final-2026-12-01.md`): new
+  "Final scope (2026-12-01)" section, SRS rows and Phase 3/4 notes marked. No code, no tests, no deploy run. Checked for a Military
+  `POST /v1/trips` on hosted dev: none recorded in this log (see "Final scope" 1b).
 
 - 2026-11-30 (hosted dev, API 0.35.0, user sign-off 2026-11-27: "Yes, I'll run it"; runbook
   [dev-deploy-0.35](plans/dev-deploy-0.35.md), pinned to `d224124`). Public checks (this session): `/api/v1/health` 200,
