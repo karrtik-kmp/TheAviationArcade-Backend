@@ -790,6 +790,25 @@ Open: Backend `CLAUDE.md`, the root `CLAUDE.md` and `website/AGENTS.md` still li
 
 ## Verification log
 
+- 2026-12-02 (hosted dev, API 0.36.0; user sign-off relayed by the starting session: "Yes, deploy to dev"; runbook
+  [dev-deploy-0.36](plans/dev-deploy-0.36.md), pinned to `ff56752`). The user ran the server steps. The design-docs session put the
+  nginx rule `location ~* ^/api/v1/internal(/|$) { return 404; }` live on `dev.api.` and `api.` and checked it from outside
+  (nginx's HTML 404).
+  Public checks (this session):
+  - `/api/docs/openapi.yaml` is `version: 0.36.0`, and the served spec has no internal path and no `internalKey` (only the intro
+    text names the routes);
+  - `/api/v1/health` 200 and `/api/v1/health/ready` 200 `{"status":"ready"}`;
+  - `POST` to `/api/v1/internal/admin-refresh/rotate`, `/api/v1/Internal/...`, `/api//v1/internal/...` and
+    `.../families/<uuid>/revoke` all 404, with and without an unsigned token and `X-Internal-Key`;
+  - `GET /v1/me/roles` with an unsigned token 401;
+  - `POST /v1/me/admin-refresh-families` with no cookie 401.
+
+  **Not yet recorded:**
+  - the server-side results: the backup, the key file mode, 35 migrations, `/v1/health/ready` on loopback, and the loopback checks
+    (404, 404, 204);
+  - a real Admin cookie and a refresh round trip (runbook step 5, by the Admin on dev).
+
+  Production not touched.
 - 2026-12-01 (local, API 0.36.0: Admin session cookies with a 24 h cap by authority, and the Admin refresh-token store; plan
   [admin-session-refresh](plans/admin-session-refresh.md), briefs `../docs/briefs/backend-session-cookie-credential.md` item 3
   and `../docs/briefs/backend-admin-refresh-tokens.md`). Plan gate approved with changes, folded in. User rulings: internal
