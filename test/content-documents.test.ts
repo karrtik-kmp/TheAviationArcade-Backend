@@ -21,7 +21,10 @@ import { EMPTY_GENERATED_AT, buildManifest, manifestModules } from "../src/conte
 import type { DocumentMeta } from "../src/content/documents/document-store.js";
 import { CONTENT_DOCUMENT_NAMES } from "../src/db/enums.js";
 import { SEED_AIRCRAFT_TAG_ENTRIES, SEED_AIRCRAFT_TAG_TABLE, SEED_COMMERCIAL_CARD_KEYS } from "../src/rules/aircraft-tags.js";
-import { militaryCardKey } from "../src/rules/clipper-cards.js";
+import { militaryCardKey, recordSighting } from "../src/rules/clipper-cards.js";
+import type { CardRecord } from "../src/rules/clipper-cards.js";
+import { DEALER_POOLS } from "../src/rules/dealer-fixture.js";
+import type { DealItem } from "../src/rules/dealer.js";
 import { FIELD_AWARD_CATALOG } from "../src/rules/field-award-catalog.js";
 import { FIELD_AWARD_IDS } from "../src/rules/field-awards.js";
 import { MODULE_IDS } from "../src/rules/modules.js";
@@ -124,6 +127,34 @@ describe("generated v1 documents", () => {
     ]);
     expect(parseClipperCards(body, 1).version).toBe(1);
     expect(isDocumentName("clipper-cards")).toBe(true);
+  });
+
+  // 11-24 sheet (military-v2, ids agreed with Unity 2026-12-02): mil-a33 repeats mil-a12's answer, mil-a32 is a new aircraft.
+  it("clipper-cards on military-v2: mil-a33 joins the C-130 Hercules Card of mil-a12; mil-a32 is its own Black Hawk Card", () => {
+    const pool = DEALER_POOLS["military-v2"] as DealItem[];
+    const body = buildClipperCardsBody(1, pool.map((p) => ({ id: p.id, answer: p.answer, cardKey: militaryCardKey(p.answer) }))) as { cards: { key: string; name: string; itemIds: string[] }[] };
+    const card = (key: string) => body.cards.find((c) => c.key === key);
+    expect(card("mil:lockheed c-130 hercules")).toMatchObject({ name: "Lockheed C-130 Hercules", itemIds: ["mil-a12", "mil-a33"] });
+    expect(card("mil:sikorsky uh-60 black hawk")).toMatchObject({ name: "Sikorsky UH-60 Black Hawk", itemIds: ["mil-a32"] });
+    expect(body.cards.filter((c) => c.itemIds.includes("mil-a33"))).toHaveLength(1);
+    expect(parseClipperCards(body, 1).version).toBe(1);
+  });
+
+  it("two Military questions of one family grant one Card: mil-a12 then mil-a33 collect once, the second counts up", () => {
+    const pool = DEALER_POOLS["military-v2"] as DealItem[];
+    const keyOf = (id: string) => militaryCardKey(pool.find((p) => p.id === id)!.answer);
+    expect(keyOf("mil-a33")).toBe(keyOf("mil-a12"));
+    const owned = new Map<string, CardRecord>();
+    const collected: string[] = [];
+    for (const id of ["mil-a12", "mil-a33"]) {
+      const key = keyOf(id);
+      const result = recordSighting(owned.get(key) ?? null, key, "aircraft-identifier-military", { perfect: true, hintUsed: false, answerMs: 3000 });
+      if (result.collected) collected.push(key);
+      owned.set(key, result.card);
+    }
+    expect(collected).toEqual(["mil:lockheed c-130 hercules"]);
+    expect(owned.size).toBe(1);
+    expect(owned.get("mil:lockheed c-130 hercules")!.timesIdentified).toBe(2);
   });
 
   it("names, formats and the DB list agree", () => {
