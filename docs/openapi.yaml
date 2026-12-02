@@ -2563,10 +2563,14 @@ paths:
         Two kinds of file. A **client sheet** has no `Id` column (the client's own spreadsheet) and is
         authoritative: each row is matched to a stored item by its natural key (Military: the trimmed `file`
         value, exact match); unmatched rows are created with the next free id (`mil-a<highest + 1>`, in sheet
-        order; into an empty module that is simply row order, `mil-a1`...); a matched row whose rank or data
+        order; into an empty module that is row order, and for Military Unity's row number, below); a matched row whose rank or data
         differ is updated (version + 1, source `client_sheet`); stored items the file no longer lists are
-        retired (status `retired`, version + 1); a retired item listed again comes back as `approved`. A missing
-        or repeated `file` value is a row error, into an empty module too (never guessed). An **admin
+        retired (status `retired`, version + 1); a retired item listed again comes back as `approved`. A missing or
+        repeated `file` value is a row error, into an empty module too (never guessed), with one exception: a
+        Military client-sheet row with answers but no `file` is left out with a `warning` naming its Unity number
+        (no `id`). Into an empty module Military rows are created as `mil-a<P>`, Unity's row number (P = the sheet row
+        counted from the first non-blank row under the header; blank, placeholder and left-out rows use up a number),
+        so a left-out row's number stays unused. An **admin
         export** has an `Id` column (our export, edited): the id is the identity; without a `Version` a new
         id is created, identical content is unchanged and different content is a conflict; with a `Version`
         the id must exist at exactly that version, then it is updated (version + 1, source `admin`) or

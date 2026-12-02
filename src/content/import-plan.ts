@@ -77,7 +77,7 @@ const CONFLICT_HINT = "export, edit and re-import";
 
 export type PlanOptions = {
   kind: SheetKind;
-  mapping: Pick<ContentModuleMapping, "naturalKey" | "formatId" | "idNumber" | "keyIsId">;
+  mapping: Pick<ContentModuleMapping, "naturalKey" | "formatId" | "idNumber" | "keyIsId" | "positionalIds">;
 };
 
 /**
@@ -91,6 +91,9 @@ export type PlanOptions = {
  * - Stored approved items the file no longer lists are retired.
  * - A blank or repeated natural key is a row error, into an empty module too (user, 2026-10-28), so later
  *   sheets can always match by it: we never guess a match.
+ *
+ * A module with `positionalIds` (Military) creates into an EMPTY module under formatId(row.position) (Unity's row-based number);
+ * otherwise it is the same.
  *
  * A module with `keyIsId` (Identifier) is the same, except the "natural key" is the id itself: the parser derives it from the
  * sheet, a stored item matches by its id, and an unmatched row is created under that id (no sequence).
@@ -108,6 +111,7 @@ export function planImport(parsed: readonly ParsedRow[], existing: ReadonlyMap<s
   const { kind, mapping } = options;
   // keyIsId modules: the stored item's key is its id (ParsedRow.naturalKey is the id the sheet gives the row).
   const keyIsId = mapping.keyIsId === true;
+  if (keyIsId && mapping.positionalIds === true) throw new Error("A content module mapping cannot set both keyIsId and positionalIds.");
   const storedKey = (stored: { id: string; data: unknown }) => (keyIsId ? stored.id : mapping.naturalKey(stored.data));
 
   const sameContent = (stored: ExistingItem, item: ParsedRow) =>
@@ -254,12 +258,14 @@ export function planImport(parsed: readonly ParsedRow[], existing: ReadonlyMap<s
           rows.push({ row: item.row, id: key, rank: item.rank, data: item.data, action: "create" });
           continue;
         }
-        const id = mapping.formatId(maxNumber + 1);
+        // positionalIds into an empty module: the id is Unity's number for the row, not the next free one.
+        const positional = !matching && mapping.positionalIds === true && item.position !== undefined;
+        const id = mapping.formatId(positional ? (item.position as number) : maxNumber + 1);
         if (id === undefined) {
           issues.push({ row: item.row, level: "error", message: "Too many questions: there is no id left for this row." });
           continue;
         }
-        maxNumber += 1;
+        if (!positional) maxNumber += 1;
         rows.push({ row: item.row, id, rank: item.rank, data: item.data, action: "create" });
         continue;
       }

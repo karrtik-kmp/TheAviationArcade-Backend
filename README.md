@@ -220,8 +220,11 @@ of file (ruled 2026-10-28):
   items by the trimmed `file` value, so inserting a row mid-sheet keeps every id; unmatched rows get the next free
   id (`mil-a<highest + 1>`); a changed row is an update (version + 1, source `client_sheet`); stored rows the file
   no longer lists are **retired** (status `retired`, kept, version + 1) and come back as `approved` if listed again.
-  A missing or repeated `file` value is a row error, into an empty module too (ruled 2026-10-28, so later sheets can
-  always match by file name). Anything that updates or retires
+  A repeated `file` value is a row error, into an empty module too (ruled 2026-10-28, so later sheets can
+  always match by file name); a missing one is a row error too, except that a Military client-sheet row with answers but
+  no `file` is left out with a warning (user, 2026-12-02). Into an empty module, Military rows are created as Unity
+  numbers them (`mil-a<P>`, P = the sheet row counted from the first non-blank row under the header), so a left-out
+  row's number stays unused. Anything that updates or retires
   needs `?confirm=<planHash>` from a dry run of the same file (otherwise 422; if data changed since, 409
   `plan_changed`). Creates-only imports need no confirm.
 - **Admin export** (has an `Id` column; our export, edited) is versioned: an edit applies to exactly the `Version` it

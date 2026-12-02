@@ -28,9 +28,17 @@ export type ParsedRow = {
   rank: Rank;
   /** The module payload stored in content_items.data. */
   data: Record<string, unknown>;
+  /** Military client sheet only: Unity's id number P for this row (sheet row minus the row above the first question). */
+  position?: number;
 };
 
-export type ParsedSheet = { kind: SheetKind; rows: ParsedRow[]; issues: ImportIssue[] };
+export type ParsedSheet = {
+  kind: SheetKind;
+  rows: ParsedRow[];
+  issues: ImportIssue[];
+  /** Military client sheet only: rows left out for want of a photo file, with the id number each keeps reserved. */
+  leftOut?: { row: number; position: number }[];
+};
 
 export type ItemStatus = "approved" | "retired";
 
@@ -67,6 +75,12 @@ export interface ContentModuleMapping {
    * check does not apply. Military and Airport Spotter leave this unset.
    */
   readonly keyIsId?: true;
+  /**
+   * Military only (never with `keyIsId`; the planner refuses both). Into an EMPTY module a client sheet's rows are created under
+   * formatId(`ParsedRow.position`), Unity's number for the row, so a left-out row leaves its number unused (mil-a7 in the 11-24
+   * sheet). With stored items, planning is the usual natural-key matching and `position` is ignored.
+   */
+  readonly positionalIds?: true;
   /**
    * Optional rank-aware check of one stored item (Code Search: the id prefix names the rank, and the board fits the rung's
    * grid). Returns the problems, empty when fine. The sheet parser runs the same rules itself; `ContentItemEditService.edit`

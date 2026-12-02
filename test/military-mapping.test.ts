@@ -73,13 +73,90 @@ describe("Military mapping: the client's sheet", () => {
     expect(issues.filter((i) => i.level === "warning").map((i) => i.row)).toEqual([35, 36]);
   });
 
-  it("ASSUMPTION: Level-only placeholder rows are skipped with a warning and consume no id", async () => {
+  it("ASSUMPTION: Level-only placeholder rows are skipped with a warning; into an empty module they still use up a number (Unity's rule)", async () => {
     const bytes = await withHeader([clientRow(1), ["Trainee", null, null, null, null, null, null], clientRow(2)]);
     const { kind, rows, issues } = await parseBytes(bytes);
+    expect(rows.map((r) => r.position)).toEqual([1, 3]);
     const planned = planImport(rows, new Map(), { kind, mapping: militaryMapping });
-    expect(planned.rows.map((r) => r.id)).toEqual(["mil-a1", "mil-a2"]);
+    expect(planned.rows.map((r) => r.id)).toEqual(["mil-a1", "mil-a3"]);
     expect(issues).toEqual([{ row: 3, level: "warning", message: "Placeholder row (no answers) skipped." }]);
   });
+
+  it("a client-sheet row with content but a blank file is Left out: a warning with its Unity id, no error, not in rows", async () => {
+    const blank = [...clientRow(2)];
+    blank[5] = null;
+    const { rows, issues, leftOut } = await parseBytes(await withHeader([clientRow(1), blank, clientRow(3)]));
+    expect(rows.map((r) => r.row)).toEqual([2, 4]);
+    expect(issues).toEqual([
+      { row: 3, level: "warning", message: "Left out: no photo file. Row 3 (`Aircraft 2`, Unity number mil-a2). Answers: Aircraft 2 / Wrong 2a / Wrong 2b / Wrong 2c" },
+    ]);
+    expect(leftOut).toEqual([{ row: 3, position: 2 }]);
+  });
+
+  it("a left-out row is checked before the rank: an unknown Level on it is not an error", async () => {
+    const { issues } = await parseBytes(await withHeader([["Admiral", "A", "B", "C", "D", null, "P"]]));
+    expect(issues.map((i) => i.level)).toEqual(["warning"]);
+  });
+
+  it("an admin export (Id column) with a blank file is still an error, not left out", async () => {
+    const blank = [...clientRow(2)];
+    blank[5] = null;
+    const { kind, rows, issues, leftOut } = await parseBytes(await xlsx([["Id", "Version", ...CLIENT_HEADER], ["mil-a1", null, ...blank]]));
+    expect(kind).toBe("admin_export");
+    expect(leftOut).toBeUndefined();
+    expect(rows[0]?.position).toBeUndefined();
+    const planned = planImport(rows, new Map(), { kind, mapping: militaryMapping });
+    expect(issues.filter((i) => i.level === "warning").map((i) => i.message)).toEqual(["File name is empty."]);
+    expect(planned.issues).toEqual([expect.objectContaining({ level: "error", message: expect.stringContaining("File name is empty") })]);
+  });
+
+  it("positions: a blank row, a Level-only row and a left-out row in the middle each use up a number; a blank row under the header moves the anchor", async () => {
+    const leftOutRow = [...clientRow(4)];
+    leftOutRow[5] = null;
+    const blankRow: TestCell[] = [null, null, null, null, null, null, null];
+    const levelOnly: TestCell[] = ["Captain", null, null, null, null, null, null];
+    // Header on row 1, a blank row 2 (the anchor is row 3, so P = row - 2), then rows 3..8.
+    const { rows, leftOut } = await parseBytes(
+      await xlsx([CLIENT_HEADER, blankRow, clientRow(1), blankRow, clientRow(2), levelOnly, leftOutRow, clientRow(5)]),
+    );
+    expect(rows.map((r) => [r.row, r.position])).toEqual([[3, 1], [5, 3], [8, 6]]);
+    expect(leftOut).toEqual([{ row: 7, position: 5 }]);
+  });
+
+  const SHEET_11_24 = new URL("../../docs/Airplane Games/Airplane Games/Military Airplane Identifier v1.xlsx", import.meta.url);
+  it.skipIf(!existsSync(SHEET_11_24))("the real 11-24 sheet: P = row - 3, mil-a7 (row 10, B-1B) left out, the rest keep their Unity numbers", async () => {
+    const { kind, rows, issues, leftOut } = await parseBytes(readFileSync(SHEET_11_24));
+    expect(leftOut).toEqual([{ row: 10, position: 7 }]);
+    expect(rows.every((r) => r.position === r.row - 3)).toBe(true);
+    expect(rows.some((r) => r.row === 10)).toBe(false);
+    expect(issues.filter((i) => i.level === "error")).toEqual([]);
+    const planned = planImport(rows, new Map(), { kind, mapping: militaryMapping });
+    expect(planned.issues).toEqual([]);
+    expect(planned.rows.map((r) => r.id)).toEqual(rows.map((r) => `mil-a${r.row - 3}`));
+    expect(planned.rows.map((r) => r.id)).not.toContain("mil-a7");
+  });
+
+  it.skipIf(!existsSync(SHEET_11_24) || !existsSync(CLIENT_FILE))(
+    "ASSUMPTION: with the 10-26 sheet stored, the 11-24 sheet matches by file: its C-17 row UPDATES mil-a7 (needs confirm), the left-out row writes nothing; this is why hosted dev must not import it",
+    async () => {
+      const old = await parseBytes(readFileSync(CLIENT_FILE));
+      const first = planImport(old.rows, new Map(), { kind: old.kind, mapping: militaryMapping });
+      const existing = new Map<string, ExistingItem>(
+        first.rows.map((r) => [r.id, { id: r.id, rank: r.rank, status: "approved", version: 1, data: r.data }]),
+      );
+      const next = await parseBytes(readFileSync(SHEET_11_24));
+      const planned = planImport(next.rows, existing, { kind: next.kind, mapping: militaryMapping });
+      expect(planned.issues).toEqual([]);
+      // The 11-24 C-17 row carries MA_B1b_102326_1.jpg, which dev's stored mil-a7 (B-1B) holds.
+      const c17 = planned.rows.find((r) => (r.data as { answer?: string }).answer === "Boeing C-17 Globemaster III");
+      expect(c17).toMatchObject({ id: "mil-a7", action: "update" });
+      expect(planned.requiresConfirm).toBe(true);
+      // The second harm: stored mil-a5 (C-17, file MA_globemaster_102326_1.jpg) is no longer listed, so it is retired.
+      expect(planned.retirements.map((r) => r.id)).toEqual(["mil-a5"]);
+      // Row 10 (B-1B, no file) is left out: reported, and no planned row for it.
+      expect(next.leftOut).toEqual([{ row: 10, position: 7 }]);
+    },
+  );
 
   it("a client-sheet row with an error is reported by sheet row (no id: ids are assigned only when the whole file is valid)", async () => {
     const bad = [...clientRow(2)];

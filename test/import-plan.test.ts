@@ -373,3 +373,43 @@ describe("planImport: keyIsId modules (Identifier: the id comes from the sheet)"
     expect(edit.rows[0]).toMatchObject({ id: "ai-a11", action: "update" });
   });
 });
+
+describe("planImport: positionalIds (Military: Unity's row-based numbers into an empty module)", () => {
+  const at = (n: number, position: number): ParsedRow => ({ ...sheetRow(n), position });
+
+  it("an empty module creates each row under formatId(position), so a gap stays a gap", () => {
+    const planned = sheet([at(1, 1), at(2, 2), at(3, 4)]);
+    expect(planned.issues).toEqual([]);
+    expect(planned.rows.map((r) => r.id)).toEqual(["mil-a1", "mil-a2", "mil-a4"]);
+  });
+
+  it("a module with stored items ignores position: the usual file-name matching and next free id", () => {
+    const planned = sheet([at(1, 5), at(2, 9), at(3, 7)], [stored(1), stored(2, "old")]);
+    expect(planned.rows.map((r) => [r.id, r.action])).toEqual([["mil-a1", "unchanged"], ["mil-a2", "update"], ["mil-a3", "create"]]);
+  });
+
+  it("a row without a position is numbered in row order, as before", () => {
+    expect(sheet([sheetRow(1), sheetRow(2)]).rows.map((r) => r.id)).toEqual(["mil-a1", "mil-a2"]);
+  });
+
+  it("a position beyond what an id can express is a row error", () => {
+    const planned = sheet([at(1, 1_000_000)]);
+    expect(planned.rows).toEqual([]);
+    expect(planned.issues).toEqual([expect.objectContaining({ level: "error", message: expect.stringContaining("no id left") })]);
+  });
+
+  it("a blank file name is still a row error in the planner (backstop)", () => {
+    const planned = sheet([{ ...at(1, 1), naturalKey: "" }]);
+    expect(planned.issues).toEqual([expect.objectContaining({ level: "error", message: expect.stringContaining("File name is empty") })]);
+  });
+
+  it("refuses positionalIds together with keyIsId", () => {
+    expect(() =>
+      planImport([at(1, 1)], new Map(), { kind: "client_sheet", mapping: { ...militaryMapping, keyIsId: true, positionalIds: true } }),
+    ).toThrow(/keyIsId and positionalIds/);
+  });
+
+  it("does not change the plan hash of an existing sheet (position is not part of the plan)", () => {
+    expect(planHash(sheet([at(1, 1), at(2, 2)]))).toBe(planHash(sheet([sheetRow(1), sheetRow(2)])));
+  });
+});

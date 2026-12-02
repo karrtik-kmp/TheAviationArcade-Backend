@@ -75,13 +75,16 @@ const CLIENT_FILE = new URL("../../docs/Airplane Games/Airplane Games/Military A
 const haveSheet = existsSync(CLIENT_FILE);
 let sheetPool: DealItem[] = [];
 let sheetAnswers: string[] = [];
+let sheetLeftOut: string[] = [];
 
 beforeAll(async () => {
   if (!haveSheet) return;
   const parsed = militaryMapping.parse(await readFirstSheet(readFileSync(CLIENT_FILE)));
-  sheetPool = parsed.rows.map((row, i) => {
+  sheetLeftOut = (parsed.leftOut ?? []).map((l) => `mil-a${l.position}`);
+  // Ids by sheet position, as Unity numbers them (the parser leaves out the blank-file B-1B row and keeps its number).
+  sheetPool = parsed.rows.map((row) => {
     const data = row.data as { answer: string; wrong: [string, string, string]; sourceFile: string };
-    return { id: `mil-a${i + 1}`, rank: row.rank, photoKey: data.sourceFile, answer: data.answer, wrong: data.wrong };
+    return { id: `mil-a${row.position}`, rank: row.rank, photoKey: data.sourceFile, answer: data.answer, wrong: data.wrong };
   });
   sheetAnswers = sheetPool.map((p) => p.answer);
 });
@@ -948,8 +951,9 @@ describe("contracts/dealer.v2.json cases (B4): self-consistency", () => {
 
   it.skipIf(!haveSheet)("military-v2 equals the canonical 11-24 sheet parsed through militaryMapping: mil-a7 out, ids mil-a<row>, photoKey = id, sheet order", () => {
     const frozen = DEALER_POOLS["military-v2"] as DealItem[];
-    const expected = sheetPool.filter((p) => p.id !== "mil-a7").map((p) => ({ id: p.id, rank: p.rank, photoKey: p.id, answer: p.answer, wrong: [...p.wrong] }));
-    expect(sheetPool).toHaveLength(33);
+    const expected = sheetPool.map((p) => ({ id: p.id, rank: p.rank, photoKey: p.id, answer: p.answer, wrong: [...p.wrong] }));
+    expect(sheetLeftOut).toEqual(["mil-a7"]);
+    expect(sheetPool).toHaveLength(32);
     expect(frozen).toHaveLength(32);
     expect(frozen.map((p) => ({ id: p.id, rank: p.rank, photoKey: p.photoKey, answer: p.answer, wrong: [...p.wrong] }))).toEqual(expected);
   });

@@ -257,10 +257,10 @@ real Bunny zone: the pull zone, token key and Edge Rules are created only with t
   The upload middleware verifies the token and reads the caller's roles (same `RolesService`) before reading the body, and count the request against the per-principal rate limit first (`countAuthenticatedRequest`; `RateLimitGuard` then skips that request, so it counts once), so refused callers cannot flood role queries. The pure planner (`planImport`) treats two kinds of file differently (user, 2026-10-28):
   - *Client sheet* (no `Id` column) is authoritative. Rows match stored items by natural key (Military: the
     trimmed `file`, exact). Unmatched rows get the next free id (`mil-a<max suffix + 1>`, sheet order; into an empty
-    module that is row order, so `mil-a1`…). A matched row with different rank/data is an update (version + 1,
+    module that is row order; Military instead uses Unity's row number `mil-a<P>`, P = the sheet row counted from the first non-blank row under the header, so blank, placeholder and left-out rows use up a number). A matched row with different rank/data is an update (version + 1,
     source `client_sheet`, `updated_by`) and the dry run returns a field-level diff `{ field, from, to }`. Stored
     approved items the file omits are retired (status `retired`, version + 1); a retired item listed again returns
-    to `approved` (version + 1). A blank or repeated natural key is a row error, into an empty module too (user, 2026-10-28), so later
+    to `approved` (version + 1). A blank or repeated natural key is a row error, into an empty module too (user, 2026-10-28; exception, user 2026-12-02: a Military client-sheet row with answers but no `file` is left out with a warning), so later
     sheets can always match by it; we never guess. Re-importing the original sheet is all `unchanged`.
   - *Admin export* (has `Id`) keeps the Version check: no `Version` → create / unchanged / conflict; with
     `Version` → update / unchanged / conflict (source `admin`). It never retires, and its `Status` column is

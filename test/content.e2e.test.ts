@@ -8,7 +8,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { AppModule } from "../src/app.module.js";
 import { configureApp } from "../src/app.setup.js";
 import { sanitiseFileName } from "../src/content/content.controller.js";
+import { compareIds } from "../src/content/content-modules.js";
 import { XLSX_MIME, readFirstSheet } from "../src/content/xlsx.js";
+import { DEALER_POOLS } from "../src/rules/dealer-fixture.js";
 import { RANKS } from "../src/rules/ranks.js";
 import { BLOB_STORE, StorageRequestError } from "../src/storage/blob-store.js";
 import { MemoryBlobStore } from "../src/storage/memory-blob-store.js";
@@ -810,26 +812,40 @@ describe("client sheet is authoritative", () => {
     expect(items.get("mil-a4")).toMatchObject({ source: "admin", version: 1, status: "approved" });
   });
 
-  it("a missing or repeated file name is a row error into an EMPTY module too (user, 2026-10-28)", async () => {
+  it("a repeated file name is a row error into an EMPTY module too (user, 2026-10-28)", async () => {
     const repeated = await clientSheet(3, (rows) => {
       rows[5]![5] = "MA_test_1.jpg";
     });
-    const blank = await clientSheet(3, (rows) => {
-      rows[4]![5] = null;
-    });
-    for (const bytes of [repeated, blank]) {
-      for (const query of ["", "?dryRun=true"]) {
-        const res = await upload(bytes, query);
-        expect(res.status, query).toBe(422);
-        expect(res.body.error.code).toBe("import_invalid");
-        expect(res.body.report.filter((r: { level: string }) => r.level === "error")).toHaveLength(1);
-      }
+    for (const query of ["", "?dryRun=true"]) {
+      const res = await upload(repeated, query);
+      expect(res.status, query).toBe(422);
+      expect(res.body.error.code).toBe("import_invalid");
+      expect(res.body.report.filter((r: { level: string }) => r.level === "error")).toHaveLength(1);
     }
     expect(await count("content_items")).toBe(0);
     expect(await count("content_imports")).toBe(0);
   });
 
-  it("a missing or repeated file name is a row error when the module already has questions", async () => {
+  it("a blank file name on a client-sheet row leaves the row out with a warning; into an empty module the others keep Unity's numbers", async () => {
+    const blank = await clientSheet(3, (rows) => {
+      rows[4]![5] = null; // data row 2 (sheet row 5): Unity number 2
+    });
+    const dry = await upload(blank, "?dryRun=true");
+    expect(dry.status).toBe(200);
+    expect(dry.body.warnings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          row: 5,
+          level: "warning",
+          message: "Left out: no photo file. Row 5 (`Aircraft 2`, Unity number mil-a2). Answers: Aircraft 2 / Wrong 2a / Wrong 2b / Wrong 2c",
+        }),
+      ]),
+    );
+    expect((await upload(blank)).status).toBe(201);
+    expect([...(await itemMap()).keys()].sort()).toEqual(["mil-a1", "mil-a3"]);
+  });
+
+  it("a repeated file name is a row error when the module already has questions; a blank one is left out and writes nothing", async () => {
     await upload(await clientSheet(3));
     const repeated = await clientSheet(3, (rows) => {
       rows[5]![5] = "MA_test_1.jpg"; // data row 3 reuses data row 1's file name
@@ -845,11 +861,12 @@ describe("client sheet is authoritative", () => {
     const blank = await clientSheet(3, (rows) => {
       rows[4]![5] = null;
     });
-    const res = await upload(blank);
-    expect(res.status).toBe(422);
-    expect(res.body.report.filter((r: { level: string }) => r.level === "error")).toEqual([
-      expect.objectContaining({ row: 5, message: expect.stringContaining("File name is empty") }),
-    ]);
+    const dry = await upload(blank, "?dryRun=true");
+    expect(dry.status).toBe(200);
+    expect(dry.body.warnings.some((w: { row: number; message: string }) => w.row === 5 && w.message.startsWith("Left out: no photo file."))).toBe(true);
+    // The left-out row writes nothing: the stored mil-a2 is simply not listed any more, so it is retired (needs the confirm).
+    expect(dry.body.counts).toEqual({ created: 0, updated: 0, unchanged: 2, retired: 1 });
+    expect(dry.body.requiresConfirm).toBe(true);
     expect(await count("content_imports")).toBe(1);
     expect(await count("admin_audit")).toBe(1);
   });
@@ -957,23 +974,23 @@ describe("trip coverage", () => {
   });
 
   const REAL_SHEET = new URL("../../docs/Airplane Games/Airplane Games/Military Airplane Identifier v1.xlsx", import.meta.url);
-  it.skipIf(!existsSync(REAL_SHEET))("the client's real 11-24 sheet (33 rows): every rank holds 10 Flights, with the published military-v2 numbers once mil-a7 is out", async () => {
-    // The 11-24 sheet has no file name for mil-a7 (B-1B, no photo), and the importer rejects a blank one. Fill that one cell
-    // (file column, index 5) so the rest of the real sheet imports as delivered.
-    const rows = (await readFirstSheet(readFileSync(REAL_SHEET))).map((r) => r.map((c) => (typeof c === "string" || typeof c === "number" ? c : null)));
-    const blank = rows.filter((r, n) => n >= 3 && typeof r[0] === "string" && typeof r[1] === "string" && (r[5] === null || r[5] === ""));
-    expect(blank).toHaveLength(1);
-    expect(blank[0]![1]).toBe("Rockwell B-1B Lancer");
-    blank[0]![5] = "mil-a7-no-photo.jpg";
-    expect((await upload(await xlsx(rows))).status).toBe(201);
+  it.skipIf(!existsSync(REAL_SHEET))("the client's real 11-24 sheet (33 rows): every rank holds 10 Flights, with the published military-v2 numbers with mil-a7 left out", async () => {
+    // Imported as delivered into an empty module: mil-a7 (B-1B) has no photo file, so it is left out with a warning and keeps its
+    // number unused (Unity's rule). The ids are then exactly the military-v2 pool's.
+    const bytes = readFileSync(REAL_SHEET);
+    const imported = await upload(bytes);
+    expect(imported.status).toBe(201);
+    expect(imported.body.warnings).toEqual(
+      expect.arrayContaining([expect.objectContaining({ level: "warning", message: expect.stringContaining("Left out: no photo file. Row 10 (`Rockwell B-1B Lancer`, Unity number mil-a7)") })]),
+    );
+    const ids = [...(await itemMap()).keys()].sort(compareIds);
+    expect(ids).toEqual((DEALER_POOLS["military-v2"] ?? []).map((q) => q.id).sort(compareIds));
+    expect(ids).not.toContain("mil-a7");
     const res = await coverage({});
     expect(res.status).toBe(200);
     expect(flightsByRank(res)).toEqual(all(10));
-    // The frozen military-v2 pool has 32 rows: mil-a7 (B-1B) is out, it has no photo (user ruling 2026-12-01). Retire it to compare like with like.
-    await sql.query("UPDATE content_items SET status = 'retired' WHERE module = $1 AND id = 'mil-a7'", [MODULE]);
-    const without = await coverage({});
-    expect(ranksOf(without)).toEqual(published(without.body.policy));
-    expect(ranksOf(without).trainee).toEqual({ flights: 10, distinct: 7, constraintHeld: true });
+    expect(ranksOf(res)).toEqual(published(res.body.policy));
+    expect(ranksOf(res).trainee).toEqual({ flights: 10, distinct: 7, constraintHeld: true });
   });
 
   it("itemIds restricts the count (a pool of 3 still deals 10 Flights, with 3 different questions, and none below the items' rank); order and repeats do not matter", async () => {

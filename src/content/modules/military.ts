@@ -5,9 +5,10 @@ import { isRank } from "../../rules/ranks.js";
 import { rankDisplayName, rankFromDisplayName } from "../../rules/catalog.js";
 
 /**
- * Military Aircraft Identifier (working title) from the client's sheet "Military Airplane Identifier v1.xlsx":
+ * Military Aircraft Identifier (module id aircraft-identifier-military) from the client's sheet "Military Airplane Identifier v1.xlsx":
  * header on sheet row 3 (found by scanning the first rows), then one question per row. Ids are the Unity
- * ids mil-a1, mil-a2, ... in sheet order. Values are stored as written except for trimming surrounding
+ * ids mil-a<P>, P = the sheet row counted from the first non-blank row under the header (blank, placeholder and left-out
+ * rows in the middle use up a number); a new module gets exactly these, later sheets match by file name. Values are stored as written except for trimming surrounding
  * whitespace; typos in file names are kept and only reported as warnings.
  */
 
@@ -112,8 +113,14 @@ function parse(rows: SheetRow[]): ParsedSheet {
   const hasVersionColumn = columns.has("version");
   const parsed: ParsedRow[] = [];
   const issues: ImportIssue[] = [];
+  const leftOut: { row: number; position: number }[] = [];
+  // Unity's id number (import_military_content.py): P = sheet row - (first non-blank row after the header - 1). Blank and
+  // Level-only rows in the middle use up a number too. Both delivered sheets have the header on row 3, so P = row - 3.
+  const anchorIndex = rows.findIndex((row, index) => index > headerIndex && row.some((c) => text(c) !== ""));
+  const anchorRow = anchorIndex < 0 ? 0 : anchorIndex + 1;
   // Without an Id column this is a client sheet: ids are the planner's job (matched by `file`, else the next
-  // free mil-aN). Placeholder rows (only a Level) are skipped and never take an id.
+  // free mil-aN; into an empty module mil-a<position>). Placeholder rows (only a Level) are skipped and create nothing,
+  // but they still use up a position number, as in Unity.
   // A Status column, if present, is never read: it is informational in our export.
 
   for (let index = headerIndex + 1; index < rows.length; index++) {
@@ -137,6 +144,21 @@ function parse(rows: SheetRow[]): ParsedSheet {
           message: "Placeholder row (no answers) skipped.",
         });
       }
+      continue;
+    }
+
+    // A client-sheet row with content but no photo file is left out, as Unity leaves it out before it validates anything.
+    // Its number stays reserved (see `position`). A warning, because the import only blocks on errors and conflicts.
+    const position = hasIdColumn ? undefined : sheetRow - (anchorRow - 1);
+    if (!hasIdColumn && sourceFile === "" && position !== undefined) {
+      // No `id` on the issue: into a module with stored items, P does not name a stored question (file matching decides), and
+      // an id here would read as "mil-a<P> is left out" next to another row's update of that id. The Unity number is in the text.
+      issues.push({
+        row: sheetRow,
+        level: "warning",
+        message: `Left out: no photo file. Row ${sheetRow} (\`${answer}\`, Unity number mil-a${position}). Answers: ${[answer, ...wrong].join(" / ")}`,
+      });
+      leftOut.push({ row: sheetRow, position });
       continue;
     }
 
@@ -175,9 +197,17 @@ function parse(rows: SheetRow[]): ParsedSheet {
     }
     if (photographer === "") issues.push({ row: sheetRow, ...(id ? { id } : {}), level: "warning", message: "Photographer is missing." });
 
-    parsed.push({ row: sheetRow, id, naturalKey: sourceFile.normalize("NFC"), version, rank, data: check.data });
+    parsed.push({
+      row: sheetRow,
+      id,
+      naturalKey: sourceFile.normalize("NFC"),
+      version,
+      rank,
+      data: check.data,
+      ...(position !== undefined ? { position } : {}),
+    });
   }
-  return { kind: hasIdColumn ? "admin_export" : "client_sheet", rows: parsed, issues };
+  return { kind: hasIdColumn ? "admin_export" : "client_sheet", rows: parsed, issues, ...(leftOut.length > 0 ? { leftOut } : {}) };
 }
 
 function exportRows(items: readonly StoredItem[]): (string | number)[][] {
@@ -203,6 +233,7 @@ function exportRows(items: readonly StoredItem[]): (string | number)[][] {
 export const militaryMapping: ContentModuleMapping = {
   module: "aircraft-identifier-military",
   parse,
+  positionalIds: true,
   validatePayload,
   naturalKey: (data) => String((data as { sourceFile?: unknown } | null)?.sourceFile ?? "").trim().normalize("NFC"),
   formatId: (n) => {
