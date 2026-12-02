@@ -15,7 +15,7 @@
     "capped-per-airport": "answer"
   },
   "pools": {
-    "military-v1": [
+    "military-v2": [
       {
         "id": "mil-a1",
         "rank": "trainee",
@@ -58,6 +58,17 @@
           "Dassault Rafale",
           "Saab JAS 39 Gripen",
           "Boeing F/A-18 Super Hornet"
+        ]
+      },
+      {
+        "id": "mil-a5",
+        "rank": "trainee",
+        "photoKey": "mil-a5",
+        "answer": "Boeing C-17 Globemaster III",
+        "wrong": [
+          "Airbus A400M Atlas",
+          "Lockheed C-5M Super Galaxy",
+          "Ilyushin Il-76"
         ]
       },
       {
@@ -333,6 +344,28 @@
           "Supermarine Spitfire",
           "Messerschmitt Bf 109",
           "Curtiss P-40 Warhawk"
+        ]
+      },
+      {
+        "id": "mil-a32",
+        "rank": "first-officer",
+        "photoKey": "mil-a32",
+        "answer": "Sikorsky UH-60 Black Hawk",
+        "wrong": [
+          "Boeing CH-47 Chinook",
+          "Bell UH-1Y Venom",
+          "NHIndustries NH90"
+        ]
+      },
+      {
+        "id": "mil-a33",
+        "rank": "trainee",
+        "photoKey": "mil-a33",
+        "answer": "Lockheed C-130 Hercules",
+        "wrong": [
+          "Airbus A400M Atlas",
+          "Alenia C-27J Spartan",
+          "Embraer C-390 Millennium"
         ]
       }
     ],
@@ -2320,119 +2353,119 @@
   },
   "cases": [
     {
-      "name": "military-v1/capped-distinct-answer/trainee/trip-1",
-      "pool": "military-v1",
+      "name": "military-v2/capped-distinct-answer/trainee/trip-1",
+      "pool": "military-v2",
       "policy": "capped-distinct-answer",
       "rank": "trainee",
       "seed": "trip-1",
       "expect": {
         "deck": [
           {
+            "itemId": "mil-a3",
+            "choices": [
+              "Lockheed Martin F-35",
+              "Lockheed Martin F-22 Raptor",
+              "Northrop YF-23",
+              "Chengdu J-20"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a3",
+            "choices": [
+              "Lockheed Martin F-35",
+              "Northrop YF-23",
+              "Lockheed Martin F-22 Raptor",
+              "Chengdu J-20"
+            ],
+            "correctIndex": 2,
+            "repeat": true
+          },
+          {
+            "itemId": "mil-a33",
+            "choices": [
+              "Alenia C-27J Spartan",
+              "Lockheed C-130 Hercules",
+              "Embraer C-390 Millennium",
+              "Airbus A400M Atlas"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a29",
+            "choices": [
+              "Tupolev Tu-4 Bull",
+              "Avro Lincoln",
+              "Convair B-36 Peacemaker",
+              "Boeing B-29 Superfortress"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a1",
+            "choices": [
+              "Ilyushin Il-102",
+              "Warthog A-10 Thunderbolt II",
+              "Sukhoi Su-25 Frogfoot",
+              "Northrop YA-9"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
             "itemId": "mil-a24",
             "choices": [
               "Lockheed F-117 Nighthawk",
               "Xi'an H-20",
-              "Northrop Grumman B-2 Spirit",
-              "Northrop Grumman B-21 Raider"
-            ],
-            "correctIndex": 2,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a26",
-            "choices": [
-              "Dassault Rafale",
-              "Boeing F/A-18E/F Super Hornet",
-              "Saab JAS 39 Gripen",
-              "Eurofighter Typhoon"
-            ],
-            "correctIndex": 3,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a29",
-            "choices": [
-              "Convair B-36 Peacemaker",
-              "Avro Lincoln",
-              "Boeing B-29 Superfortress",
-              "Tupolev Tu-4 Bull"
-            ],
-            "correctIndex": 2,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a1",
-            "choices": [
-              "Warthog A-10 Thunderbolt II",
-              "Ilyushin Il-102",
-              "Northrop YA-9",
-              "Sukhoi Su-25 Frogfoot"
-            ],
-            "correctIndex": 0,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a3",
-            "choices": [
-              "Chengdu J-20",
-              "Northrop YF-23",
-              "Lockheed Martin F-35",
-              "Lockheed Martin F-22 Raptor"
-            ],
-            "correctIndex": 3,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a3",
-            "choices": [
-              "Northrop YF-23",
-              "Lockheed Martin F-22 Raptor",
-              "Lockheed Martin F-35",
-              "Chengdu J-20"
-            ],
-            "correctIndex": 1,
-            "repeat": true
-          },
-          {
-            "itemId": "mil-a1",
-            "choices": [
-              "Ilyushin Il-102",
-              "Warthog A-10 Thunderbolt II",
-              "Northrop YA-9",
-              "Sukhoi Su-25 Frogfoot"
-            ],
-            "correctIndex": 1,
-            "repeat": true
-          },
-          {
-            "itemId": "mil-a24",
-            "choices": [
-              "Northrop Grumman B-2 Spirit",
               "Northrop Grumman B-21 Raider",
-              "Xi'an H-20",
-              "Lockheed F-117 Nighthawk"
+              "Northrop Grumman B-2 Spirit"
             ],
-            "correctIndex": 0,
-            "repeat": true
+            "correctIndex": 3,
+            "repeat": false
           },
           {
-            "itemId": "mil-a29",
+            "itemId": "mil-a5",
             "choices": [
-              "Avro Lincoln",
-              "Boeing B-29 Superfortress",
-              "Convair B-36 Peacemaker",
-              "Tupolev Tu-4 Bull"
+              "Boeing C-17 Globemaster III",
+              "Airbus A400M Atlas",
+              "Ilyushin Il-76",
+              "Lockheed C-5M Super Galaxy"
             ],
-            "correctIndex": 1,
-            "repeat": true
+            "correctIndex": 0,
+            "repeat": false
           },
           {
             "itemId": "mil-a26",
             "choices": [
               "Eurofighter Typhoon",
               "Boeing F/A-18E/F Super Hornet",
-              "Saab JAS 39 Gripen",
-              "Dassault Rafale"
+              "Dassault Rafale",
+              "Saab JAS 39 Gripen"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a5",
+            "choices": [
+              "Lockheed C-5M Super Galaxy",
+              "Ilyushin Il-76",
+              "Boeing C-17 Globemaster III",
+              "Airbus A400M Atlas"
+            ],
+            "correctIndex": 2,
+            "repeat": true
+          },
+          {
+            "itemId": "mil-a33",
+            "choices": [
+              "Lockheed C-130 Hercules",
+              "Airbus A400M Atlas",
+              "Embraer C-390 Millennium",
+              "Alenia C-27J Spartan"
             ],
             "correctIndex": 0,
             "repeat": true
@@ -2441,319 +2474,55 @@
       }
     },
     {
-      "name": "military-v1/capped-distinct-answer/trainee/trip-2",
-      "pool": "military-v1",
+      "name": "military-v2/capped-distinct-answer/trainee/trip-2",
+      "pool": "military-v2",
       "policy": "capped-distinct-answer",
       "rank": "trainee",
       "seed": "trip-2",
       "expect": {
         "deck": [
           {
-            "itemId": "mil-a1",
-            "choices": [
-              "Warthog A-10 Thunderbolt II",
-              "Sukhoi Su-25 Frogfoot",
-              "Ilyushin Il-102",
-              "Northrop YA-9"
-            ],
-            "correctIndex": 0,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a3",
-            "choices": [
-              "Lockheed Martin F-22 Raptor",
-              "Chengdu J-20",
-              "Lockheed Martin F-35",
-              "Northrop YF-23"
-            ],
-            "correctIndex": 0,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a1",
-            "choices": [
-              "Sukhoi Su-25 Frogfoot",
-              "Ilyushin Il-102",
-              "Northrop YA-9",
-              "Warthog A-10 Thunderbolt II"
-            ],
-            "correctIndex": 3,
-            "repeat": true
-          },
-          {
-            "itemId": "mil-a24",
-            "choices": [
-              "Xi'an H-20",
-              "Northrop Grumman B-21 Raider",
-              "Northrop Grumman B-2 Spirit",
-              "Lockheed F-117 Nighthawk"
-            ],
-            "correctIndex": 2,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a24",
-            "choices": [
-              "Lockheed F-117 Nighthawk",
-              "Northrop Grumman B-2 Spirit",
-              "Xi'an H-20",
-              "Northrop Grumman B-21 Raider"
-            ],
-            "correctIndex": 1,
-            "repeat": true
-          },
-          {
-            "itemId": "mil-a26",
-            "choices": [
-              "Boeing F/A-18E/F Super Hornet",
-              "Dassault Rafale",
-              "Saab JAS 39 Gripen",
-              "Eurofighter Typhoon"
-            ],
-            "correctIndex": 3,
-            "repeat": false
-          },
-          {
             "itemId": "mil-a29",
             "choices": [
-              "Avro Lincoln",
-              "Tupolev Tu-4 Bull",
               "Boeing B-29 Superfortress",
-              "Convair B-36 Peacemaker"
-            ],
-            "correctIndex": 2,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a3",
-            "choices": [
-              "Lockheed Martin F-22 Raptor",
-              "Lockheed Martin F-35",
-              "Northrop YF-23",
-              "Chengdu J-20"
-            ],
-            "correctIndex": 0,
-            "repeat": true
-          },
-          {
-            "itemId": "mil-a26",
-            "choices": [
-              "Dassault Rafale",
-              "Eurofighter Typhoon",
-              "Saab JAS 39 Gripen",
-              "Boeing F/A-18E/F Super Hornet"
-            ],
-            "correctIndex": 1,
-            "repeat": true
-          },
-          {
-            "itemId": "mil-a29",
-            "choices": [
+              "Tupolev Tu-4 Bull",
               "Convair B-36 Peacemaker",
-              "Boeing B-29 Superfortress",
-              "Avro Lincoln",
-              "Tupolev Tu-4 Bull"
-            ],
-            "correctIndex": 1,
-            "repeat": true
-          }
-        ]
-      }
-    },
-    {
-      "name": "military-v1/capped-distinct-answer/trainee/trip-3",
-      "pool": "military-v1",
-      "policy": "capped-distinct-answer",
-      "rank": "trainee",
-      "seed": "trip-3",
-      "expect": {
-        "deck": [
-          {
-            "itemId": "mil-a3",
-            "choices": [
-              "Lockheed Martin F-22 Raptor",
-              "Northrop YF-23",
-              "Lockheed Martin F-35",
-              "Chengdu J-20"
+              "Avro Lincoln"
             ],
             "correctIndex": 0,
             "repeat": false
           },
           {
-            "itemId": "mil-a29",
+            "itemId": "mil-a5",
             "choices": [
-              "Avro Lincoln",
-              "Boeing B-29 Superfortress",
-              "Tupolev Tu-4 Bull",
-              "Convair B-36 Peacemaker"
+              "Airbus A400M Atlas",
+              "Boeing C-17 Globemaster III",
+              "Lockheed C-5M Super Galaxy",
+              "Ilyushin Il-76"
             ],
             "correctIndex": 1,
             "repeat": false
           },
           {
-            "itemId": "mil-a24",
+            "itemId": "mil-a29",
             "choices": [
-              "Northrop Grumman B-21 Raider",
-              "Lockheed F-117 Nighthawk",
-              "Xi'an H-20",
-              "Northrop Grumman B-2 Spirit"
+              "Tupolev Tu-4 Bull",
+              "Convair B-36 Peacemaker",
+              "Avro Lincoln",
+              "Boeing B-29 Superfortress"
             ],
             "correctIndex": 3,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a1",
-            "choices": [
-              "Sukhoi Su-25 Frogfoot",
-              "Ilyushin Il-102",
-              "Warthog A-10 Thunderbolt II",
-              "Northrop YA-9"
-            ],
-            "correctIndex": 2,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a26",
-            "choices": [
-              "Eurofighter Typhoon",
-              "Saab JAS 39 Gripen",
-              "Dassault Rafale",
-              "Boeing F/A-18E/F Super Hornet"
-            ],
-            "correctIndex": 0,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a29",
-            "choices": [
-              "Tupolev Tu-4 Bull",
-              "Boeing B-29 Superfortress",
-              "Avro Lincoln",
-              "Convair B-36 Peacemaker"
-            ],
-            "correctIndex": 1,
-            "repeat": true
-          },
-          {
-            "itemId": "mil-a26",
-            "choices": [
-              "Eurofighter Typhoon",
-              "Saab JAS 39 Gripen",
-              "Boeing F/A-18E/F Super Hornet",
-              "Dassault Rafale"
-            ],
-            "correctIndex": 0,
-            "repeat": true
-          },
-          {
-            "itemId": "mil-a1",
-            "choices": [
-              "Ilyushin Il-102",
-              "Northrop YA-9",
-              "Warthog A-10 Thunderbolt II",
-              "Sukhoi Su-25 Frogfoot"
-            ],
-            "correctIndex": 2,
             "repeat": true
           },
           {
             "itemId": "mil-a3",
             "choices": [
+              "Northrop YF-23",
               "Chengdu J-20",
-              "Lockheed Martin F-22 Raptor",
-              "Northrop YF-23",
-              "Lockheed Martin F-35"
-            ],
-            "correctIndex": 1,
-            "repeat": true
-          },
-          {
-            "itemId": "mil-a24",
-            "choices": [
-              "Xi'an H-20",
-              "Lockheed F-117 Nighthawk",
-              "Northrop Grumman B-21 Raider",
-              "Northrop Grumman B-2 Spirit"
-            ],
-            "correctIndex": 3,
-            "repeat": true
-          }
-        ]
-      }
-    },
-    {
-      "name": "military-v1/capped-distinct-answer/first-officer/trip-1",
-      "pool": "military-v1",
-      "policy": "capped-distinct-answer",
-      "rank": "first-officer",
-      "seed": "trip-1",
-      "expect": {
-        "deck": [
-          {
-            "itemId": "mil-a23",
-            "choices": [
-              "North American T-28 Trojan",
-              "North American T-6 Texan",
-              "Beechcraft T-34 Mentor",
-              "Yakovlev Yak-52"
-            ],
-            "correctIndex": 0,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a30",
-            "choices": [
-              "Convair F-106 Delta Dart",
-              "Dassault Mirage IIIE",
-              "IAI Nesher",
-              "Saab 35 Draken"
-            ],
-            "correctIndex": 1,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a26",
-            "choices": [
-              "Saab JAS 39 Gripen",
-              "Boeing F/A-18E/F Super Hornet",
-              "Dassault Rafale",
-              "Eurofighter Typhoon"
-            ],
-            "correctIndex": 3,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a3",
-            "choices": [
-              "Northrop YF-23",
-              "Lockheed Martin F-22 Raptor",
               "Lockheed Martin F-35",
-              "Chengdu J-20"
+              "Lockheed Martin F-22 Raptor"
             ],
-            "correctIndex": 1,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a29",
-            "choices": [
-              "Boeing B-29 Superfortress",
-              "Avro Lincoln",
-              "Tupolev Tu-4 Bull",
-              "Convair B-36 Peacemaker"
-            ],
-            "correctIndex": 0,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a1",
-            "choices": [
-              "Sukhoi Su-25 Frogfoot",
-              "Warthog A-10 Thunderbolt II",
-              "Northrop YA-9",
-              "Ilyushin Il-102"
-            ],
-            "correctIndex": 1,
+            "correctIndex": 3,
             "repeat": false
           },
           {
@@ -2768,6 +2537,358 @@
             "repeat": false
           },
           {
+            "itemId": "mil-a26",
+            "choices": [
+              "Eurofighter Typhoon",
+              "Boeing F/A-18E/F Super Hornet",
+              "Saab JAS 39 Gripen",
+              "Dassault Rafale"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a3",
+            "choices": [
+              "Lockheed Martin F-35",
+              "Northrop YF-23",
+              "Lockheed Martin F-22 Raptor",
+              "Chengdu J-20"
+            ],
+            "correctIndex": 2,
+            "repeat": true
+          },
+          {
+            "itemId": "mil-a33",
+            "choices": [
+              "Airbus A400M Atlas",
+              "Lockheed C-130 Hercules",
+              "Embraer C-390 Millennium",
+              "Alenia C-27J Spartan"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a1",
+            "choices": [
+              "Warthog A-10 Thunderbolt II",
+              "Sukhoi Su-25 Frogfoot",
+              "Ilyushin Il-102",
+              "Northrop YA-9"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a33",
+            "choices": [
+              "Airbus A400M Atlas",
+              "Lockheed C-130 Hercules",
+              "Alenia C-27J Spartan",
+              "Embraer C-390 Millennium"
+            ],
+            "correctIndex": 1,
+            "repeat": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "military-v2/capped-distinct-answer/trainee/trip-3",
+      "pool": "military-v2",
+      "policy": "capped-distinct-answer",
+      "rank": "trainee",
+      "seed": "trip-3",
+      "expect": {
+        "deck": [
+          {
+            "itemId": "mil-a1",
+            "choices": [
+              "Warthog A-10 Thunderbolt II",
+              "Ilyushin Il-102",
+              "Northrop YA-9",
+              "Sukhoi Su-25 Frogfoot"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a5",
+            "choices": [
+              "Boeing C-17 Globemaster III",
+              "Airbus A400M Atlas",
+              "Lockheed C-5M Super Galaxy",
+              "Ilyushin Il-76"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a5",
+            "choices": [
+              "Airbus A400M Atlas",
+              "Lockheed C-5M Super Galaxy",
+              "Boeing C-17 Globemaster III",
+              "Ilyushin Il-76"
+            ],
+            "correctIndex": 2,
+            "repeat": true
+          },
+          {
+            "itemId": "mil-a24",
+            "choices": [
+              "Xi'an H-20",
+              "Northrop Grumman B-2 Spirit",
+              "Northrop Grumman B-21 Raider",
+              "Lockheed F-117 Nighthawk"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a26",
+            "choices": [
+              "Saab JAS 39 Gripen",
+              "Boeing F/A-18E/F Super Hornet",
+              "Dassault Rafale",
+              "Eurofighter Typhoon"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a33",
+            "choices": [
+              "Embraer C-390 Millennium",
+              "Alenia C-27J Spartan",
+              "Lockheed C-130 Hercules",
+              "Airbus A400M Atlas"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a26",
+            "choices": [
+              "Boeing F/A-18E/F Super Hornet",
+              "Eurofighter Typhoon",
+              "Saab JAS 39 Gripen",
+              "Dassault Rafale"
+            ],
+            "correctIndex": 1,
+            "repeat": true
+          },
+          {
+            "itemId": "mil-a1",
+            "choices": [
+              "Northrop YA-9",
+              "Ilyushin Il-102",
+              "Sukhoi Su-25 Frogfoot",
+              "Warthog A-10 Thunderbolt II"
+            ],
+            "correctIndex": 3,
+            "repeat": true
+          },
+          {
+            "itemId": "mil-a3",
+            "choices": [
+              "Chengdu J-20",
+              "Lockheed Martin F-22 Raptor",
+              "Northrop YF-23",
+              "Lockheed Martin F-35"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a29",
+            "choices": [
+              "Boeing B-29 Superfortress",
+              "Convair B-36 Peacemaker",
+              "Avro Lincoln",
+              "Tupolev Tu-4 Bull"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "military-v2/capped-distinct-answer/first-officer/trip-1",
+      "pool": "military-v2",
+      "policy": "capped-distinct-answer",
+      "rank": "first-officer",
+      "seed": "trip-1",
+      "expect": {
+        "deck": [
+          {
+            "itemId": "mil-a30",
+            "choices": [
+              "Saab 35 Draken",
+              "Dassault Mirage IIIE",
+              "IAI Nesher",
+              "Convair F-106 Delta Dart"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a23",
+            "choices": [
+              "North American T-28 Trojan",
+              "North American T-6 Texan",
+              "Yakovlev Yak-52",
+              "Beechcraft T-34 Mentor"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a2",
+            "choices": [
+              "Lockheed Martin F-16",
+              "Saab JAS 39 Gripen",
+              "Chengdu J-10",
+              "Dassault Mirage 2000"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a33",
+            "choices": [
+              "Alenia C-27J Spartan",
+              "Lockheed C-130 Hercules",
+              "Embraer C-390 Millennium",
+              "Airbus A400M Atlas"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a16",
+            "choices": [
+              "Airbus A400M Atlas",
+              "Lockheed Martin KC-130J",
+              "Embraer C-390 Millennium",
+              "Lockheed Martin HC-130J Combat King II"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a24",
+            "choices": [
+              "Xi'an H-20",
+              "Lockheed F-117 Nighthawk",
+              "Northrop Grumman B-2 Spirit",
+              "Northrop Grumman B-21 Raider"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a18",
+            "choices": [
+              "Lockheed Martin C-130J Super Hercules",
+              "Shaanxi Y-9",
+              "Alenia C-27J Spartan",
+              "Embraer C-390 Millennium"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a32",
+            "choices": [
+              "Boeing CH-47 Chinook",
+              "Sikorsky UH-60 Black Hawk",
+              "Bell UH-1Y Venom",
+              "NHIndustries NH90"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a1",
+            "choices": [
+              "Sukhoi Su-25 Frogfoot",
+              "Ilyushin Il-102",
+              "Warthog A-10 Thunderbolt II",
+              "Northrop YA-9"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a3",
+            "choices": [
+              "Lockheed Martin F-35",
+              "Chengdu J-20",
+              "Northrop YF-23",
+              "Lockheed Martin F-22 Raptor"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "military-v2/capped-distinct-answer/first-officer/trip-2",
+      "pool": "military-v2",
+      "policy": "capped-distinct-answer",
+      "rank": "first-officer",
+      "seed": "trip-2",
+      "expect": {
+        "deck": [
+          {
+            "itemId": "mil-a18",
+            "choices": [
+              "Alenia C-27J Spartan",
+              "Lockheed Martin C-130J Super Hercules",
+              "Embraer C-390 Millennium",
+              "Shaanxi Y-9"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a23",
+            "choices": [
+              "North American T-6 Texan",
+              "Yakovlev Yak-52",
+              "Beechcraft T-34 Mentor",
+              "North American T-28 Trojan"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a5",
+            "choices": [
+              "Airbus A400M Atlas",
+              "Boeing C-17 Globemaster III",
+              "Lockheed C-5M Super Galaxy",
+              "Ilyushin Il-76"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a3",
+            "choices": [
+              "Northrop YF-23",
+              "Lockheed Martin F-22 Raptor",
+              "Chengdu J-20",
+              "Lockheed Martin F-35"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
             "itemId": "mil-a16",
             "choices": [
               "Lockheed Martin HC-130J Combat King II",
@@ -2779,23 +2900,56 @@
             "repeat": false
           },
           {
+            "itemId": "mil-a1",
+            "choices": [
+              "Ilyushin Il-102",
+              "Northrop YA-9",
+              "Warthog A-10 Thunderbolt II",
+              "Sukhoi Su-25 Frogfoot"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
             "itemId": "mil-a2",
             "choices": [
-              "Saab JAS 39 Gripen",
+              "Lockheed Martin F-16",
               "Dassault Mirage 2000",
-              "Chengdu J-10",
-              "Lockheed Martin F-16"
+              "Saab JAS 39 Gripen",
+              "Chengdu J-10"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a33",
+            "choices": [
+              "Lockheed C-130 Hercules",
+              "Alenia C-27J Spartan",
+              "Airbus A400M Atlas",
+              "Embraer C-390 Millennium"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a30",
+            "choices": [
+              "IAI Nesher",
+              "Saab 35 Draken",
+              "Convair F-106 Delta Dart",
+              "Dassault Mirage IIIE"
             ],
             "correctIndex": 3,
             "repeat": false
           },
           {
-            "itemId": "mil-a18",
+            "itemId": "mil-a32",
             "choices": [
-              "Shaanxi Y-9",
-              "Alenia C-27J Spartan",
-              "Lockheed Martin C-130J Super Hercules",
-              "Embraer C-390 Millennium"
+              "NHIndustries NH90",
+              "Boeing CH-47 Chinook",
+              "Sikorsky UH-60 Black Hawk",
+              "Bell UH-1Y Venom"
             ],
             "correctIndex": 2,
             "repeat": false
@@ -2804,53 +2958,64 @@
       }
     },
     {
-      "name": "military-v1/capped-distinct-answer/first-officer/trip-2",
-      "pool": "military-v1",
+      "name": "military-v2/capped-distinct-answer/first-officer/trip-3",
+      "pool": "military-v2",
       "policy": "capped-distinct-answer",
       "rank": "first-officer",
-      "seed": "trip-2",
+      "seed": "trip-3",
       "expect": {
         "deck": [
           {
-            "itemId": "mil-a16",
+            "itemId": "mil-a30",
             "choices": [
-              "Lockheed Martin KC-130J",
-              "Lockheed Martin HC-130J Combat King II",
-              "Embraer C-390 Millennium",
-              "Airbus A400M Atlas"
+              "Dassault Mirage IIIE",
+              "Convair F-106 Delta Dart",
+              "Saab 35 Draken",
+              "IAI Nesher"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a33",
+            "choices": [
+              "Airbus A400M Atlas",
+              "Lockheed C-130 Hercules",
+              "Alenia C-27J Spartan",
+              "Embraer C-390 Millennium"
             ],
             "correctIndex": 1,
             "repeat": false
           },
           {
-            "itemId": "mil-a3",
-            "choices": [
-              "Lockheed Martin F-22 Raptor",
-              "Chengdu J-20",
-              "Lockheed Martin F-35",
-              "Northrop YF-23"
-            ],
-            "correctIndex": 0,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a18",
-            "choices": [
-              "Lockheed Martin C-130J Super Hercules",
-              "Embraer C-390 Millennium",
-              "Shaanxi Y-9",
-              "Alenia C-27J Spartan"
-            ],
-            "correctIndex": 0,
-            "repeat": false
-          },
-          {
             "itemId": "mil-a2",
             "choices": [
-              "Chengdu J-10",
-              "Lockheed Martin F-16",
               "Saab JAS 39 Gripen",
-              "Dassault Mirage 2000"
+              "Chengdu J-10",
+              "Dassault Mirage 2000",
+              "Lockheed Martin F-16"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a16",
+            "choices": [
+              "Lockheed Martin KC-130J",
+              "Airbus A400M Atlas",
+              "Lockheed Martin HC-130J Combat King II",
+              "Embraer C-390 Millennium"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a1",
+            "choices": [
+              "Ilyushin Il-102",
+              "Warthog A-10 Thunderbolt II",
+              "Northrop YA-9",
+              "Sukhoi Su-25 Frogfoot"
             ],
             "correctIndex": 1,
             "repeat": false
@@ -2858,10 +3023,120 @@
           {
             "itemId": "mil-a23",
             "choices": [
-              "North American T-28 Trojan",
+              "North American T-6 Texan",
               "Beechcraft T-34 Mentor",
-              "Yakovlev Yak-52",
-              "North American T-6 Texan"
+              "North American T-28 Trojan",
+              "Yakovlev Yak-52"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a5",
+            "choices": [
+              "Boeing C-17 Globemaster III",
+              "Ilyushin Il-76",
+              "Airbus A400M Atlas",
+              "Lockheed C-5M Super Galaxy"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a18",
+            "choices": [
+              "Embraer C-390 Millennium",
+              "Lockheed Martin C-130J Super Hercules",
+              "Shaanxi Y-9",
+              "Alenia C-27J Spartan"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a24",
+            "choices": [
+              "Northrop Grumman B-2 Spirit",
+              "Xi'an H-20",
+              "Northrop Grumman B-21 Raider",
+              "Lockheed F-117 Nighthawk"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a32",
+            "choices": [
+              "Bell UH-1Y Venom",
+              "Boeing CH-47 Chinook",
+              "NHIndustries NH90",
+              "Sikorsky UH-60 Black Hawk"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "military-v2/capped-distinct-answer/captain/trip-1",
+      "pool": "military-v2",
+      "policy": "capped-distinct-answer",
+      "rank": "captain",
+      "seed": "trip-1",
+      "expect": {
+        "deck": [
+          {
+            "itemId": "mil-a28",
+            "choices": [
+              "Consolidated PBY Catalina",
+              "Short Sunderland",
+              "Canadair CL-215",
+              "Martin PBM Mariner"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a4",
+            "choices": [
+              "Boeing F/A-18 Super Hornet",
+              "Eurofighter Typhoon",
+              "Dassault Rafale",
+              "Saab JAS 39 Gripen"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a20",
+            "choices": [
+              "North American T-28 Trojan",
+              "Vultee BT-13 Valiant",
+              "North American T-6 Texan",
+              "CAC Wirraway"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a13",
+            "choices": [
+              "Grumman F8F Bearcat",
+              "Chance Vought F4U Corsair",
+              "Grumman F6F Hellcat",
+              "Hawker Sea Fury"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a6",
+            "choices": [
+              "Lockheed Martin F-35A Lightning II",
+              "Boeing X-32",
+              "Shenyang J-35",
+              "Sukhoi Su-75"
             ],
             "correctIndex": 0,
             "repeat": false
@@ -2878,109 +3153,87 @@
             "repeat": false
           },
           {
-            "itemId": "mil-a26",
+            "itemId": "mil-a12",
             "choices": [
-              "Dassault Rafale",
-              "Saab JAS 39 Gripen",
-              "Eurofighter Typhoon",
-              "Boeing F/A-18E/F Super Hornet"
+              "Lockheed C-130 Hercules",
+              "Antonov An-12 Cub",
+              "Airbus A400M Atlas",
+              "Alenia C-27J Spartan"
             ],
-            "correctIndex": 2,
+            "correctIndex": 0,
             "repeat": false
           },
           {
-            "itemId": "mil-a24",
+            "itemId": "mil-a18",
             "choices": [
-              "Northrop Grumman B-21 Raider",
-              "Lockheed F-117 Nighthawk",
-              "Northrop Grumman B-2 Spirit",
-              "Xi'an H-20"
-            ],
-            "correctIndex": 2,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a29",
-            "choices": [
-              "Convair B-36 Peacemaker",
-              "Boeing B-29 Superfortress",
-              "Avro Lincoln",
-              "Tupolev Tu-4 Bull"
-            ],
-            "correctIndex": 1,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a1",
-            "choices": [
-              "Sukhoi Su-25 Frogfoot",
-              "Northrop YA-9",
-              "Ilyushin Il-102",
-              "Warthog A-10 Thunderbolt II"
+              "Alenia C-27J Spartan",
+              "Embraer C-390 Millennium",
+              "Shaanxi Y-9",
+              "Lockheed Martin C-130J Super Hercules"
             ],
             "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a23",
+            "choices": [
+              "North American T-6 Texan",
+              "Yakovlev Yak-52",
+              "North American T-28 Trojan",
+              "Beechcraft T-34 Mentor"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a2",
+            "choices": [
+              "Dassault Mirage 2000",
+              "Lockheed Martin F-16",
+              "Saab JAS 39 Gripen",
+              "Chengdu J-10"
+            ],
+            "correctIndex": 1,
             "repeat": false
           }
         ]
       }
     },
     {
-      "name": "military-v1/capped-distinct-answer/first-officer/trip-3",
-      "pool": "military-v1",
+      "name": "military-v2/capped-distinct-answer/captain/trip-2",
+      "pool": "military-v2",
       "policy": "capped-distinct-answer",
-      "rank": "first-officer",
-      "seed": "trip-3",
+      "rank": "captain",
+      "seed": "trip-2",
       "expect": {
         "deck": [
           {
-            "itemId": "mil-a2",
-            "choices": [
-              "Saab JAS 39 Gripen",
-              "Chengdu J-10",
-              "Dassault Mirage 2000",
-              "Lockheed Martin F-16"
-            ],
-            "correctIndex": 3,
-            "repeat": false
-          },
-          {
             "itemId": "mil-a1",
             "choices": [
-              "Sukhoi Su-25 Frogfoot",
-              "Ilyushin Il-102",
               "Warthog A-10 Thunderbolt II",
-              "Northrop YA-9"
-            ],
-            "correctIndex": 2,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a29",
-            "choices": [
-              "Tupolev Tu-4 Bull",
-              "Boeing B-29 Superfortress",
-              "Convair B-36 Peacemaker",
-              "Avro Lincoln"
-            ],
-            "correctIndex": 1,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a26",
-            "choices": [
-              "Eurofighter Typhoon",
-              "Saab JAS 39 Gripen",
-              "Boeing F/A-18E/F Super Hornet",
-              "Dassault Rafale"
+              "Ilyushin Il-102",
+              "Northrop YA-9",
+              "Sukhoi Su-25 Frogfoot"
             ],
             "correctIndex": 0,
             "repeat": false
           },
           {
+            "itemId": "mil-a28",
+            "choices": [
+              "Short Sunderland",
+              "Consolidated PBY Catalina",
+              "Canadair CL-215",
+              "Martin PBM Mariner"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
             "itemId": "mil-a3",
             "choices": [
-              "Chengdu J-20",
               "Northrop YF-23",
+              "Chengdu J-20",
               "Lockheed Martin F-22 Raptor",
               "Lockheed Martin F-35"
             ],
@@ -2988,111 +3241,12 @@
             "repeat": false
           },
           {
-            "itemId": "mil-a18",
+            "itemId": "mil-a4",
             "choices": [
-              "Lockheed Martin C-130J Super Hercules",
-              "Embraer C-390 Millennium",
-              "Shaanxi Y-9",
-              "Alenia C-27J Spartan"
-            ],
-            "correctIndex": 0,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a30",
-            "choices": [
-              "IAI Nesher",
-              "Dassault Mirage IIIE",
-              "Convair F-106 Delta Dart",
-              "Saab 35 Draken"
-            ],
-            "correctIndex": 1,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a23",
-            "choices": [
-              "North American T-28 Trojan",
-              "Yakovlev Yak-52",
-              "Beechcraft T-34 Mentor",
-              "North American T-6 Texan"
-            ],
-            "correctIndex": 0,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a16",
-            "choices": [
-              "Lockheed Martin KC-130J",
-              "Embraer C-390 Millennium",
-              "Airbus A400M Atlas",
-              "Lockheed Martin HC-130J Combat King II"
-            ],
-            "correctIndex": 3,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a24",
-            "choices": [
-              "Northrop Grumman B-21 Raider",
-              "Northrop Grumman B-2 Spirit",
-              "Lockheed F-117 Nighthawk",
-              "Xi'an H-20"
-            ],
-            "correctIndex": 1,
-            "repeat": false
-          }
-        ]
-      }
-    },
-    {
-      "name": "military-v1/capped-distinct-answer/captain/trip-1",
-      "pool": "military-v1",
-      "policy": "capped-distinct-answer",
-      "rank": "captain",
-      "seed": "trip-1",
-      "expect": {
-        "deck": [
-          {
-            "itemId": "mil-a28",
-            "choices": [
-              "Short Sunderland",
-              "Martin PBM Mariner",
-              "Consolidated PBY Catalina",
-              "Canadair CL-215"
-            ],
-            "correctIndex": 2,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a2",
-            "choices": [
-              "Chengdu J-10",
-              "Dassault Mirage 2000",
-              "Lockheed Martin F-16",
+              "Boeing F/A-18 Super Hornet",
+              "Eurofighter Typhoon",
+              "Dassault Rafale",
               "Saab JAS 39 Gripen"
-            ],
-            "correctIndex": 2,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a12",
-            "choices": [
-              "Antonov An-12 Cub",
-              "Airbus A400M Atlas",
-              "Alenia C-27J Spartan",
-              "Lockheed C-130 Hercules"
-            ],
-            "correctIndex": 3,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a16",
-            "choices": [
-              "Embraer C-390 Millennium",
-              "Lockheed Martin HC-130J Combat King II",
-              "Lockheed Martin KC-130J",
-              "Airbus A400M Atlas"
             ],
             "correctIndex": 1,
             "repeat": false
@@ -3102,8 +3256,8 @@
             "choices": [
               "Chance Vought F4U Corsair",
               "Hawker Sea Fury",
-              "Grumman F8F Bearcat",
-              "Grumman F6F Hellcat"
+              "Grumman F6F Hellcat",
+              "Grumman F8F Bearcat"
             ],
             "correctIndex": 0,
             "repeat": false
@@ -3111,8 +3265,8 @@
           {
             "itemId": "mil-a6",
             "choices": [
-              "Boeing X-32",
               "Sukhoi Su-75",
+              "Boeing X-32",
               "Shenyang J-35",
               "Lockheed Martin F-35A Lightning II"
             ],
@@ -3120,80 +3274,135 @@
             "repeat": false
           },
           {
+            "itemId": "mil-a12",
+            "choices": [
+              "Airbus A400M Atlas",
+              "Antonov An-12 Cub",
+              "Lockheed C-130 Hercules",
+              "Alenia C-27J Spartan"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a2",
+            "choices": [
+              "Saab JAS 39 Gripen",
+              "Dassault Mirage 2000",
+              "Chengdu J-10",
+              "Lockheed Martin F-16"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
             "itemId": "mil-a20",
             "choices": [
-              "North American T-28 Trojan",
               "North American T-6 Texan",
               "CAC Wirraway",
+              "North American T-28 Trojan",
               "Vultee BT-13 Valiant"
             ],
-            "correctIndex": 1,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a4",
-            "choices": [
-              "Dassault Rafale",
-              "Eurofighter Typhoon",
-              "Boeing F/A-18 Super Hornet",
-              "Saab JAS 39 Gripen"
-            ],
-            "correctIndex": 1,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a3",
-            "choices": [
-              "Lockheed Martin F-22 Raptor",
-              "Chengdu J-20",
-              "Northrop YF-23",
-              "Lockheed Martin F-35"
-            ],
             "correctIndex": 0,
             "repeat": false
           },
           {
-            "itemId": "mil-a29",
+            "itemId": "mil-a23",
             "choices": [
-              "Boeing B-29 Superfortress",
-              "Avro Lincoln",
-              "Tupolev Tu-4 Bull",
-              "Convair B-36 Peacemaker"
+              "Yakovlev Yak-52",
+              "North American T-28 Trojan",
+              "North American T-6 Texan",
+              "Beechcraft T-34 Mentor"
             ],
-            "correctIndex": 0,
+            "correctIndex": 1,
             "repeat": false
           }
         ]
       }
     },
     {
-      "name": "military-v1/capped-distinct-answer/captain/trip-2",
-      "pool": "military-v1",
+      "name": "military-v2/capped-distinct-answer/captain/trip-3",
+      "pool": "military-v2",
       "policy": "capped-distinct-answer",
       "rank": "captain",
-      "seed": "trip-2",
+      "seed": "trip-3",
       "expect": {
         "deck": [
           {
-            "itemId": "mil-a6",
+            "itemId": "mil-a32",
             "choices": [
-              "Lockheed Martin F-35A Lightning II",
-              "Shenyang J-35",
-              "Boeing X-32",
-              "Sukhoi Su-75"
+              "Sikorsky UH-60 Black Hawk",
+              "Boeing CH-47 Chinook",
+              "NHIndustries NH90",
+              "Bell UH-1Y Venom"
             ],
             "correctIndex": 0,
             "repeat": false
           },
           {
-            "itemId": "mil-a18",
+            "itemId": "mil-a28",
             "choices": [
-              "Embraer C-390 Millennium",
-              "Shaanxi Y-9",
-              "Lockheed Martin C-130J Super Hercules",
-              "Alenia C-27J Spartan"
+              "Consolidated PBY Catalina",
+              "Short Sunderland",
+              "Canadair CL-215",
+              "Martin PBM Mariner"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a12",
+            "choices": [
+              "Antonov An-12 Cub",
+              "Alenia C-27J Spartan",
+              "Lockheed C-130 Hercules",
+              "Airbus A400M Atlas"
             ],
             "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a4",
+            "choices": [
+              "Boeing F/A-18 Super Hornet",
+              "Eurofighter Typhoon",
+              "Dassault Rafale",
+              "Saab JAS 39 Gripen"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a1",
+            "choices": [
+              "Ilyushin Il-102",
+              "Northrop YA-9",
+              "Sukhoi Su-25 Frogfoot",
+              "Warthog A-10 Thunderbolt II"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a24",
+            "choices": [
+              "Xi'an H-20",
+              "Northrop Grumman B-2 Spirit",
+              "Northrop Grumman B-21 Raider",
+              "Lockheed F-117 Nighthawk"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a30",
+            "choices": [
+              "Convair F-106 Delta Dart",
+              "Saab 35 Draken",
+              "IAI Nesher",
+              "Dassault Mirage IIIE"
+            ],
+            "correctIndex": 3,
             "repeat": false
           },
           {
@@ -3208,23 +3417,12 @@
             "repeat": false
           },
           {
-            "itemId": "mil-a30",
+            "itemId": "mil-a6",
             "choices": [
-              "Saab 35 Draken",
-              "IAI Nesher",
-              "Convair F-106 Delta Dart",
-              "Dassault Mirage IIIE"
-            ],
-            "correctIndex": 3,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a12",
-            "choices": [
-              "Antonov An-12 Cub",
-              "Alenia C-27J Spartan",
-              "Lockheed C-130 Hercules",
-              "Airbus A400M Atlas"
+              "Boeing X-32",
+              "Shenyang J-35",
+              "Lockheed Martin F-35A Lightning II",
+              "Sukhoi Su-75"
             ],
             "correctIndex": 2,
             "repeat": false
@@ -3232,32 +3430,43 @@
           {
             "itemId": "mil-a20",
             "choices": [
-              "CAC Wirraway",
               "North American T-6 Texan",
+              "North American T-28 Trojan",
               "Vultee BT-13 Valiant",
-              "North American T-28 Trojan"
-            ],
-            "correctIndex": 1,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a4",
-            "choices": [
-              "Eurofighter Typhoon",
-              "Dassault Rafale",
-              "Boeing F/A-18 Super Hornet",
-              "Saab JAS 39 Gripen"
+              "CAC Wirraway"
             ],
             "correctIndex": 0,
             "repeat": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "military-v2/capped-distinct-answer/check-airman/trip-1",
+      "pool": "military-v2",
+      "policy": "capped-distinct-answer",
+      "rank": "check-airman",
+      "seed": "trip-1",
+      "expect": {
+        "deck": [
+          {
+            "itemId": "mil-a19",
+            "choices": [
+              "McDonnell Douglas F-15D Eagle",
+              "Boeing F/A-18B/D Hornet",
+              "Shenyang J-16",
+              "Mikoyan MiG-29UB Fulcrum-B"
+            ],
+            "correctIndex": 3,
+            "repeat": false
           },
           {
-            "itemId": "mil-a1",
+            "itemId": "mil-a5",
             "choices": [
-              "Warthog A-10 Thunderbolt II",
-              "Sukhoi Su-25 Frogfoot",
-              "Ilyushin Il-102",
-              "Northrop YA-9"
+              "Boeing C-17 Globemaster III",
+              "Airbus A400M Atlas",
+              "Lockheed C-5M Super Galaxy",
+              "Ilyushin Il-76"
             ],
             "correctIndex": 0,
             "repeat": false
@@ -3265,254 +3474,12 @@
           {
             "itemId": "mil-a24",
             "choices": [
-              "Xi'an H-20",
-              "Northrop Grumman B-2 Spirit",
               "Northrop Grumman B-21 Raider",
+              "Northrop Grumman B-2 Spirit",
+              "Xi'an H-20",
               "Lockheed F-117 Nighthawk"
             ],
             "correctIndex": 1,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a28",
-            "choices": [
-              "Short Sunderland",
-              "Martin PBM Mariner",
-              "Canadair CL-215",
-              "Consolidated PBY Catalina"
-            ],
-            "correctIndex": 3,
-            "repeat": false
-          }
-        ]
-      }
-    },
-    {
-      "name": "military-v1/capped-distinct-answer/captain/trip-3",
-      "pool": "military-v1",
-      "policy": "capped-distinct-answer",
-      "rank": "captain",
-      "seed": "trip-3",
-      "expect": {
-        "deck": [
-          {
-            "itemId": "mil-a28",
-            "choices": [
-              "Canadair CL-215",
-              "Short Sunderland",
-              "Consolidated PBY Catalina",
-              "Martin PBM Mariner"
-            ],
-            "correctIndex": 2,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a13",
-            "choices": [
-              "Chance Vought F4U Corsair",
-              "Grumman F8F Bearcat",
-              "Hawker Sea Fury",
-              "Grumman F6F Hellcat"
-            ],
-            "correctIndex": 0,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a4",
-            "choices": [
-              "Eurofighter Typhoon",
-              "Saab JAS 39 Gripen",
-              "Boeing F/A-18 Super Hornet",
-              "Dassault Rafale"
-            ],
-            "correctIndex": 0,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a18",
-            "choices": [
-              "Shaanxi Y-9",
-              "Lockheed Martin C-130J Super Hercules",
-              "Embraer C-390 Millennium",
-              "Alenia C-27J Spartan"
-            ],
-            "correctIndex": 1,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a12",
-            "choices": [
-              "Airbus A400M Atlas",
-              "Lockheed C-130 Hercules",
-              "Alenia C-27J Spartan",
-              "Antonov An-12 Cub"
-            ],
-            "correctIndex": 1,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a1",
-            "choices": [
-              "Sukhoi Su-25 Frogfoot",
-              "Ilyushin Il-102",
-              "Northrop YA-9",
-              "Warthog A-10 Thunderbolt II"
-            ],
-            "correctIndex": 3,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a20",
-            "choices": [
-              "CAC Wirraway",
-              "Vultee BT-13 Valiant",
-              "North American T-28 Trojan",
-              "North American T-6 Texan"
-            ],
-            "correctIndex": 3,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a3",
-            "choices": [
-              "Lockheed Martin F-22 Raptor",
-              "Lockheed Martin F-35",
-              "Chengdu J-20",
-              "Northrop YF-23"
-            ],
-            "correctIndex": 0,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a29",
-            "choices": [
-              "Convair B-36 Peacemaker",
-              "Boeing B-29 Superfortress",
-              "Tupolev Tu-4 Bull",
-              "Avro Lincoln"
-            ],
-            "correctIndex": 1,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a6",
-            "choices": [
-              "Shenyang J-35",
-              "Sukhoi Su-75",
-              "Lockheed Martin F-35A Lightning II",
-              "Boeing X-32"
-            ],
-            "correctIndex": 2,
-            "repeat": false
-          }
-        ]
-      }
-    },
-    {
-      "name": "military-v1/capped-distinct-answer/check-airman/trip-1",
-      "pool": "military-v1",
-      "policy": "capped-distinct-answer",
-      "rank": "check-airman",
-      "seed": "trip-1",
-      "expect": {
-        "deck": [
-          {
-            "itemId": "mil-a16",
-            "choices": [
-              "Embraer C-390 Millennium",
-              "Lockheed Martin HC-130J Combat King II",
-              "Airbus A400M Atlas",
-              "Lockheed Martin KC-130J"
-            ],
-            "correctIndex": 1,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a27",
-            "choices": [
-              "Airbus Helicopters H160",
-              "AgustaWestland AW139",
-              "Bell 412",
-              "Sikorsky S-76"
-            ],
-            "correctIndex": 1,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a10",
-            "choices": [
-              "Beriev A-50 Mainstay",
-              "Beriev A-100 Premier",
-              "Boeing E-3 Sentry",
-              "Xi'an KJ-2000"
-            ],
-            "correctIndex": 0,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a13",
-            "choices": [
-              "Grumman F6F Hellcat",
-              "Grumman F8F Bearcat",
-              "Hawker Sea Fury",
-              "Chance Vought F4U Corsair"
-            ],
-            "correctIndex": 3,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a17",
-            "choices": [
-              "Yakovlev Yak-52",
-              "Beechcraft T-34 Mentor",
-              "North American T-28 Trojan",
-              "North American T-6 Texan"
-            ],
-            "correctIndex": 2,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a19",
-            "choices": [
-              "Mikoyan MiG-29UB Fulcrum-B",
-              "Boeing F/A-18B/D Hornet",
-              "Shenyang J-16",
-              "McDonnell Douglas F-15D Eagle"
-            ],
-            "correctIndex": 0,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a28",
-            "choices": [
-              "Martin PBM Mariner",
-              "Short Sunderland",
-              "Canadair CL-215",
-              "Consolidated PBY Catalina"
-            ],
-            "correctIndex": 3,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a9",
-            "choices": [
-              "McDonnell Douglas F/A-18C/D Hornet",
-              "Mikoyan MiG-29K",
-              "Boeing F/A-18E/F Super Hornet",
-              "Dassault Rafale M"
-            ],
-            "correctIndex": 2,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a8",
-            "choices": [
-              "Eurofighter Typhoon",
-              "Dassault Rafale",
-              "Saab JAS 39 Gripen",
-              "Boeing F/A-18E/F Super Hornet"
-            ],
-            "correctIndex": 0,
             "repeat": false
           },
           {
@@ -3520,30 +3487,19 @@
             "choices": [
               "Saab 35 Draken",
               "Dassault Mirage IIIE",
-              "IAI Nesher",
-              "Convair F-106 Delta Dart"
+              "Convair F-106 Delta Dart",
+              "IAI Nesher"
             ],
             "correctIndex": 1,
             "repeat": false
-          }
-        ]
-      }
-    },
-    {
-      "name": "military-v1/capped-distinct-answer/check-airman/trip-2",
-      "pool": "military-v1",
-      "policy": "capped-distinct-answer",
-      "rank": "check-airman",
-      "seed": "trip-2",
-      "expect": {
-        "deck": [
+          },
           {
-            "itemId": "mil-a6",
+            "itemId": "mil-a16",
             "choices": [
-              "Boeing X-32",
-              "Lockheed Martin F-35A Lightning II",
-              "Shenyang J-35",
-              "Sukhoi Su-75"
+              "Lockheed Martin KC-130J",
+              "Lockheed Martin HC-130J Combat King II",
+              "Airbus A400M Atlas",
+              "Embraer C-390 Millennium"
             ],
             "correctIndex": 1,
             "repeat": false
@@ -3551,10 +3507,208 @@
           {
             "itemId": "mil-a17",
             "choices": [
-              "North American T-6 Texan",
-              "Beechcraft T-34 Mentor",
               "Yakovlev Yak-52",
-              "North American T-28 Trojan"
+              "North American T-6 Texan",
+              "North American T-28 Trojan",
+              "Beechcraft T-34 Mentor"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a9",
+            "choices": [
+              "Boeing F/A-18E/F Super Hornet",
+              "Mikoyan MiG-29K",
+              "Dassault Rafale M",
+              "McDonnell Douglas F/A-18C/D Hornet"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a8",
+            "choices": [
+              "Eurofighter Typhoon",
+              "Dassault Rafale",
+              "Boeing F/A-18E/F Super Hornet",
+              "Saab JAS 39 Gripen"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a27",
+            "choices": [
+              "Sikorsky S-76",
+              "Airbus Helicopters H160",
+              "AgustaWestland AW139",
+              "Bell 412"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a10",
+            "choices": [
+              "Xi'an KJ-2000",
+              "Beriev A-100 Premier",
+              "Boeing E-3 Sentry",
+              "Beriev A-50 Mainstay"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "military-v2/capped-distinct-answer/check-airman/trip-2",
+      "pool": "military-v2",
+      "policy": "capped-distinct-answer",
+      "rank": "check-airman",
+      "seed": "trip-2",
+      "expect": {
+        "deck": [
+          {
+            "itemId": "mil-a17",
+            "choices": [
+              "North American T-28 Trojan",
+              "Beechcraft T-34 Mentor",
+              "North American T-6 Texan",
+              "Yakovlev Yak-52"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a2",
+            "choices": [
+              "Dassault Mirage 2000",
+              "Lockheed Martin F-16",
+              "Saab JAS 39 Gripen",
+              "Chengdu J-10"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a29",
+            "choices": [
+              "Tupolev Tu-4 Bull",
+              "Boeing B-29 Superfortress",
+              "Convair B-36 Peacemaker",
+              "Avro Lincoln"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a30",
+            "choices": [
+              "Dassault Mirage IIIE",
+              "Saab 35 Draken",
+              "IAI Nesher",
+              "Convair F-106 Delta Dart"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a33",
+            "choices": [
+              "Airbus A400M Atlas",
+              "Lockheed C-130 Hercules",
+              "Embraer C-390 Millennium",
+              "Alenia C-27J Spartan"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a31",
+            "choices": [
+              "Hawker Hurricane",
+              "Curtiss P-40 Warhawk",
+              "Supermarine Spitfire",
+              "Messerschmitt Bf 109"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a9",
+            "choices": [
+              "McDonnell Douglas F/A-18C/D Hornet",
+              "Dassault Rafale M",
+              "Mikoyan MiG-29K",
+              "Boeing F/A-18E/F Super Hornet"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a8",
+            "choices": [
+              "Boeing F/A-18E/F Super Hornet",
+              "Dassault Rafale",
+              "Eurofighter Typhoon",
+              "Saab JAS 39 Gripen"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a14",
+            "choices": [
+              "Miles Master",
+              "CAC Boomerang",
+              "CAC Wirraway",
+              "Curtiss-Wright CW-22 Falcon"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a19",
+            "choices": [
+              "McDonnell Douglas F-15D Eagle",
+              "Boeing F/A-18B/D Hornet",
+              "Shenyang J-16",
+              "Mikoyan MiG-29UB Fulcrum-B"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "military-v2/capped-distinct-answer/check-airman/trip-3",
+      "pool": "military-v2",
+      "policy": "capped-distinct-answer",
+      "rank": "check-airman",
+      "seed": "trip-3",
+      "expect": {
+        "deck": [
+          {
+            "itemId": "mil-a9",
+            "choices": [
+              "Dassault Rafale M",
+              "Mikoyan MiG-29K",
+              "Boeing F/A-18E/F Super Hornet",
+              "McDonnell Douglas F/A-18C/D Hornet"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a27",
+            "choices": [
+              "Bell 412",
+              "Airbus Helicopters H160",
+              "Sikorsky S-76",
+              "AgustaWestland AW139"
             ],
             "correctIndex": 3,
             "repeat": false
@@ -3562,9 +3716,9 @@
           {
             "itemId": "mil-a31",
             "choices": [
+              "Messerschmitt Bf 109",
               "Supermarine Spitfire",
               "Curtiss P-40 Warhawk",
-              "Messerschmitt Bf 109",
               "Hawker Hurricane"
             ],
             "correctIndex": 3,
@@ -3574,42 +3728,97 @@
             "itemId": "mil-a8",
             "choices": [
               "Dassault Rafale",
-              "Eurofighter Typhoon",
               "Saab JAS 39 Gripen",
+              "Eurofighter Typhoon",
               "Boeing F/A-18E/F Super Hornet"
             ],
-            "correctIndex": 1,
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a16",
+            "choices": [
+              "Lockheed Martin HC-130J Combat King II",
+              "Lockheed Martin KC-130J",
+              "Embraer C-390 Millennium",
+              "Airbus A400M Atlas"
+            ],
+            "correctIndex": 0,
             "repeat": false
           },
           {
             "itemId": "mil-a28",
             "choices": [
-              "Canadair CL-215",
               "Consolidated PBY Catalina",
-              "Martin PBM Mariner",
-              "Short Sunderland"
+              "Canadair CL-215",
+              "Short Sunderland",
+              "Martin PBM Mariner"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a14",
+            "choices": [
+              "CAC Boomerang",
+              "CAC Wirraway",
+              "Curtiss-Wright CW-22 Falcon",
+              "Miles Master"
             ],
             "correctIndex": 1,
             "repeat": false
           },
           {
-            "itemId": "mil-a24",
+            "itemId": "mil-a32",
             "choices": [
-              "Lockheed F-117 Nighthawk",
-              "Northrop Grumman B-21 Raider",
-              "Northrop Grumman B-2 Spirit",
-              "Xi'an H-20"
+              "NHIndustries NH90",
+              "Sikorsky UH-60 Black Hawk",
+              "Bell UH-1Y Venom",
+              "Boeing CH-47 Chinook"
             ],
-            "correctIndex": 2,
+            "correctIndex": 1,
             "repeat": false
           },
           {
             "itemId": "mil-a19",
             "choices": [
               "Mikoyan MiG-29UB Fulcrum-B",
-              "Shenyang J-16",
               "Boeing F/A-18B/D Hornet",
-              "McDonnell Douglas F-15D Eagle"
+              "McDonnell Douglas F-15D Eagle",
+              "Shenyang J-16"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a12",
+            "choices": [
+              "Alenia C-27J Spartan",
+              "Lockheed C-130 Hercules",
+              "Antonov An-12 Cub",
+              "Airbus A400M Atlas"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "military-v2/capped-distinct-answer/chief-pilot/trip-1",
+      "pool": "military-v2",
+      "policy": "capped-distinct-answer",
+      "rank": "chief-pilot",
+      "seed": "trip-1",
+      "expect": {
+        "deck": [
+          {
+            "itemId": "mil-a21",
+            "choices": [
+              "Chengdu FT-7BGI",
+              "Dassault Mirage III B",
+              "Northrop T-38 Talon",
+              "Mikoyan-Gurevich MiG-21UM"
             ],
             "correctIndex": 0,
             "repeat": false
@@ -3618,66 +3827,11 @@
             "itemId": "mil-a29",
             "choices": [
               "Boeing B-29 Superfortress",
-              "Convair B-36 Peacemaker",
               "Avro Lincoln",
-              "Tupolev Tu-4 Bull"
+              "Tupolev Tu-4 Bull",
+              "Convair B-36 Peacemaker"
             ],
             "correctIndex": 0,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a9",
-            "choices": [
-              "Mikoyan MiG-29K",
-              "McDonnell Douglas F/A-18C/D Hornet",
-              "Boeing F/A-18E/F Super Hornet",
-              "Dassault Rafale M"
-            ],
-            "correctIndex": 2,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a14",
-            "choices": [
-              "CAC Wirraway",
-              "Miles Master",
-              "CAC Boomerang",
-              "Curtiss-Wright CW-22 Falcon"
-            ],
-            "correctIndex": 0,
-            "repeat": false
-          }
-        ]
-      }
-    },
-    {
-      "name": "military-v1/capped-distinct-answer/check-airman/trip-3",
-      "pool": "military-v1",
-      "policy": "capped-distinct-answer",
-      "rank": "check-airman",
-      "seed": "trip-3",
-      "expect": {
-        "deck": [
-          {
-            "itemId": "mil-a31",
-            "choices": [
-              "Curtiss P-40 Warhawk",
-              "Messerschmitt Bf 109",
-              "Supermarine Spitfire",
-              "Hawker Hurricane"
-            ],
-            "correctIndex": 3,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a9",
-            "choices": [
-              "McDonnell Douglas F/A-18C/D Hornet",
-              "Boeing F/A-18E/F Super Hornet",
-              "Dassault Rafale M",
-              "Mikoyan MiG-29K"
-            ],
-            "correctIndex": 1,
             "repeat": false
           },
           {
@@ -3692,23 +3846,144 @@
             "repeat": false
           },
           {
-            "itemId": "mil-a23",
+            "itemId": "mil-a22",
             "choices": [
-              "North American T-6 Texan",
-              "Yakovlev Yak-52",
-              "North American T-28 Trojan",
-              "Beechcraft T-34 Mentor"
+              "Airbus Helicopters H160",
+              "Sikorsky S-76",
+              "Eurocopter AS365 Dauphin",
+              "AgustaWestland AW139"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a3",
+            "choices": [
+              "Lockheed Martin F-35",
+              "Northrop YF-23",
+              "Chengdu J-20",
+              "Lockheed Martin F-22 Raptor"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a15",
+            "choices": [
+              "Curtiss C-46 Commando",
+              "C-47 Skytrain",
+              "Lisunov Li-2 Cab",
+              "Lockheed Model 18 Lodestar"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a11",
+            "choices": [
+              "KAI KUH-1 Surion",
+              "NHIndustries NH90",
+              "Eurocopter AS332 Super Puma",
+              "Sikorsky UH-60 Black Hawk"
             ],
             "correctIndex": 2,
             "repeat": false
           },
           {
-            "itemId": "mil-a2",
+            "itemId": "mil-a6",
             "choices": [
+              "Shenyang J-35",
+              "Lockheed Martin F-35A Lightning II",
+              "Sukhoi Su-75",
+              "Boeing X-32"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a16",
+            "choices": [
+              "Lockheed Martin HC-130J Combat King II",
+              "Airbus A400M Atlas",
+              "Embraer C-390 Millennium",
+              "Lockheed Martin KC-130J"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a25",
+            "choices": [
+              "Curtiss SB2C Helldiver",
+              "Douglas A-1 Skyraider",
+              "Grumman TBF / TBM Avenger",
+              "Douglas TBD Devastator"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "military-v2/capped-distinct-answer/chief-pilot/trip-2",
+      "pool": "military-v2",
+      "policy": "capped-distinct-answer",
+      "rank": "chief-pilot",
+      "seed": "trip-2",
+      "expect": {
+        "deck": [
+          {
+            "itemId": "mil-a31",
+            "choices": [
+              "Hawker Hurricane",
+              "Curtiss P-40 Warhawk",
+              "Supermarine Spitfire",
+              "Messerschmitt Bf 109"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a14",
+            "choices": [
+              "Curtiss-Wright CW-22 Falcon",
+              "CAC Wirraway",
+              "CAC Boomerang",
+              "Miles Master"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a8",
+            "choices": [
+              "Eurofighter Typhoon",
+              "Boeing F/A-18E/F Super Hornet",
               "Saab JAS 39 Gripen",
-              "Dassault Mirage 2000",
-              "Lockheed Martin F-16",
-              "Chengdu J-10"
+              "Dassault Rafale"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a11",
+            "choices": [
+              "KAI KUH-1 Surion",
+              "Eurocopter AS332 Super Puma",
+              "Sikorsky UH-60 Black Hawk",
+              "NHIndustries NH90"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a22",
+            "choices": [
+              "Sikorsky S-76",
+              "Airbus Helicopters H160",
+              "AgustaWestland AW139",
+              "Eurocopter AS365 Dauphin"
             ],
             "correctIndex": 2,
             "repeat": false
@@ -3716,342 +3991,12 @@
           {
             "itemId": "mil-a16",
             "choices": [
-              "Embraer C-390 Millennium",
               "Airbus A400M Atlas",
               "Lockheed Martin KC-130J",
+              "Embraer C-390 Millennium",
               "Lockheed Martin HC-130J Combat King II"
             ],
             "correctIndex": 3,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a24",
-            "choices": [
-              "Northrop Grumman B-2 Spirit",
-              "Northrop Grumman B-21 Raider",
-              "Lockheed F-117 Nighthawk",
-              "Xi'an H-20"
-            ],
-            "correctIndex": 0,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a8",
-            "choices": [
-              "Boeing F/A-18E/F Super Hornet",
-              "Eurofighter Typhoon",
-              "Saab JAS 39 Gripen",
-              "Dassault Rafale"
-            ],
-            "correctIndex": 1,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a14",
-            "choices": [
-              "CAC Wirraway",
-              "Miles Master",
-              "Curtiss-Wright CW-22 Falcon",
-              "CAC Boomerang"
-            ],
-            "correctIndex": 0,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a27",
-            "choices": [
-              "AgustaWestland AW139",
-              "Sikorsky S-76",
-              "Bell 412",
-              "Airbus Helicopters H160"
-            ],
-            "correctIndex": 0,
-            "repeat": false
-          }
-        ]
-      }
-    },
-    {
-      "name": "military-v1/capped-distinct-answer/chief-pilot/trip-1",
-      "pool": "military-v1",
-      "policy": "capped-distinct-answer",
-      "rank": "chief-pilot",
-      "seed": "trip-1",
-      "expect": {
-        "deck": [
-          {
-            "itemId": "mil-a26",
-            "choices": [
-              "Dassault Rafale",
-              "Eurofighter Typhoon",
-              "Boeing F/A-18E/F Super Hornet",
-              "Saab JAS 39 Gripen"
-            ],
-            "correctIndex": 1,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a15",
-            "choices": [
-              "Curtiss C-46 Commando",
-              "C-47 Skytrain",
-              "Lisunov Li-2 Cab",
-              "Lockheed Model 18 Lodestar"
-            ],
-            "correctIndex": 1,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a29",
-            "choices": [
-              "Convair B-36 Peacemaker",
-              "Boeing B-29 Superfortress",
-              "Avro Lincoln",
-              "Tupolev Tu-4 Bull"
-            ],
-            "correctIndex": 1,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a21",
-            "choices": [
-              "Chengdu FT-7BGI",
-              "Mikoyan-Gurevich MiG-21UM",
-              "Dassault Mirage III B",
-              "Northrop T-38 Talon"
-            ],
-            "correctIndex": 0,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a18",
-            "choices": [
-              "Lockheed Martin C-130J Super Hercules",
-              "Shaanxi Y-9",
-              "Alenia C-27J Spartan",
-              "Embraer C-390 Millennium"
-            ],
-            "correctIndex": 0,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a25",
-            "choices": [
-              "Grumman TBF / TBM Avenger",
-              "Douglas A-1 Skyraider",
-              "Douglas TBD Devastator",
-              "Curtiss SB2C Helldiver"
-            ],
-            "correctIndex": 0,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a24",
-            "choices": [
-              "Northrop Grumman B-21 Raider",
-              "Xi'an H-20",
-              "Lockheed F-117 Nighthawk",
-              "Northrop Grumman B-2 Spirit"
-            ],
-            "correctIndex": 3,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a11",
-            "choices": [
-              "Sikorsky UH-60 Black Hawk",
-              "KAI KUH-1 Surion",
-              "Eurocopter AS332 Super Puma",
-              "NHIndustries NH90"
-            ],
-            "correctIndex": 2,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a22",
-            "choices": [
-              "Eurocopter AS365 Dauphin",
-              "Sikorsky S-76",
-              "Airbus Helicopters H160",
-              "AgustaWestland AW139"
-            ],
-            "correctIndex": 3,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a1",
-            "choices": [
-              "Sukhoi Su-25 Frogfoot",
-              "Ilyushin Il-102",
-              "Warthog A-10 Thunderbolt II",
-              "Northrop YA-9"
-            ],
-            "correctIndex": 2,
-            "repeat": false
-          }
-        ]
-      }
-    },
-    {
-      "name": "military-v1/capped-distinct-answer/chief-pilot/trip-2",
-      "pool": "military-v1",
-      "policy": "capped-distinct-answer",
-      "rank": "chief-pilot",
-      "seed": "trip-2",
-      "expect": {
-        "deck": [
-          {
-            "itemId": "mil-a15",
-            "choices": [
-              "Lisunov Li-2 Cab",
-              "C-47 Skytrain",
-              "Curtiss C-46 Commando",
-              "Lockheed Model 18 Lodestar"
-            ],
-            "correctIndex": 1,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a21",
-            "choices": [
-              "Dassault Mirage III B",
-              "Mikoyan-Gurevich MiG-21UM",
-              "Northrop T-38 Talon",
-              "Chengdu FT-7BGI"
-            ],
-            "correctIndex": 3,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a4",
-            "choices": [
-              "Dassault Rafale",
-              "Boeing F/A-18 Super Hornet",
-              "Saab JAS 39 Gripen",
-              "Eurofighter Typhoon"
-            ],
-            "correctIndex": 3,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a11",
-            "choices": [
-              "Eurocopter AS332 Super Puma",
-              "KAI KUH-1 Surion",
-              "NHIndustries NH90",
-              "Sikorsky UH-60 Black Hawk"
-            ],
-            "correctIndex": 0,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a23",
-            "choices": [
-              "North American T-28 Trojan",
-              "Yakovlev Yak-52",
-              "North American T-6 Texan",
-              "Beechcraft T-34 Mentor"
-            ],
-            "correctIndex": 0,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a25",
-            "choices": [
-              "Curtiss SB2C Helldiver",
-              "Douglas TBD Devastator",
-              "Grumman TBF / TBM Avenger",
-              "Douglas A-1 Skyraider"
-            ],
-            "correctIndex": 2,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a10",
-            "choices": [
-              "Beriev A-100 Premier",
-              "Beriev A-50 Mainstay",
-              "Boeing E-3 Sentry",
-              "Xi'an KJ-2000"
-            ],
-            "correctIndex": 1,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a22",
-            "choices": [
-              "Sikorsky S-76",
-              "AgustaWestland AW139",
-              "Airbus Helicopters H160",
-              "Eurocopter AS365 Dauphin"
-            ],
-            "correctIndex": 1,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a1",
-            "choices": [
-              "Warthog A-10 Thunderbolt II",
-              "Sukhoi Su-25 Frogfoot",
-              "Ilyushin Il-102",
-              "Northrop YA-9"
-            ],
-            "correctIndex": 0,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a12",
-            "choices": [
-              "Alenia C-27J Spartan",
-              "Airbus A400M Atlas",
-              "Lockheed C-130 Hercules",
-              "Antonov An-12 Cub"
-            ],
-            "correctIndex": 2,
-            "repeat": false
-          }
-        ]
-      }
-    },
-    {
-      "name": "military-v1/capped-distinct-answer/chief-pilot/trip-3",
-      "pool": "military-v1",
-      "policy": "capped-distinct-answer",
-      "rank": "chief-pilot",
-      "seed": "trip-3",
-      "expect": {
-        "deck": [
-          {
-            "itemId": "mil-a24",
-            "choices": [
-              "Xi'an H-20",
-              "Northrop Grumman B-2 Spirit",
-              "Northrop Grumman B-21 Raider",
-              "Lockheed F-117 Nighthawk"
-            ],
-            "correctIndex": 1,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a25",
-            "choices": [
-              "Douglas TBD Devastator",
-              "Curtiss SB2C Helldiver",
-              "Grumman TBF / TBM Avenger",
-              "Douglas A-1 Skyraider"
-            ],
-            "correctIndex": 2,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a11",
-            "choices": [
-              "KAI KUH-1 Surion",
-              "Eurocopter AS332 Super Puma",
-              "Sikorsky UH-60 Black Hawk",
-              "NHIndustries NH90"
-            ],
-            "correctIndex": 1,
             "repeat": false
           },
           {
@@ -4066,157 +4011,234 @@
             "repeat": false
           },
           {
-            "itemId": "mil-a22",
+            "itemId": "mil-a30",
             "choices": [
-              "Sikorsky S-76",
-              "AgustaWestland AW139",
-              "Eurocopter AS365 Dauphin",
-              "Airbus Helicopters H160"
+              "Convair F-106 Delta Dart",
+              "Dassault Mirage IIIE",
+              "Saab 35 Draken",
+              "IAI Nesher"
             ],
             "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a25",
+            "choices": [
+              "Curtiss SB2C Helldiver",
+              "Douglas TBD Devastator",
+              "Grumman TBF / TBM Avenger",
+              "Douglas A-1 Skyraider"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a21",
+            "choices": [
+              "Northrop T-38 Talon",
+              "Mikoyan-Gurevich MiG-21UM",
+              "Dassault Mirage III B",
+              "Chengdu FT-7BGI"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "military-v2/capped-distinct-answer/chief-pilot/trip-3",
+      "pool": "military-v2",
+      "policy": "capped-distinct-answer",
+      "rank": "chief-pilot",
+      "seed": "trip-3",
+      "expect": {
+        "deck": [
+          {
+            "itemId": "mil-a30",
+            "choices": [
+              "Dassault Mirage IIIE",
+              "Saab 35 Draken",
+              "IAI Nesher",
+              "Convair F-106 Delta Dart"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a9",
+            "choices": [
+              "Boeing F/A-18E/F Super Hornet",
+              "Dassault Rafale M",
+              "Mikoyan MiG-29K",
+              "McDonnell Douglas F/A-18C/D Hornet"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a11",
+            "choices": [
+              "KAI KUH-1 Surion",
+              "Eurocopter AS332 Super Puma",
+              "Sikorsky UH-60 Black Hawk",
+              "NHIndustries NH90"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a4",
+            "choices": [
+              "Boeing F/A-18 Super Hornet",
+              "Eurofighter Typhoon",
+              "Saab JAS 39 Gripen",
+              "Dassault Rafale"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a15",
+            "choices": [
+              "Lisunov Li-2 Cab",
+              "Lockheed Model 18 Lodestar",
+              "C-47 Skytrain",
+              "Curtiss C-46 Commando"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a25",
+            "choices": [
+              "Douglas TBD Devastator",
+              "Douglas A-1 Skyraider",
+              "Curtiss SB2C Helldiver",
+              "Grumman TBF / TBM Avenger"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a22",
+            "choices": [
+              "Eurocopter AS365 Dauphin",
+              "Airbus Helicopters H160",
+              "AgustaWestland AW139",
+              "Sikorsky S-76"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a19",
+            "choices": [
+              "McDonnell Douglas F-15D Eagle",
+              "Shenyang J-16",
+              "Boeing F/A-18B/D Hornet",
+              "Mikoyan MiG-29UB Fulcrum-B"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a1",
+            "choices": [
+              "Warthog A-10 Thunderbolt II",
+              "Sukhoi Su-25 Frogfoot",
+              "Northrop YA-9",
+              "Ilyushin Il-102"
+            ],
+            "correctIndex": 0,
             "repeat": false
           },
           {
             "itemId": "mil-a21",
             "choices": [
               "Mikoyan-Gurevich MiG-21UM",
-              "Northrop T-38 Talon",
+              "Chengdu FT-7BGI",
               "Dassault Mirage III B",
-              "Chengdu FT-7BGI"
+              "Northrop T-38 Talon"
             ],
-            "correctIndex": 3,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a4",
-            "choices": [
-              "Eurofighter Typhoon",
-              "Boeing F/A-18 Super Hornet",
-              "Saab JAS 39 Gripen",
-              "Dassault Rafale"
-            ],
-            "correctIndex": 0,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a31",
-            "choices": [
-              "Hawker Hurricane",
-              "Messerschmitt Bf 109",
-              "Supermarine Spitfire",
-              "Curtiss P-40 Warhawk"
-            ],
-            "correctIndex": 0,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a1",
-            "choices": [
-              "Ilyushin Il-102",
-              "Sukhoi Su-25 Frogfoot",
-              "Warthog A-10 Thunderbolt II",
-              "Northrop YA-9"
-            ],
-            "correctIndex": 2,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a12",
-            "choices": [
-              "Airbus A400M Atlas",
-              "Alenia C-27J Spartan",
-              "Antonov An-12 Cub",
-              "Lockheed C-130 Hercules"
-            ],
-            "correctIndex": 3,
+            "correctIndex": 1,
             "repeat": false
           }
         ]
       }
     },
     {
-      "name": "military-v1/capped-distinct-answer/trainee/(empty seed)",
-      "pool": "military-v1",
+      "name": "military-v2/capped-distinct-answer/trainee/(empty seed)",
+      "pool": "military-v2",
       "policy": "capped-distinct-answer",
       "rank": "trainee",
       "seed": "",
       "expect": {
         "deck": [
           {
+            "itemId": "mil-a33",
+            "choices": [
+              "Lockheed C-130 Hercules",
+              "Airbus A400M Atlas",
+              "Embraer C-390 Millennium",
+              "Alenia C-27J Spartan"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a24",
+            "choices": [
+              "Xi'an H-20",
+              "Northrop Grumman B-21 Raider",
+              "Northrop Grumman B-2 Spirit",
+              "Lockheed F-117 Nighthawk"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
             "itemId": "mil-a3",
             "choices": [
-              "Lockheed Martin F-35",
-              "Chengdu J-20",
               "Northrop YF-23",
+              "Chengdu J-20",
+              "Lockheed Martin F-35",
               "Lockheed Martin F-22 Raptor"
             ],
             "correctIndex": 3,
             "repeat": false
           },
           {
-            "itemId": "mil-a3",
+            "itemId": "mil-a1",
             "choices": [
-              "Lockheed Martin F-22 Raptor",
-              "Lockheed Martin F-35",
-              "Chengdu J-20",
-              "Northrop YF-23"
-            ],
-            "correctIndex": 0,
-            "repeat": true
-          },
-          {
-            "itemId": "mil-a24",
-            "choices": [
-              "Xi'an H-20",
-              "Northrop Grumman B-2 Spirit",
-              "Northrop Grumman B-21 Raider",
-              "Lockheed F-117 Nighthawk"
+              "Ilyushin Il-102",
+              "Warthog A-10 Thunderbolt II",
+              "Sukhoi Su-25 Frogfoot",
+              "Northrop YA-9"
             ],
             "correctIndex": 1,
             "repeat": false
           },
           {
-            "itemId": "mil-a1",
+            "itemId": "mil-a26",
             "choices": [
-              "Ilyushin Il-102",
-              "Northrop YA-9",
-              "Sukhoi Su-25 Frogfoot",
-              "Warthog A-10 Thunderbolt II"
+              "Saab JAS 39 Gripen",
+              "Boeing F/A-18E/F Super Hornet",
+              "Dassault Rafale",
+              "Eurofighter Typhoon"
             ],
             "correctIndex": 3,
             "repeat": false
           },
           {
-            "itemId": "mil-a29",
+            "itemId": "mil-a5",
             "choices": [
-              "Avro Lincoln",
-              "Boeing B-29 Superfortress",
-              "Convair B-36 Peacemaker",
-              "Tupolev Tu-4 Bull"
+              "Airbus A400M Atlas",
+              "Boeing C-17 Globemaster III",
+              "Lockheed C-5M Super Galaxy",
+              "Ilyushin Il-76"
             ],
             "correctIndex": 1,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a24",
-            "choices": [
-              "Northrop Grumman B-2 Spirit",
-              "Xi'an H-20",
-              "Lockheed F-117 Nighthawk",
-              "Northrop Grumman B-21 Raider"
-            ],
-            "correctIndex": 0,
-            "repeat": true
-          },
-          {
-            "itemId": "mil-a26",
-            "choices": [
-              "Eurofighter Typhoon",
-              "Dassault Rafale",
-              "Boeing F/A-18E/F Super Hornet",
-              "Saab JAS 39 Gripen"
-            ],
-            "correctIndex": 0,
             "repeat": false
           },
           {
@@ -4231,12 +4253,12 @@
             "repeat": true
           },
           {
-            "itemId": "mil-a26",
+            "itemId": "mil-a33",
             "choices": [
-              "Saab JAS 39 Gripen",
-              "Eurofighter Typhoon",
-              "Boeing F/A-18E/F Super Hornet",
-              "Dassault Rafale"
+              "Embraer C-390 Millennium",
+              "Lockheed C-130 Hercules",
+              "Alenia C-27J Spartan",
+              "Airbus A400M Atlas"
             ],
             "correctIndex": 1,
             "repeat": true
@@ -4244,32 +4266,43 @@
           {
             "itemId": "mil-a29",
             "choices": [
+              "Boeing B-29 Superfortress",
               "Convair B-36 Peacemaker",
               "Avro Lincoln",
-              "Boeing B-29 Superfortress",
               "Tupolev Tu-4 Bull"
             ],
-            "correctIndex": 2,
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a24",
+            "choices": [
+              "Northrop Grumman B-2 Spirit",
+              "Lockheed F-117 Nighthawk",
+              "Xi'an H-20",
+              "Northrop Grumman B-21 Raider"
+            ],
+            "correctIndex": 0,
             "repeat": true
           }
         ]
       }
     },
     {
-      "name": "military-v1/capped-distinct-answer/trainee/Zürich-✈",
-      "pool": "military-v1",
+      "name": "military-v2/capped-distinct-answer/trainee/Zürich-✈",
+      "pool": "military-v2",
       "policy": "capped-distinct-answer",
       "rank": "trainee",
       "seed": "Zürich-✈",
       "expect": {
         "deck": [
           {
-            "itemId": "mil-a24",
+            "itemId": "mil-a5",
             "choices": [
-              "Northrop Grumman B-21 Raider",
-              "Northrop Grumman B-2 Spirit",
-              "Xi'an H-20",
-              "Lockheed F-117 Nighthawk"
+              "Lockheed C-5M Super Galaxy",
+              "Boeing C-17 Globemaster III",
+              "Ilyushin Il-76",
+              "Airbus A400M Atlas"
             ],
             "correctIndex": 1,
             "repeat": false
@@ -4278,42 +4311,64 @@
             "itemId": "mil-a3",
             "choices": [
               "Northrop YF-23",
-              "Lockheed Martin F-22 Raptor",
+              "Lockheed Martin F-35",
               "Chengdu J-20",
-              "Lockheed Martin F-35"
+              "Lockheed Martin F-22 Raptor"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a1",
+            "choices": [
+              "Northrop YA-9",
+              "Warthog A-10 Thunderbolt II",
+              "Sukhoi Su-25 Frogfoot",
+              "Ilyushin Il-102"
             ],
             "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a5",
+            "choices": [
+              "Boeing C-17 Globemaster III",
+              "Ilyushin Il-76",
+              "Lockheed C-5M Super Galaxy",
+              "Airbus A400M Atlas"
+            ],
+            "correctIndex": 0,
+            "repeat": true
+          },
+          {
+            "itemId": "mil-a24",
+            "choices": [
+              "Northrop Grumman B-21 Raider",
+              "Northrop Grumman B-2 Spirit",
+              "Lockheed F-117 Nighthawk",
+              "Xi'an H-20"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "mil-a33",
+            "choices": [
+              "Lockheed C-130 Hercules",
+              "Airbus A400M Atlas",
+              "Embraer C-390 Millennium",
+              "Alenia C-27J Spartan"
+            ],
+            "correctIndex": 0,
             "repeat": false
           },
           {
             "itemId": "mil-a29",
             "choices": [
               "Boeing B-29 Superfortress",
-              "Avro Lincoln",
               "Convair B-36 Peacemaker",
+              "Avro Lincoln",
               "Tupolev Tu-4 Bull"
-            ],
-            "correctIndex": 0,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a26",
-            "choices": [
-              "Saab JAS 39 Gripen",
-              "Eurofighter Typhoon",
-              "Dassault Rafale",
-              "Boeing F/A-18E/F Super Hornet"
-            ],
-            "correctIndex": 1,
-            "repeat": false
-          },
-          {
-            "itemId": "mil-a1",
-            "choices": [
-              "Warthog A-10 Thunderbolt II",
-              "Northrop YA-9",
-              "Ilyushin Il-102",
-              "Sukhoi Su-25 Frogfoot"
             ],
             "correctIndex": 0,
             "repeat": false
@@ -4322,53 +4377,31 @@
             "itemId": "mil-a29",
             "choices": [
               "Convair B-36 Peacemaker",
-              "Avro Lincoln",
               "Tupolev Tu-4 Bull",
+              "Avro Lincoln",
               "Boeing B-29 Superfortress"
             ],
             "correctIndex": 3,
             "repeat": true
           },
           {
-            "itemId": "mil-a3",
+            "itemId": "mil-a26",
             "choices": [
-              "Lockheed Martin F-35",
-              "Chengdu J-20",
-              "Northrop YF-23",
-              "Lockheed Martin F-22 Raptor"
-            ],
-            "correctIndex": 3,
-            "repeat": true
-          },
-          {
-            "itemId": "mil-a1",
-            "choices": [
-              "Sukhoi Su-25 Frogfoot",
-              "Ilyushin Il-102",
-              "Warthog A-10 Thunderbolt II",
-              "Northrop YA-9"
+              "Saab JAS 39 Gripen",
+              "Boeing F/A-18E/F Super Hornet",
+              "Eurofighter Typhoon",
+              "Dassault Rafale"
             ],
             "correctIndex": 2,
-            "repeat": true
+            "repeat": false
           },
           {
             "itemId": "mil-a26",
             "choices": [
-              "Eurofighter Typhoon",
               "Dassault Rafale",
-              "Saab JAS 39 Gripen",
-              "Boeing F/A-18E/F Super Hornet"
-            ],
-            "correctIndex": 0,
-            "repeat": true
-          },
-          {
-            "itemId": "mil-a24",
-            "choices": [
-              "Xi'an H-20",
-              "Lockheed F-117 Nighthawk",
-              "Northrop Grumman B-2 Spirit",
-              "Northrop Grumman B-21 Raider"
+              "Boeing F/A-18E/F Super Hornet",
+              "Eurofighter Typhoon",
+              "Saab JAS 39 Gripen"
             ],
             "correctIndex": 2,
             "repeat": true
@@ -22194,12 +22227,12 @@
   ],
   "coverage": [
     {
-      "pool": "military-v1",
+      "pool": "military-v2",
       "policy": "capped-distinct-answer",
       "perRank": {
         "trainee": {
           "flights": 10,
-          "distinct": 5,
+          "distinct": 7,
           "constraintHeld": true
         },
         "first-officer": {

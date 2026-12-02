@@ -105,8 +105,8 @@ Consequences:
 ### Fields
 
 - `pools[*]` items are already in dealer input order; deal them in that order. `rank` is the kebab id, `photoKey` the
-  photo identity (Unity `ClientQuestion.PhotoId`). Pools: `military-v1` (the 29 rows Unity bundles in
-  `military_questions.json`, `mil-a7` out), `identifier-v1` (the 31 commercial rows in `identifier_questions.json`),
+  photo identity (Unity `ClientQuestion.PhotoId`). Pools: `military-v2` (the 32 photographed rows of the client's
+  canonical 11-24 sheet, in sheet order, `mil-a7` out; Unity's `military_questions.json` must match once re-imported), `identifier-v1` (the 31 commercial rows in `identifier_questions.json`),
   `airport-v1` (the 45 rows of Unity's `Arcade/airport_questions.json`, Unity ids; `photoKey` = `photoId`, `answer` =
   `correctOptionId`, `wrong` = `optionIds` minus the correct code in `optionIds` order; a parity fixture from Unity's
   `demoOnly` pack, not approved content), and nine synthetic ones (`thin-trainee`, `duplicate-answers`, `duplicate-photos`,

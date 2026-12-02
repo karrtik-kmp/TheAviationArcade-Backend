@@ -71,7 +71,7 @@ const ownAndLower = (pool: readonly DealItem[], rank: Rank) => pool.filter((p) =
 
 // ---- the client's Military sheet, when the docs folder is present ----
 
-const CLIENT_FILE = new URL("../../docs/Military Airplane Identifier v1.xlsx", import.meta.url);
+const CLIENT_FILE = new URL("../../docs/Airplane Games/Airplane Games/Military Airplane Identifier v1.xlsx", import.meta.url);
 const haveSheet = existsSync(CLIENT_FILE);
 let sheetPool: DealItem[] = [];
 let sheetAnswers: string[] = [];
@@ -139,7 +139,7 @@ describe("dealAnswerKey: byte-exact port of MilitaryContent.NormalizeAnswer", ()
     expect(dealAnswerKey("²")).toBe(""); // superscript two (No)
   });
 
-  it.skipIf(!haveSheet)("on the military-v1 rows, an equal Card key implies an equal deal key", () => {
+  it.skipIf(!haveSheet)("on the military-v2 rows, an equal Card key implies an equal deal key", () => {
     expect(sheetAnswers.length).toBeGreaterThanOrEqual(31);
     const groups = new Map<string, Set<string>>();
     for (const answer of sheetAnswers) {
@@ -499,12 +499,12 @@ describe("repeat rounds", () => {
     expect(tripCoverage(AIRPORT, pool).trainee).toEqual({ flights: 10, distinct: 4, constraintHeld: true });
   });
 
-  it("an item is repeated only after the limit that stops it is raised: Military Trainee repeats each of its 5 answers twice", () => {
-    const pool = DEALER_POOLS["military-v1"] as DealItem[];
+  it("an item is repeated only after the limit that stops it is raised: Military Trainee has 7 distinct questions and repeats 3 of them to fill 10 Flights", () => {
+    const pool = DEALER_POOLS["military-v2"] as DealItem[];
     for (const seed of seeds("mil-trainee", 20)) {
       const deck = dealTrip(MILITARY, pool, "trainee", seed);
       expect(deck).toHaveLength(FLIGHTS_PER_TRIP);
-      expect([...countBy(deck.map((f) => f.itemId)).values()]).toEqual([2, 2, 2, 2, 2]);
+      expect([...countBy(deck.map((f) => f.itemId)).values()].sort()).toEqual([1, 1, 1, 1, 2, 2, 2]);
     }
   });
 
@@ -521,11 +521,11 @@ describe("repeat rounds", () => {
     }
   });
 
-  it("P5 (ruling 2026-12-02): Military Trainee deals each of its 5 questions exactly twice", () => {
-    const pool = DEALER_POOLS["military-v1"] as DealItem[];
+  it("P5 (ruling 2026-12-02): Military Trainee deals its 7 questions {2,2,2,1,1,1,1} times", () => {
+    const pool = DEALER_POOLS["military-v2"] as DealItem[];
     for (const seed of seeds("p5-military", 60)) {
       const deck = dealTrip(MILITARY, pool, "trainee", seed);
-      expect([...countBy(deck.map((f) => f.itemId)).values()].sort(), seed).toEqual([2, 2, 2, 2, 2]);
+      expect([...countBy(deck.map((f) => f.itemId)).values()].sort(), seed).toEqual([1, 1, 1, 1, 2, 2, 2]);
     }
   });
 
@@ -637,7 +637,7 @@ describe("tripCoverage", () => {
 
 describe("real pools: coverage and properties over many seeds", () => {
   const REAL: { pool: string; moduleId: ModuleId; policy: DealPolicy }[] = [
-    { pool: "military-v1", moduleId: MILITARY, policy: "capped-distinct-answer" },
+    { pool: "military-v2", moduleId: MILITARY, policy: "capped-distinct-answer" },
     { pool: "identifier-v1", moduleId: COMMERCIAL, policy: "capped" },
     { pool: "airport-v1", moduleId: AIRPORT, policy: "capped-per-airport" },
   ];
@@ -646,10 +646,10 @@ describe("real pools: coverage and properties over many seeds", () => {
     for (const { moduleId, policy } of REAL) expect(DEAL_POLICY[moduleId]).toBe(policy);
   });
 
-  it("Military coverage: 5/5, 10/10, 10, 10, 10 (distinct answers)", () => {
-    const cov = tripCoverage(MILITARY, DEALER_POOLS["military-v1"] as DealItem[]);
+  it("Military coverage: Trainee 10 Flights over 7 distinct, every higher rank 10/10 (distinct answers)", () => {
+    const cov = tripCoverage(MILITARY, DEALER_POOLS["military-v2"] as DealItem[]);
     expect(RANKS.map((r) => `${cov[r].flights}/${cov[r].distinct}/${cov[r].constraintHeld}`)).toEqual([
-      "10/5/true",
+      "10/7/true",
       "10/10/true",
       "10/10/true",
       "10/10/true",
@@ -853,7 +853,7 @@ describe("contracts/dealer.v2.json cases (B4): self-consistency", () => {
 
   it("covers each real pool under its own policy at every rank, and the synthetic pools under every policy", () => {
     const own: [string, DealPolicy][] = [
-      ["military-v1", "capped-distinct-answer"],
+      ["military-v2", "capped-distinct-answer"],
       ["identifier-v1", "capped"],
       ["airport-v1", "capped-per-airport"],
     ];
@@ -884,8 +884,8 @@ describe("contracts/dealer.v2.json cases (B4): self-consistency", () => {
 
   it("includes the four cases Unity asked for, by behaviour", () => {
     const find = (pool: string, rank: Rank) => cases.find((c) => c.pool === pool && c.rank === rank && c.seed === "trip-1")!;
-    const milTrainee = find("military-v1", "trainee");
-    expect(milTrainee.expect.deck.filter((f) => f.repeat)).toHaveLength(5);
+    const milTrainee = find("military-v2", "trainee");
+    expect(milTrainee.expect.deck.filter((f) => f.repeat)).toHaveLength(3);
     const aptTrainee = find("airport-v1", "trainee");
     expect(aptTrainee.expect.deck).toHaveLength(FLIGHTS_PER_TRIP);
     expect(new Set(aptTrainee.expect.deck.map((f) => f.itemId)).size).toBe(4);
@@ -927,11 +927,11 @@ describe("contracts/dealer.v2.json cases (B4): self-consistency", () => {
 
   it("publishes the three real pools' coverage under their own policy, equal to tripCoverage", () => {
     expect(published.coverage.map((c) => `${c.pool}/${c.policy}`)).toEqual([
-      "military-v1/capped-distinct-answer",
+      "military-v2/capped-distinct-answer",
       "identifier-v1/capped",
       "airport-v1/capped-per-airport",
     ]);
-    expect(published.coverage[0]!.perRank).toEqual(tripCoverage(MILITARY, DEALER_POOLS["military-v1"] as DealItem[]));
+    expect(published.coverage[0]!.perRank).toEqual(tripCoverage(MILITARY, DEALER_POOLS["military-v2"] as DealItem[]));
     expect(published.coverage[1]!.perRank).toEqual(tripCoverage(COMMERCIAL, DEALER_POOLS["identifier-v1"] as DealItem[]));
     expect(published.coverage[2]!.perRank).toEqual(tripCoverage(AIRPORT, DEALER_POOLS["airport-v1"] as DealItem[]));
   });
@@ -946,13 +946,26 @@ describe("contracts/dealer.v2.json cases (B4): self-consistency", () => {
     expect(published.maxFlightsPerAirport).toBe(MAX_FLIGHTS_PER_AIRPORT);
   });
 
+  it.skipIf(!haveSheet)("military-v2 equals the canonical 11-24 sheet parsed through militaryMapping: mil-a7 out, ids mil-a<row>, photoKey = id, sheet order", () => {
+    const frozen = DEALER_POOLS["military-v2"] as DealItem[];
+    const expected = sheetPool.filter((p) => p.id !== "mil-a7").map((p) => ({ id: p.id, rank: p.rank, photoKey: p.id, answer: p.answer, wrong: [...p.wrong] }));
+    expect(sheetPool).toHaveLength(33);
+    expect(frozen).toHaveLength(32);
+    expect(frozen.map((p) => ({ id: p.id, rank: p.rank, photoKey: p.photoKey, answer: p.answer, wrong: [...p.wrong] }))).toEqual(expected);
+  });
+
   const UNITY_MILITARY = "C:/Unity/Projects/AviationArcade_v2/Assets/_Project/Resources/ClientContent/military_questions.json";
-  it.skipIf(!existsSync(UNITY_MILITARY))("military-v1 equals Unity's bundled military_questions.json, all 29 rows (this machine only)", () => {
-    const unity = (JSON.parse(readFileSync(UNITY_MILITARY, "utf8")) as { questions: { id: string; photoId: string; level: string; answer: string; wrong: string[] }[] }).questions;
+  const unityMilitary = existsSync(UNITY_MILITARY)
+    ? (JSON.parse(readFileSync(UNITY_MILITARY, "utf8")) as { questions: { id: string; photoId: string; level: string; answer: string; wrong: string[] }[] }).questions
+    : [];
+  it.skipIf(unityMilitary.length === 0)("military-v2 equals Unity's bundled military_questions.json: all 32 rows, or before Unity re-imports the 11-24 sheet, the 29 rows without mil-a5/a32/a33 (this machine only)", () => {
     const unityName = (rank: Rank) => RANK_CATALOG[rank].unity;
-    expect(unity).toHaveLength(29);
-    expect((DEALER_POOLS["military-v1"] as DealItem[]).map((p) => ({ id: p.id, photoId: p.photoKey, level: unityName(p.rank), answer: p.answer, wrong: [...p.wrong] }))).toEqual(
-      unity.map((q) => ({ id: q.id, photoId: q.photoId, level: q.level, answer: q.answer, wrong: q.wrong })),
+    const reimported = unityMilitary.some((q) => q.id === "mil-a32");
+    const notYetBundled = new Set(["mil-a5", "mil-a32", "mil-a33"]);
+    const expected = (DEALER_POOLS["military-v2"] as DealItem[]).filter((p) => reimported || !notYetBundled.has(p.id));
+    expect(unityMilitary).toHaveLength(reimported ? 32 : 29);
+    expect(expected.map((p) => ({ id: p.id, photoId: p.photoKey, level: unityName(p.rank), answer: p.answer, wrong: [...p.wrong] }))).toEqual(
+      unityMilitary.map((q) => ({ id: q.id, photoId: q.photoId, level: q.level, answer: q.answer, wrong: q.wrong })),
     );
   });
 

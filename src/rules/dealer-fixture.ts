@@ -12,9 +12,9 @@ import { RANKS, type Rank } from "./ranks.js";
  * Unity's EditMode `DealerContractParityTests` is the authority that its own mock dealers agree.
  *
  * Pools:
- *  - `military-v1`  the 29 photographed rows Unity bundles (`Resources/ClientContent/military_questions.json`), in file
- *                   order. `mil-a5` (C-17) is not in the bundle and `mil-a7` (B-1B) is out of the frozen pool (v2).
- *                   `photoKey` = the row's `photoId`; level enum names mapped to kebab ids through `RANK_CATALOG`.
+ *  - `military-v2`  the 32 photographed rows of the client's canonical 11-24 sheet (`Military Airplane Identifier v1.xlsx`, 33 rows;
+ *                   user ruling 2026-12-02), in sheet order. `mil-a7` (B-1B) is out: it has no photo. Replaces the 29-row
+ *                   `military-v1` (10-26 sheet). `photoKey` = the row id. Unity's bundle must match once it re-imports the sheet.
  *  - `identifier-v1` the 31 commercial rows Unity bundles (`identifier_questions.json`), file order, 29 distinct photos.
  *  - `airport-v1`   the 45 rows of Unity's `Resources/ClientContent/Arcade/airport_questions.json`, file order, Unity ids.
  *                   `photoKey` = `photoId`, `answer` = `correctOptionId`, `wrong` = `optionIds` minus the correct code, in
@@ -22,19 +22,20 @@ import { RANKS, type Rank } from "./ranks.js";
  *                   `BOS` distractor in row 21 is Unity's), NOT approved client content.
  *  - synthetic: `thin-trainee`, `duplicate-answers`, `duplicate-photos`, `too-small`, `short-pool`, `airport-strict-repeat`,
  *    `airport-precedence`, `all-higher`, `empty-pool`, and `airport-step-relax` (dealt under `capped-per-airport` only). Invented only to exercise dealer rules (never content a player sees).
- * Never edit the three frozen pools by hand: re-freeze from Unity when the client delivers new rows.
+ * Never edit the frozen pools by hand: re-freeze when the client delivers new rows.
  */
 
 function row(id: string, rank: Rank, photoKey: string, answer: string, wrong: readonly [string, string, string]): DealItem {
   return { id, rank, photoKey, answer, wrong };
 }
 
-/** The Military rows as Unity bundles them (29, `mil-a7` out), in Unity's pool order. */
-const MILITARY_V1: readonly DealItem[] = [
+/** The Military rows of the client's 11-24 sheet (33 rows, `mil-a7` out: no photo), in sheet order: 32. */
+const MILITARY_V2: readonly DealItem[] = [
   row("mil-a1", "trainee", "mil-a1", "Warthog A-10 Thunderbolt II", ["Sukhoi Su-25 Frogfoot", "Ilyushin Il-102", "Northrop YA-9"]),
   row("mil-a2", "first-officer", "mil-a2", "Lockheed Martin F-16", ["Saab JAS 39 Gripen", "Chengdu J-10", "Dassault Mirage 2000"]),
   row("mil-a3", "trainee", "mil-a3", "Lockheed Martin F-22 Raptor", ["Lockheed Martin F-35", "Northrop YF-23", "Chengdu J-20"]),
   row("mil-a4", "captain", "mil-a4", "Eurofighter Typhoon", ["Dassault Rafale", "Saab JAS 39 Gripen", "Boeing F/A-18 Super Hornet"]),
+  row("mil-a5", "trainee", "mil-a5", "Boeing C-17 Globemaster III", ["Airbus A400M Atlas", "Lockheed C-5M Super Galaxy", "Ilyushin Il-76"]),
   row("mil-a6", "captain", "mil-a6", "Lockheed Martin F-35A Lightning II", ["Boeing X-32", "Shenyang J-35", "Sukhoi Su-75"]),
   row("mil-a8", "check-airman", "mil-a8", "Eurofighter Typhoon", ["Dassault Rafale", "Saab JAS 39 Gripen", "Boeing F/A-18E/F Super Hornet"]),
   row("mil-a9", "check-airman", "mil-a9", "Boeing F/A-18E/F Super Hornet", ["McDonnell Douglas F/A-18C/D Hornet", "Dassault Rafale M", "Mikoyan MiG-29K"]),
@@ -60,6 +61,8 @@ const MILITARY_V1: readonly DealItem[] = [
   row("mil-a29", "trainee", "mil-a29", "Boeing B-29 Superfortress", ["Convair B-36 Peacemaker", "Avro Lincoln", "Tupolev Tu-4 Bull"]),
   row("mil-a30", "first-officer", "mil-a30", "Dassault Mirage IIIE", ["Saab 35 Draken", "Convair F-106 Delta Dart", "IAI Nesher"]),
   row("mil-a31", "check-airman", "mil-a31", "Hawker Hurricane", ["Supermarine Spitfire", "Messerschmitt Bf 109", "Curtiss P-40 Warhawk"]),
+  row("mil-a32", "first-officer", "mil-a32", "Sikorsky UH-60 Black Hawk", ["Boeing CH-47 Chinook", "Bell UH-1Y Venom", "NHIndustries NH90"]),
+  row("mil-a33", "trainee", "mil-a33", "Lockheed C-130 Hercules", ["Airbus A400M Atlas", "Alenia C-27J Spartan", "Embraer C-390 Millennium"]),
 ];
 
 /** The commercial Identifier rows as Unity bundles them (31), in Unity's pool order. */
@@ -257,7 +260,7 @@ const ALL_HIGHER: readonly DealItem[] = [1, 2, 3].map((n) => synth(`ah-${n}`, "c
 
 /** The named pools, in the order they are published. */
 export const DEALER_POOLS: Readonly<Record<string, readonly DealItem[]>> = {
-  "military-v1": MILITARY_V1,
+  "military-v2": MILITARY_V2,
   "identifier-v1": IDENTIFIER_V1,
   "airport-v1": AIRPORT_V1,
   "thin-trainee": THIN_TRAINEE,
@@ -302,7 +305,7 @@ const POLICIES: readonly DealPolicy[] = ["capped", "capped-distinct-answer", "ca
 
 /** The real pools, each dealt under its own Module's policy. */
 const REAL_POOLS: readonly { readonly pool: string; readonly policy: DealPolicy }[] = [
-  { pool: "military-v1", policy: "capped-distinct-answer" },
+  { pool: "military-v2", policy: "capped-distinct-answer" },
   { pool: "identifier-v1", policy: "capped" },
   { pool: "airport-v1", policy: "capped-per-airport" },
 ];

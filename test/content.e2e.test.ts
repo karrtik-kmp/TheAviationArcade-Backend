@@ -924,11 +924,11 @@ describe("trip coverage", () => {
   const flightsByRank = (res: request.Response) => Object.fromEntries((res.body.ranks as { rank: string; flights: number }[]).map((r) => [r.rank, r.flights]));
   const all = (n: number) => Object.fromEntries(RANKS.map((rank) => [rank, n]));
 
-  /** The coverage block of the published dealer.v2.json for military-v1 under a policy: the file, not retyped numbers. */
+  /** The coverage block of the published dealer.v2.json for military-v2 under a policy: the file, not retyped numbers. */
   function published(policy: string): Record<string, { flights: number; distinct: number; constraintHeld: boolean }> {
     const file = JSON.parse(readFileSync(new URL("../contracts/dealer.v2.json", import.meta.url), "utf8"));
-    const entry = file.coverage.find((c: { pool: string; policy: string }) => c.pool === "military-v1" && c.policy === policy);
-    expect(entry, `dealer.v2.json has no military-v1 coverage for ${policy}`).toBeDefined();
+    const entry = file.coverage.find((c: { pool: string; policy: string }) => c.pool === "military-v2" && c.policy === policy);
+    expect(entry, `dealer.v2.json has no military-v2 coverage for ${policy}`).toBeDefined();
     return entry.perRank;
   }
   const ranksOf = (res: request.Response) =>
@@ -956,21 +956,24 @@ describe("trip coverage", () => {
     expect(flightsByRank(res)).toEqual(all(10));
   });
 
-  const REAL_SHEET = new URL("../../docs/Military Airplane Identifier v1.xlsx", import.meta.url);
-  it.skipIf(!existsSync(REAL_SHEET))("the client's real 31-row sheet: every rank holds 10 Flights, with the published military-v1 numbers once mil-a7 is out", async () => {
-    expect((await upload(readFileSync(REAL_SHEET))).status).toBe(201);
+  const REAL_SHEET = new URL("../../docs/Airplane Games/Airplane Games/Military Airplane Identifier v1.xlsx", import.meta.url);
+  it.skipIf(!existsSync(REAL_SHEET))("the client's real 11-24 sheet (33 rows): every rank holds 10 Flights, with the published military-v2 numbers once mil-a7 is out", async () => {
+    // The 11-24 sheet has no file name for mil-a7 (B-1B, no photo), and the importer rejects a blank one. Fill that one cell
+    // (file column, index 5) so the rest of the real sheet imports as delivered.
+    const rows = (await readFirstSheet(readFileSync(REAL_SHEET))).map((r) => r.map((c) => (typeof c === "string" || typeof c === "number" ? c : null)));
+    const blank = rows.filter((r, n) => n >= 3 && typeof r[0] === "string" && typeof r[1] === "string" && (r[5] === null || r[5] === ""));
+    expect(blank).toHaveLength(1);
+    expect(blank[0]![1]).toBe("Rockwell B-1B Lancer");
+    blank[0]![5] = "mil-a7-no-photo.jpg";
+    expect((await upload(await xlsx(rows))).status).toBe(201);
     const res = await coverage({});
     expect(res.status).toBe(200);
     expect(flightsByRank(res)).toEqual(all(10));
-    // Unity's bundle has 29 rows: it lacks both mil-a5 (photo never delivered) and mil-a7 (out, user ruling 2026-12-01).
-    // Retire both here to compare like with like.
-    await sql.query("UPDATE content_items SET status = 'retired' WHERE module = $1 AND id IN ('mil-a5', 'mil-a7')", [MODULE]);
+    // The frozen military-v2 pool has 32 rows: mil-a7 (B-1B) is out, it has no photo (user ruling 2026-12-01). Retire it to compare like with like.
+    await sql.query("UPDATE content_items SET status = 'retired' WHERE module = $1 AND id = 'mil-a7'", [MODULE]);
     const without = await coverage({});
     expect(ranksOf(without)).toEqual(published(without.body.policy));
-    expect(ranksOf(without).trainee).toEqual({ flights: 10, distinct: 5, constraintHeld: true });
-    // With mil-a5 restored the sheet has one more Trainee question than the bundle.
-    await sql.query("UPDATE content_items SET status = 'approved' WHERE module = $1 AND id = 'mil-a5'", [MODULE]);
-    expect(ranksOf(await coverage({})).trainee).toEqual({ flights: 10, distinct: 6, constraintHeld: true });
+    expect(ranksOf(without).trainee).toEqual({ flights: 10, distinct: 7, constraintHeld: true });
   });
 
   it("itemIds restricts the count (a pool of 3 still deals 10 Flights, with 3 different questions, and none below the items' rank); order and repeats do not matter", async () => {
