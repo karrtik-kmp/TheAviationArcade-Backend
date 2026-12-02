@@ -1,38 +1,41 @@
-import { DEAL_POLICY, dealTripWithPolicy, tripCoverage, type DealItem, type DealPolicy } from "./dealer.js";
-import { FLIGHTS_PER_TRIP, MAX_FLIGHTS_AT_OWN_RANK } from "./catalog.js";
+import { DEAL_POLICY, dealTripWithPolicy, tripCoverage, type DealItem, type DealPolicy, type RankCoverage } from "./dealer.js";
+import { FLIGHTS_PER_TRIP, MAX_FLIGHTS_AT_OWN_RANK, MAX_FLIGHTS_PER_AIRPORT } from "./catalog.js";
 import { MODULE_IDS, type ModuleId } from "./modules.js";
 import { RANKS, type Rank } from "./ranks.js";
 
 /**
- * The frozen case source for `contracts/dealer.v1.json` (slice B4) and its renderer. It lives under `src/` rather
- * than `test/` because `nest build` compiles only `src/`, and `scripts/write-contracts.mjs` imports the compiled
+ * The frozen case source for `contracts/dealer.v2.json` and its renderer. It lives under `src/` rather than
+ * `test/` because `nest build` compiles only `src/`, and `scripts/write-contracts.mjs` imports the compiled
  * `dist/rules/dealer-fixture.js` (the same arrangement as `catalog.ts`). `test/dealer-cases.ts` re-exports it.
  *
  * Expected decks are NOT hand-written: they come from `dealTripWithPolicy`, so the file says what the backend deals.
- * Unity's EditMode `DealerContractParityTests` (XU2) is the authority that its own mock dealers agree.
+ * Unity's EditMode `DealerContractParityTests` is the authority that its own mock dealers agree.
  *
  * Pools:
- *  - `military-v1`  the 30 photographed rows exactly as Unity bundles them (`Resources/ClientContent/military_questions.json`,
- *                   C-17 `mil-a5` is not in the bundle), in file order. `photoKey` = the row's `photoId` (what Unity's
- *                   `PickMilitaryQuestions` dedupes on); level enum names mapped to kebab ids through `RANK_CATALOG`.
+ *  - `military-v1`  the 29 photographed rows Unity bundles (`Resources/ClientContent/military_questions.json`), in file
+ *                   order. `mil-a5` (C-17) is not in the bundle and `mil-a7` (B-1B) is out of the frozen pool (v2).
+ *                   `photoKey` = the row's `photoId`; level enum names mapped to kebab ids through `RANK_CATALOG`.
  *  - `identifier-v1` the 31 commercial rows Unity bundles (`identifier_questions.json`), file order, 29 distinct photos.
- *  - synthetic: `thin-trainee`, `duplicate-answers`, `duplicate-photos`, `too-small`. Invented only to exercise dealer
- *    rules (never content a player sees).
- * Never edit the two frozen pools by hand: re-freeze from Unity when the client delivers new rows.
+ *  - `airport-v1`   the 45 rows of Unity's `Resources/ClientContent/Arcade/airport_questions.json`, file order, Unity ids.
+ *                   `photoKey` = `photoId`, `answer` = `correctOptionId`, `wrong` = `optionIds` minus the correct code, in
+ *                   `optionIds` order. A PARITY FIXTURE from Unity's corrected demo pack (`demoOnly`, `demo-unreviewed`; the
+ *                   `BOS` distractor in row 21 is Unity's), NOT approved client content.
+ *  - synthetic: `thin-trainee`, `duplicate-answers`, `duplicate-photos`, `too-small`, `short-pool`, `airport-strict-repeat`,
+ *    `airport-precedence`, `all-higher`, `empty-pool`, and `airport-step-relax` (dealt under `capped-per-airport` only). Invented only to exercise dealer rules (never content a player sees).
+ * Never edit the three frozen pools by hand: re-freeze from Unity when the client delivers new rows.
  */
 
 function row(id: string, rank: Rank, photoKey: string, answer: string, wrong: readonly [string, string, string]): DealItem {
   return { id, rank, photoKey, answer, wrong };
 }
 
-/** The Military rows as Unity bundles them (30), in Unity's pool order. */
+/** The Military rows as Unity bundles them (29, `mil-a7` out), in Unity's pool order. */
 const MILITARY_V1: readonly DealItem[] = [
   row("mil-a1", "trainee", "mil-a1", "Warthog A-10 Thunderbolt II", ["Sukhoi Su-25 Frogfoot", "Ilyushin Il-102", "Northrop YA-9"]),
   row("mil-a2", "first-officer", "mil-a2", "Lockheed Martin F-16", ["Saab JAS 39 Gripen", "Chengdu J-10", "Dassault Mirage 2000"]),
   row("mil-a3", "trainee", "mil-a3", "Lockheed Martin F-22 Raptor", ["Lockheed Martin F-35", "Northrop YF-23", "Chengdu J-20"]),
   row("mil-a4", "captain", "mil-a4", "Eurofighter Typhoon", ["Dassault Rafale", "Saab JAS 39 Gripen", "Boeing F/A-18 Super Hornet"]),
   row("mil-a6", "captain", "mil-a6", "Lockheed Martin F-35A Lightning II", ["Boeing X-32", "Shenyang J-35", "Sukhoi Su-75"]),
-  row("mil-a7", "chief-pilot", "mil-a7", "Rockwell B-1B Lancer", ["Tupolev Tu-160", "Tupolev Tu-22M", "General Dynamics F-111"]),
   row("mil-a8", "check-airman", "mil-a8", "Eurofighter Typhoon", ["Dassault Rafale", "Saab JAS 39 Gripen", "Boeing F/A-18E/F Super Hornet"]),
   row("mil-a9", "check-airman", "mil-a9", "Boeing F/A-18E/F Super Hornet", ["McDonnell Douglas F/A-18C/D Hornet", "Dassault Rafale M", "Mikoyan MiG-29K"]),
   row("mil-a10", "check-airman", "mil-a10", "Beriev A-50 Mainstay", ["Boeing E-3 Sentry", "Xi'an KJ-2000", "Beriev A-100 Premier"]),
@@ -94,11 +97,60 @@ const IDENTIFIER_V1: readonly DealItem[] = [
   row("ai-a31", "captain", "ai-a31", "Airbus A330", ["Boeing 777", "Boeing 767", "Airbus A340"]),
 ];
 
+/** The Airport Spotter parity fixture: Unity's 45 demo rows (see the header). */
+const AIRPORT_V1: readonly DealItem[] = [
+  row("airport-apt-lax-1", "captain", "apt-lax-1", "LAX", ["DEN", "LAS", "PIT"]),
+  row("airport-apt-lax-2", "first-officer", "apt-lax-2", "LAX", ["SAN", "BUR", "LAS"]),
+  row("airport-apt-lax-3", "trainee", "apt-lax-3", "LAX", ["ORD", "DFW", "HOU"]),
+  row("airport-apt-lax-4", "first-officer", "apt-lax-4", "LAX", ["PHX", "SFO", "SEA"]),
+  row("airport-apt-lax-5", "first-officer", "apt-lax-5", "LAX", ["SNA", "SJC", "OAK"]),
+  row("airport-apt-dca-1", "first-officer", "apt-dca-1", "DCA", ["IAD", "PIT", "PHL"]),
+  row("airport-apt-lax-7", "check-airman", "apt-lax-7", "DCA", ["LGA", "SAN", "JFK"]),
+  row("airport-apt-lax-8", "check-airman", "apt-lax-8", "LAX", ["DEN", "PIT", "IAH"]),
+  row("airport-apt-lax-9", "first-officer", "apt-lax-9", "LAX", ["SAN", "SFO", "SEA"]),
+  row("airport-apt-lax-10", "captain", "apt-lax-10", "LAX", ["ORD", "JFK", "EWR"]),
+  row("airport-apt-lax-11", "check-airman", "apt-lax-11", "LAX", ["HOU", "CLT", "MIA"]),
+  row("airport-apt-lax-12", "trainee", "apt-lax-12", "LAX", ["MCI", "CDG", "MCO"]),
+  row("airport-apt-lax-13", "captain", "apt-lax-13", "LAX", ["HKG", "SGN", "VNY"]),
+  row("airport-apt-lax-14", "first-officer", "apt-lax-14", "LAX", ["LHR", "MIA", "ATL"]),
+  row("airport-apt-lax-15", "captain", "apt-lax-15", "LAX", ["KIX", "YUL", "PMI"]),
+  row("airport-apt-lax-16", "check-airman", "apt-lax-16", "LAX", ["CLT", "MIA", "MCO"]),
+  row("airport-apt-lax-17", "first-officer", "apt-lax-17", "LAX", ["YYZ", "GUM", "DAY"]),
+  row("airport-apt-lax-18", "first-officer", "apt-lax-18", "LAX", ["LAS", "BOS", "PHX"]),
+  row("airport-apt-lax-19", "captain", "apt-lax-19", "LAX", ["EYW", "SAN", "LGB"]),
+  row("airport-apt-lax-20", "captain", "apt-lax-20", "LAX", ["EWR", "ORD", "DTW"]),
+  row("airport-apt-dca-2", "chief-pilot", "apt-dca-2", "DCA", ["IAD", "CLT", "ATL"]),
+  row("airport-apt-ont-1", "check-airman", "apt-ont-1", "ONT", ["BUR", "SNA", "OAK"]),
+  row("airport-apt-ord-1", "check-airman", "apt-ord-1", "ORD", ["PIT", "ATL", "DTW"]),
+  row("airport-apt-ord-2", "captain", "apt-ord-2", "ORD", ["ATL", "HOU", "DFW"]),
+  row("airport-apt-ord-3", "check-airman", "apt-ord-3", "ORD", ["PHL", "MSP", "BOS"]),
+  row("airport-apt-ord-4", "check-airman", "apt-ord-4", "ORD", ["STL", "DTW", "MSP"]),
+  row("airport-apt-lax-21", "check-airman", "apt-lax-21", "LAX", ["IAD", "SEA", "ATL"]),
+  row("airport-apt-lax-22", "first-officer", "apt-lax-22", "LAX", ["BUR", "SNA", "ONT"]),
+  row("airport-apt-dca-3", "first-officer", "apt-dca-3", "DCA", ["BWI", "IAD", "ROA"]),
+  row("airport-apt-sfo-1", "captain", "apt-sfo-1", "SFO", ["SJC", "PSP", "LGB"]),
+  row("airport-apt-sfo-2", "check-airman", "apt-sfo-2", "SFO", ["SJC", "OAK", "PDX"]),
+  row("airport-apt-sfo-3", "check-airman", "apt-sfo-3", "SFO", ["LAX", "ATL", "CLT"]),
+  row("airport-apt-bna-1", "captain", "apt-bna-1", "BNA", ["AUS", "PDX", "TPA"]),
+  row("airport-apt-bna-2", "check-airman", "apt-bna-2", "BNA", ["MCO", "IAD", "AUS"]),
+  row("airport-apt-bos-1", "first-officer", "apt-bos-1", "BOS", ["MIA", "BKL", "NEW"]),
+  row("airport-apt-dfw-1", "first-officer", "apt-dfw-1", "DFW", ["DTW", "DAL", "AUS"]),
+  row("airport-apt-dfw-2", "first-officer", "apt-dfw-2", "DFW", ["PIT", "EWR", "JFK"]),
+  row("airport-apt-dfw-3", "trainee", "apt-dfw-3", "DFW", ["CLT", "JFK", "PHL"]),
+  row("airport-apt-dfw-4", "first-officer", "apt-dfw-4", "DFW", ["CLT", "MIA", "ORD"]),
+  row("airport-apt-dfw-5", "trainee", "apt-dfw-5", "DFW", ["DTW", "HOU", "BOS"]),
+  row("airport-apt-fra-1", "check-airman", "apt-fra-1", "FRA", ["MUC", "LHR", "ORY"]),
+  row("airport-apt-fra-2", "check-airman", "apt-fra-2", "FRA", ["CDG", "OSL", "CGN"]),
+  row("airport-apt-fra-3", "first-officer", "apt-fra-3", "FRA", ["AMS", "MAD", "FCO"]),
+  row("airport-apt-fra-4", "chief-pilot", "apt-fra-4", "FRA", ["BCN", "LGW", "MUC"]),
+  row("airport-apt-fra-5", "captain", "apt-fra-5", "FRA", ["ICN", "IST", "BCN"]),
+];
+
 function synth(id: string, rank: Rank, answer: string, photoKey = `${id}-photo`): DealItem {
   return row(id, rank, photoKey, answer, [`${answer} (wrong 1)`, `${answer} (wrong 2)`, `${answer} (wrong 3)`]);
 }
 
-/** Thin at Trainee (3 rows), fuller above: lower-ranks cannot fill a Trainee Trip, nearest-ranks can. 23 rows. */
+/** Thin at Trainee (3 rows), fuller above: a Trainee Trip repeats the 3 questions (higher ranks are never dealt). 23 rows. */
 const THIN_TRAINEE: readonly DealItem[] = [
   ...[1, 2, 3].map((n) => synth(`tt-t${n}`, "trainee", `Thin Trainee Aircraft ${n}`)),
   ...[1, 2, 3, 4, 5, 6].map((n) => synth(`tt-f${n}`, "first-officer", `Thin First Officer Aircraft ${n}`)),
@@ -107,7 +159,7 @@ const THIN_TRAINEE: readonly DealItem[] = [
   ...[1, 2, 3, 4].map((n) => synth(`tt-p${n}`, "chief-pilot", `Thin Chief Pilot Aircraft ${n}`)),
 ];
 
-/** Answers that differ only by case, punctuation and spacing: nearest-ranks deals one of each, lower-ranks does not dedupe. */
+/** Answers that differ only by case, punctuation and spacing: capped-distinct-answer deals one of each, capped does not dedupe. */
 const DUPLICATE_ANSWERS: readonly DealItem[] = [
   synth("da-1", "trainee", "F-16 Fighting Falcon"),
   synth("da-2", "trainee", "f16 fighting falcon"),
@@ -142,7 +194,7 @@ const DUPLICATE_PHOTOS: readonly DealItem[] = [
   synth("dp-16", "chief-pilot", "Solo Chief Pilot Aircraft 16"),
 ];
 
-/** Fewer than 10 distinct photos at any rank: no Trip can be filled; a Trip is shorter than 10. 10 rows, 9 photos. */
+/** Fewer than 10 distinct photos at any rank: every Trip repeats questions to reach 10. 10 rows, 9 photos. */
 const TOO_SMALL: readonly DealItem[] = [
   synth("ts-1", "trainee", "Small Pool Aircraft 1"),
   synth("ts-2", "trainee", "Small Pool Aircraft 2"),
@@ -156,23 +208,83 @@ const TOO_SMALL: readonly DealItem[] = [
   synth("ts-10", "trainee", "Small Pool Aircraft 10", "ts-1-photo"),
 ];
 
+/** Four own-rank questions (a short pool) and two Captain ones a Trainee never sees: the Trip repeats to 10. 6 rows. */
+const SHORT_POOL: readonly DealItem[] = [
+  ...[1, 2, 3, 4].map((n) => synth(`sp-t${n}`, "trainee", `Short Pool Aircraft ${n}`)),
+  ...[1, 2].map((n) => synth(`sp-c${n}`, "captain", `Short Pool Captain Aircraft ${n}`)),
+];
+
+/**
+ * Airport Spotter: the strict repeat differs from a plain repeat. A Trainee holds LAX x2, DFW and BOS, so repeats
+ * first fill DFW and BOS up to two, and only then step the limit to three. One Chief Pilot row is never dealt to a
+ * Trainee (higher ranks are dropped). 5 rows.
+ */
+const AIRPORT_STRICT_REPEAT: readonly DealItem[] = [
+  synth("asr-1", "trainee", "LAX"),
+  synth("asr-2", "trainee", "LAX"),
+  synth("asr-3", "trainee", "DFW"),
+  synth("asr-4", "trainee", "BOS"),
+  synth("asr-5", "chief-pilot", "ORD"),
+];
+
+/**
+ * Precedence (P2): at Captain the own rank holds LAX x3 and four other airports; the Trainee rows are all LAX. The
+ * per-airport limit of 2 blocks the lower ranks (and the third own LAX), so the Trip takes its own-rank
+ * questions before it relaxes the limit. 7 + 4 rows.
+ */
+const AIRPORT_PRECEDENCE: readonly DealItem[] = [
+  ...[1, 2, 3].map((n) => synth(`ap-c${n}`, "captain", "LAX")),
+  synth("ap-c4", "captain", "DFW"),
+  synth("ap-c5", "captain", "ORD"),
+  synth("ap-c6", "captain", "SFO"),
+  synth("ap-c7", "captain", "BOS"),
+  ...[1, 2, 3, 4].map((n) => synth(`ap-t${n}`, "trainee", "LAX")),
+];
+
+/**
+ * Relaxation one step at a time (P3), Airport Spotter only: a Trainee holds LAX x5, DFW x5 and ORD x2 (12 photos). The
+ * strict pass takes 2 + 2 + 2, limit 3 adds LAX and DFW, limit 4 adds the last two: 4 / 4 / 2, never 5 / 3 / 2. A port
+ * that relaxes everything at once deals a different Trip. 12 rows.
+ */
+const AIRPORT_STEP_RELAX: readonly DealItem[] = [
+  ...[1, 2, 3, 4, 5].map((n) => synth(`asx-l${n}`, "trainee", "LAX")),
+  ...[1, 2, 3, 4, 5].map((n) => synth(`asx-d${n}`, "trainee", "DFW")),
+  ...[1, 2].map((n) => synth(`asx-o${n}`, "trainee", "ORD")),
+];
+
+/** Only Chief Pilot rows: every rank below Chief Pilot has nothing at its rank or lower and deals 0 Flights. 3 rows. */
+const ALL_HIGHER: readonly DealItem[] = [1, 2, 3].map((n) => synth(`ah-${n}`, "chief-pilot", `All Higher Aircraft ${n}`));
+
 /** The named pools, in the order they are published. */
 export const DEALER_POOLS: Readonly<Record<string, readonly DealItem[]>> = {
   "military-v1": MILITARY_V1,
   "identifier-v1": IDENTIFIER_V1,
+  "airport-v1": AIRPORT_V1,
   "thin-trainee": THIN_TRAINEE,
   "duplicate-answers": DUPLICATE_ANSWERS,
   "duplicate-photos": DUPLICATE_PHOTOS,
   "too-small": TOO_SMALL,
+  "short-pool": SHORT_POOL,
+  "airport-strict-repeat": AIRPORT_STRICT_REPEAT,
+  "airport-precedence": AIRPORT_PRECEDENCE,
+  "airport-step-relax": AIRPORT_STEP_RELAX,
+  "all-higher": ALL_HIGHER,
+  "empty-pool": [],
 };
 
-export const DEALER_FORMAT = "dealer.v1";
+export const DEALER_FORMAT = "dealer.v2";
 /** The RNG, as the consumer must implement it: FNV-1a 32 over UTF-16 code units seeds xorshift32. */
 export const DEALER_RNG = "fnv1a32-utf16+xorshift32";
+/** The key each policy counts on (`null`: no key). The consumer implements the named function. */
+export const DEALER_POLICY_KEY: Readonly<Record<DealPolicy, string | null>> = {
+  capped: null,
+  "capped-distinct-answer": "dealAnswerKey",
+  "capped-per-airport": "answer",
+};
 
-/** Seeds every rank is dealt with on the two frozen pools. */
+/** Seeds every rank is dealt with on the three frozen pools. */
 const SEEDS = ["trip-1", "trip-2", "trip-3"] as const;
-/** Seed edge cases (empty string, non-ASCII UTF-16), dealt at one rank per policy on `military-v1`. */
+/** Seed edge cases (empty string, non-ASCII UTF-16), dealt at Trainee on each frozen pool under its own policy. */
 const EDGE_SEEDS = ["", "Zürich-✈"] as const;
 
 export type DealerCase = {
@@ -182,11 +294,31 @@ export type DealerCase = {
   readonly rank: Rank;
   readonly seed: string;
   readonly expect: {
-    readonly deck: readonly { readonly itemId: string; readonly choices: readonly string[]; readonly correctIndex: number }[];
+    readonly deck: readonly { readonly itemId: string; readonly choices: readonly string[]; readonly correctIndex: number; readonly repeat: boolean }[];
   };
 };
 
-const POLICIES: readonly DealPolicy[] = ["lower-ranks", "nearest-ranks"];
+const POLICIES: readonly DealPolicy[] = ["capped", "capped-distinct-answer", "capped-per-airport"];
+
+/** The real pools, each dealt under its own Module's policy. */
+const REAL_POOLS: readonly { readonly pool: string; readonly policy: DealPolicy }[] = [
+  { pool: "military-v1", policy: "capped-distinct-answer" },
+  { pool: "identifier-v1", policy: "capped" },
+  { pool: "airport-v1", policy: "capped-per-airport" },
+];
+const SYNTHETIC_POOLS = [
+  "thin-trainee",
+  "duplicate-answers",
+  "duplicate-photos",
+  "too-small",
+  "short-pool",
+  "airport-strict-repeat",
+  "airport-precedence",
+  "all-higher",
+  "empty-pool",
+] as const;
+
+const AIRPORT_ONLY_POOLS = ["airport-step-relax"] as const;
 
 function makeCase(pool: string, policy: DealPolicy, rank: Rank, seed: string): DealerCase {
   const deck = dealTripWithPolicy(policy, DEALER_POOLS[pool] as readonly DealItem[], rank, seed);
@@ -196,18 +328,23 @@ function makeCase(pool: string, policy: DealPolicy, rank: Rank, seed: string): D
     policy,
     rank,
     seed,
-    expect: { deck: deck.map((f) => ({ itemId: f.itemId, choices: [...f.choices], correctIndex: f.correctIndex })) },
+    expect: { deck: deck.map((f) => ({ itemId: f.itemId, choices: [...f.choices], correctIndex: f.correctIndex, repeat: f.repeat })) },
   };
 }
 
 /** Every case, in published order. Expected decks come from `dealTripWithPolicy`. */
 export function dealerCases(): DealerCase[] {
   const cases: DealerCase[] = [];
-  for (const policy of POLICIES) for (const rank of RANKS) for (const seed of SEEDS) cases.push(makeCase("military-v1", policy, rank, seed));
-  for (const policy of POLICIES) for (const seed of EDGE_SEEDS) cases.push(makeCase("military-v1", policy, "trainee", seed));
-  for (const rank of RANKS) for (const seed of SEEDS) cases.push(makeCase("identifier-v1", "lower-ranks", rank, seed));
-  for (const pool of ["thin-trainee", "duplicate-answers", "duplicate-photos", "too-small"]) {
+  for (const { pool, policy } of REAL_POOLS) {
+    for (const rank of RANKS) for (const seed of SEEDS) cases.push(makeCase(pool, policy, rank, seed));
+    for (const seed of EDGE_SEEDS) cases.push(makeCase(pool, policy, "trainee", seed));
+  }
+  for (const pool of SYNTHETIC_POOLS) {
     for (const policy of POLICIES) for (const rank of RANKS) cases.push(makeCase(pool, policy, rank, "trip-1"));
+  }
+  // Airport-only synthetic pools: Trainee over every seed, under `capped-per-airport` alone.
+  for (const pool of AIRPORT_ONLY_POOLS) {
+    for (const seed of SEEDS) cases.push(makeCase(pool, "capped-per-airport", "trainee", seed));
   }
   return cases;
 }
@@ -219,15 +356,15 @@ function moduleFor(policy: DealPolicy): ModuleId {
   return found;
 }
 
-/** Coverage published for a pool under a policy: Flights a Trip would hold per rank (`tripCoverage`, capped at 10). */
-function coverageFor(pool: string, policy: DealPolicy): { pool: string; policy: DealPolicy; perRank: Record<Rank, number> } {
+/** Coverage published for a real pool under its own policy: `tripCoverage` per rank. */
+function coverageFor(pool: string, policy: DealPolicy): { pool: string; policy: DealPolicy; perRank: Record<Rank, RankCoverage> } {
   return { pool, policy, perRank: tripCoverage(moduleFor(policy), DEALER_POOLS[pool] as readonly DealItem[]) };
 }
 
 /**
- * The published dealer contract (`contracts/dealer.v1.json`): format, RNG, Trip constants, the policy per dealt
- * Module, the pools, the golden cases and the coverage of `military-v1` under both policies. Stable key order,
- * 2-space indent, LF, one trailing newline.
+ * The published dealer contract (`contracts/dealer.v2.json`): format, RNG, Trip constants, the policy per dealt
+ * Module and the key each policy counts, the pools, the golden cases and the coverage of the three real pools under
+ * their own policy. Stable key order, 2-space indent, LF, one trailing newline.
  */
 export function renderDealerJson(): string {
   const dealer = {
@@ -235,7 +372,9 @@ export function renderDealerJson(): string {
     rng: DEALER_RNG,
     flightsPerTrip: FLIGHTS_PER_TRIP,
     maxFlightsAtOwnRank: MAX_FLIGHTS_AT_OWN_RANK,
+    maxFlightsPerAirport: MAX_FLIGHTS_PER_AIRPORT,
     modulePolicy: Object.fromEntries(MODULE_IDS.flatMap((id) => (DEAL_POLICY[id] ? [[id, DEAL_POLICY[id]]] : []))),
+    policyKey: DEALER_POLICY_KEY,
     pools: Object.fromEntries(
       Object.entries(DEALER_POOLS).map(([name, items]) => [
         name,
@@ -243,7 +382,7 @@ export function renderDealerJson(): string {
       ]),
     ),
     cases: dealerCases(),
-    coverage: POLICIES.map((policy) => coverageFor("military-v1", policy)),
+    coverage: REAL_POOLS.map(({ pool, policy }) => coverageFor(pool, policy)),
   };
   return `${JSON.stringify(dealer, null, 2)}\n`;
 }

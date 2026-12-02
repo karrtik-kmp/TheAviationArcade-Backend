@@ -8,7 +8,7 @@ import { adminAudit, contentImports, contentItems } from "../db/schema.js";
 import type { ContentImportRow } from "../db/schema.js";
 import { militaryCardKey } from "../rules/clipper-cards.js";
 import { DEAL_POLICY, tripCoverage } from "../rules/dealer.js";
-import type { DealPolicy } from "../rules/dealer.js";
+import type { DealPolicy, RankCoverage } from "../rules/dealer.js";
 import { GRID_DEAL_POLICY, gridCoverage } from "../rules/grid-draw.js";
 import type { GridPolicy } from "../rules/grid-draw.js";
 import type { ModuleId } from "../rules/modules.js";
@@ -324,12 +324,14 @@ export class ContentService {
   }
 
   /**
-   * How many Flights a Trip at each rank would hold for the module's APPROVED items (natural id order),
-   * optionally restricted to `itemIds`. An id the module does not store at all is 422 `unknown_item_ids`; a
+   * What a Trip at each rank would hold for the module's APPROVED items (natural id order), optionally restricted to
+   * `itemIds`: `flights` (10, or 0 when nothing can be dealt), `distinct` (different questions; below 10 the Trip repeats) and
+   * `constraintHeld` (false when the per-airport or distinct-answer limit had to relax). Code Search boards: `flights = distinct
+   * = boards`, never repeated, `constraintHeld` true. An id the module does not store at all is 422 `unknown_item_ids`; a
    * stored id that is not approved is simply not counted. The caller has checked that the module has a
    * DEAL_POLICY. Repeated ids count once.
    */
-  async tripCoverage(module: ModuleId, itemIds?: readonly string[]): Promise<{ module: ModuleId; policy: DealPolicy | GridPolicy; flightsPerTrip: number; ranks: { rank: Rank; dealable: number }[] }> {
+  async tripCoverage(module: ModuleId, itemIds?: readonly string[]): Promise<{ module: ModuleId; policy: DealPolicy | GridPolicy; flightsPerTrip: number; ranks: ({ rank: Rank } & RankCoverage)[] }> {
     const choicePolicy = Object.hasOwn(DEAL_POLICY, module) ? DEAL_POLICY[module] : undefined;
     const gridPolicy = Object.hasOwn(GRID_DEAL_POLICY, module) ? GRID_DEAL_POLICY[module] : undefined;
     const policy = choicePolicy ?? gridPolicy;
@@ -355,7 +357,7 @@ export class ContentService {
         this.logger.warn(`trip coverage for ${module}: ${counted.length - boards.length} approved row(s) are not valid boards for their rank and were left out`);
       }
       const perRank = gridCoverage(boards);
-      return { module, policy: gridPolicy, flightsPerTrip: FLIGHTS_PER_TRIP, ranks: RANKS.map((rank) => ({ rank, dealable: perRank[rank] })) };
+      return { module, policy: gridPolicy, flightsPerTrip: FLIGHTS_PER_TRIP, ranks: RANKS.map((rank) => ({ rank, flights: perRank[rank], distinct: perRank[rank], constraintHeld: true })) };
     }
     const pool = counted.flatMap((r) => {
       const item = rowToDealItem(r);
@@ -365,7 +367,7 @@ export class ContentService {
       this.logger.warn(`trip coverage for ${module}: ${counted.length - pool.length} approved row(s) have a malformed payload and were left out`);
     }
     const perRank = tripCoverage(module, pool);
-    return { module, policy: policy as DealPolicy, flightsPerTrip: FLIGHTS_PER_TRIP, ranks: RANKS.map((rank) => ({ rank, dealable: perRank[rank] })) };
+    return { module, policy: policy as DealPolicy, flightsPerTrip: FLIGHTS_PER_TRIP, ranks: RANKS.map((rank) => ({ rank, ...perRank[rank] })) };
   }
 
   /** The module's items as an xlsx in the client's column wording, natural id order. */

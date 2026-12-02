@@ -174,15 +174,16 @@ describe("Code Search trip coverage", () => {
     expect(res.body.module).toBe(MODULE);
     expect(res.body.policy).toBe("grid-draw.v1");
     expect(res.body.flightsPerTrip).toBe(10);
-    expect(res.body.ranks).toEqual(RANK_IDS.map((rank) => ({ rank, dealable: 10 })));
+    expect(res.body.ranks).toEqual(RANK_IDS.map((rank) => ({ rank, flights: 10, distinct: 10, constraintHeld: true })));
   });
 
   it("counts only the listed ids, and fewer than ten boards at a rank is below 10", async () => {
     await importSample();
     const res = await coverage({ itemIds: TRAINEE_IDS.slice(0, 7) });
     expect(res.status).toBe(200);
-    expect(res.body.ranks.map((r: { dealable: number }) => r.dealable)).toEqual([7, 0, 0, 0, 0]);
-    expect((await coverage({ itemIds: TRAINEE_IDS })).body.ranks[0].dealable).toBe(10);
+    expect(res.body.ranks.map((r: { flights: number }) => r.flights)).toEqual([7, 0, 0, 0, 0]);
+    expect(res.body.ranks.map((r: { distinct: number }) => r.distinct)).toEqual([7, 0, 0, 0, 0]); // short boards stay client mode: no repeats
+    expect((await coverage({ itemIds: TRAINEE_IDS })).body.ranks[0].flights).toBe(10);
     const unknown = await coverage({ itemIds: ["CS-TR-9999"] });
     expect(unknown.status).toBe(422);
     expect(unknown.body.error.code).toBe("unknown_item_ids");
@@ -193,20 +194,20 @@ describe("Code Search trip coverage", () => {
     const id = TRAINEE_IDS[0] as string;
     const retired = await request(server).post(`${BASE}/items/${id}/retire`).set(staff).send({ version: 1 });
     expect(retired.status).toBe(200);
-    expect((await coverage()).body.ranks[0].dealable).toBe(10); // 11 left
-    expect((await coverage({ itemIds: TRAINEE_IDS })).body.ranks[0].dealable).toBe(10); // 11 left, capped
-    expect((await coverage({ itemIds: TRAINEE_IDS.slice(0, 3) })).body.ranks[0].dealable).toBe(2);
+    expect((await coverage()).body.ranks[0].flights).toBe(10); // 11 left
+    expect((await coverage({ itemIds: TRAINEE_IDS })).body.ranks[0].flights).toBe(10); // 11 left, capped
+    expect((await coverage({ itemIds: TRAINEE_IDS.slice(0, 3) })).body.ranks[0].flights).toBe(2);
     // Garbage that passed no importer (a direct write): left out, not an error.
     await sql.query(
       `INSERT INTO content_items (module, id, rank, status, source, data, version, created_at, updated_at, updated_by, created_by)
        VALUES ('code-search', 'CS-TR-9999', 'trainee', 'approved', 'client_sheet', '{"letters":"x"}'::jsonb, 1, now(), now(), 'test', 'test')`,
     );
-    expect((await coverage({ itemIds: ["CS-TR-9999"] })).body.ranks[0].dealable).toBe(0);
+    expect((await coverage({ itemIds: ["CS-TR-9999"] })).body.ranks[0].flights).toBe(0);
   });
 
   it("an empty module answers 0 at every rank", async () => {
     const res = await coverage();
     expect(res.status).toBe(200);
-    expect(res.body.ranks.every((r: { dealable: number }) => r.dealable === 0)).toBe(true);
+    expect(res.body.ranks.every((r: { flights: number; distinct: number; constraintHeld: boolean }) => r.flights === 0 && r.distinct === 0 && r.constraintHeld)).toBe(true);
   });
 });

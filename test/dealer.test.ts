@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
 import { militaryMapping } from "../src/content/modules/military.js";
 import { readFirstSheet } from "../src/content/xlsx.js";
-import { FLIGHTS_PER_TRIP, MAX_FLIGHTS_AT_OWN_RANK, RANK_CATALOG } from "../src/rules/catalog.js";
+import { FLIGHTS_PER_TRIP, MAX_FLIGHTS_AT_OWN_RANK, MAX_FLIGHTS_PER_AIRPORT, RANK_CATALOG } from "../src/rules/catalog.js";
 import { militaryCardKey } from "../src/rules/clipper-cards.js";
 import {
   DEAL_POLICY,
@@ -18,15 +18,18 @@ import {
   type DealItem,
   type DealPolicy,
   type DealtFlight,
+  type RankCoverage,
 } from "../src/rules/dealer.js";
 import { MODULE_IDS, type ModuleId } from "../src/rules/modules.js";
 import { DEALER_POOLS, dealerCases, renderDealerJson } from "./dealer-cases.js";
 import { RANKS, rankIndex, type Rank } from "../src/rules/ranks.js";
 
-// Mirrors Unity MilitaryMockDeckTests and InProcessMockDeckParityTests (names kept aligned), on in-memory pools.
+// Dealer contract v2. Mirrors Unity MilitaryMockDeckTests and InProcessMockDeckParityTests (names kept aligned),
+// on in-memory pools, plus the user's rulings of 2026-12-02 (P1-P4, D5, hard cap, Airport Spotter).
 
 const MILITARY = "aircraft-identifier-military" as const;
 const COMMERCIAL = "identifier" as const;
+const AIRPORT = "airport-spotter" as const;
 
 function item(id: string, rank: Rank, answer: string, photoKey = `photo-${id}`): DealItem {
   return { id, rank, photoKey, answer, wrong: [`${id}-w1`, `${id}-w2`, `${id}-w3`] };
@@ -53,6 +56,18 @@ function indexedPool(ranks: readonly number[]): DealItem[] {
 const byId = (pool: readonly DealItem[]) => new Map(pool.map((p) => [p.id, p]));
 const seeds = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix}-${i}`);
 const flat = (deck: readonly DealtFlight[]) => deck.map((f) => `${f.itemId}:${f.correctIndex}:${f.choices.join(",")}`).join("/");
+const distinctIds = (deck: readonly DealtFlight[]) => new Set(deck.map((f) => f.itemId)).size;
+const answersOf = (pool: readonly DealItem[], deck: readonly DealtFlight[]) => {
+  const by = byId(pool);
+  return deck.map((f) => (by.get(f.itemId) as DealItem).answer);
+};
+const countBy = (values: readonly string[]) => {
+  const out = new Map<string, number>();
+  for (const v of values) out.set(v, (out.get(v) ?? 0) + 1);
+  return out;
+};
+/** The dealable questions at the pilot's rank or below: what a Trip can draw on. */
+const ownAndLower = (pool: readonly DealItem[], rank: Rank) => pool.filter((p) => rankIndex(p.rank) <= rankIndex(rank));
 
 // ---- the client's Military sheet, when the docs folder is present ----
 
@@ -139,22 +154,26 @@ describe("dealAnswerKey: byte-exact port of MilitaryContent.NormalizeAnswer", ()
   });
 });
 
-describe("Military dealer (nearest-ranks): MilitaryMockDeckTests", () => {
-  it.skipIf(!haveSheet)("Every_rank_gets_ten_distinct_photos_and_answers (client sheet, 31 rows)", () => {
+describe("Military dealer (capped-distinct-answer): MilitaryMockDeckTests", () => {
+  it.skipIf(!haveSheet)("Every_rank_gets_ten_flights_with_distinct_photos_and_answers_where_the_pool_allows (client sheet)", () => {
+    const by = byId(sheetPool);
     for (const rank of RANKS) {
+      const reachable = ownAndLower(sheetPool, rank);
+      const expected = Math.min(FLIGHTS_PER_TRIP, new Set(reachable.map((p) => p.photoKey)).size);
       for (const seed of seeds(`dev-mock-mil-${rank}`, 25)) {
         const deck = dealTrip(MILITARY, sheetPool, rank, seed);
-        const by = byId(sheetPool);
         expect(deck, rank).toHaveLength(FLIGHTS_PER_TRIP);
-        expect(new Set(deck.map((f) => by.get(f.itemId)?.photoKey)).size, rank).toBe(FLIGHTS_PER_TRIP);
-        expect(new Set(deck.map((f) => dealAnswerKey(by.get(f.itemId)?.answer ?? ""))).size, rank).toBe(FLIGHTS_PER_TRIP);
+        const unique = deck.filter((f) => !f.repeat);
+        expect(unique, rank).toHaveLength(expected);
+        expect(new Set(unique.map((f) => by.get(f.itemId)?.photoKey)).size, rank).toBe(unique.length);
+        expect(new Set(unique.map((f) => dealAnswerKey(by.get(f.itemId)?.answer ?? ""))).size, rank).toBe(unique.length);
       }
     }
   });
 
   it("Every_rank_gets_ten_distinct_photos_and_answers (synthetic pool)", () => {
     const pool = evenPool(4);
-    for (const rank of RANKS) {
+    for (const rank of RANKS.slice(2)) {
       for (const seed of seeds("dev-mock-mil", 25)) {
         const deck = dealTrip(MILITARY, pool, rank, seed);
         const by = byId(pool);
@@ -165,38 +184,30 @@ describe("Military dealer (nearest-ranks): MilitaryMockDeckTests", () => {
     }
   });
 
-  it("Own_rank_comes_first_and_thin_ranks_fill_from_higher_ranks_too", () => {
-    const pool = [...RANKS.flatMap((rank, r) => Array.from({ length: r === 0 ? 4 : 8 }, (_, i) => item(`${rank}-${i}`, rank, `${rank} ${i}`)))];
+  it("Own_rank_comes_first_up_to_six_and_the_rest_fills_from_lower_ranks_only", () => {
+    const pool = evenPool(8);
     const by = byId(pool);
-    for (const rank of RANKS) {
-      const own = pool.filter((p) => p.rank === rank).length;
-      const deck = dealTrip(MILITARY, pool, rank, `dev-mock-mil-rank-${rank}`);
-      expect(deck.filter((f) => by.get(f.itemId)?.rank === rank).length, rank).toBe(Math.min(own, FLIGHTS_PER_TRIP));
+    for (const rank of RANKS.slice(1)) {
+      for (const seed of seeds(`dev-mock-mil-rank-${rank}`, 20)) {
+        const levels = dealTrip(MILITARY, pool, rank, seed).map((f) => rankIndex(by.get(f.itemId)?.rank as Rank));
+        expect(Math.max(...levels), seed).toBeLessThanOrEqual(rankIndex(rank));
+        expect(levels.filter((l) => l === rankIndex(rank)), seed).toHaveLength(MAX_FLIGHTS_AT_OWN_RANK);
+      }
     }
-    const trainee = dealTrip(MILITARY, pool, "trainee", "dev-mock-mil-thin");
-    expect(trainee.filter((f) => rankIndex(by.get(f.itemId)?.rank as Rank) > 0).length).toBeGreaterThan(0);
   });
 
-  it("Fill_prefers_the_nearest_ranks", () => {
-    const pool = evenPool(3);
-    const by = byId(pool);
-    const deck = dealTrip(MILITARY, pool, "captain", "dev-mock-mil-near");
-    const levels = deck.map((f) => by.get(f.itemId)?.rank);
-    expect(levels.filter((l) => l === "captain")).toHaveLength(3);
-    expect(levels.filter((l) => l === "first-officer")).toHaveLength(3);
-    expect(levels.filter((l) => l === "check-airman")).toHaveLength(3);
-    expect(levels.filter((l) => l === "trainee" || l === "chief-pilot")).toHaveLength(1);
-  });
-
-  it("A_repeated_correct_answer_is_asked_at_most_once_per_trip", () => {
+  it("A_repeated_correct_answer_is_asked_once_per_trip_until_the_pool_runs_out_of_other_answers", () => {
     const pool = Array.from({ length: 12 }, (_, i) => item(`d${i}`, "trainee", i < 4 ? "Eurofighter Typhoon" : `Aircraft ${i}`));
     pool[1] = item("d1", "trainee", "eurofighter  TYPHOON.");
     for (const seed of seeds("dev-mock-mil-dup", 20)) {
       const deck = dealTrip(MILITARY, pool, "trainee", seed);
-      expect(deck, "12 questions hold only 9 distinct answers").toHaveLength(9);
-      const by = byId(pool);
-      const keys = deck.map((f) => dealAnswerKey(by.get(f.itemId)?.answer ?? ""));
-      expect(new Set(keys).size).toBe(keys.length);
+      // 12 questions hold only 9 distinct answers: the nine come first (limit 1), then the limit relaxes to 2 for the tenth.
+      expect(deck).toHaveLength(FLIGHTS_PER_TRIP);
+      expect(distinctIds(deck)).toBe(10);
+      const keys = countBy(deck.map((f) => dealAnswerKey(byId(pool).get(f.itemId)?.answer ?? "")));
+      expect(keys.get("eurofightertyphoon")).toBe(2);
+      expect([...keys.values()].filter((n) => n === 1)).toHaveLength(8);
+      expect(tripCoverage(MILITARY, pool).trainee).toEqual({ flights: 10, distinct: 10, constraintHeld: false });
     }
   });
 
@@ -246,7 +257,7 @@ describe("Military dealer (nearest-ranks): MilitaryMockDeckTests", () => {
   });
 });
 
-describe("Commercial dealer (lower-ranks): InProcessMockDeckParityTests", () => {
+describe("Commercial dealer (capped): InProcessMockDeckParityTests", () => {
   const pool = evenPool(20);
   const by = byId(pool);
   const levelOf = (f: DealtFlight) => rankIndex(by.get(f.itemId)?.rank as Rank);
@@ -301,20 +312,146 @@ describe("Commercial dealer (lower-ranks): InProcessMockDeckParityTests", () => 
     expect(fingerprint("dev-mock-seed")).toBe(fingerprint("dev-mock-seed"));
     expect(new Set(seeds("dev-mock-seed", 64).map(fingerprint)).size).toBeGreaterThan(1);
   });
+});
 
-  it("a pool thin below the rank tops up from the rank itself (own rank past six)", () => {
-    const thin = [...Array.from({ length: 12 }, (_, i) => item(`c${i}`, "captain", `Captain ${i}`)), item("t0", "trainee", "Trainee 0")];
-    const thinBy = byId(thin);
-    const deck = dealTrip(COMMERCIAL, thin, "captain", "thin");
-    expect(deck).toHaveLength(FLIGHTS_PER_TRIP);
-    expect(deck.filter((f) => thinBy.get(f.itemId)?.rank === "captain")).toHaveLength(9);
+describe("v1 reproduction: capped is v1's lower-ranks rule whenever the old Trip held 10", () => {
+  type Frozen = { name: string; pool: string; rank: Rank; seed: string; deck: { itemId: string; choices: string[]; correctIndex: number }[] };
+  const frozen = (JSON.parse(readFileSync(new URL("./fixtures/dealer-v1-identifier-decks.json", import.meta.url), "utf8")) as { cases: Frozen[] }).cases;
+
+  it("the frozen v1 decks cover every identifier-v1 case and the full synthetic v1 decks", () => {
+    expect(frozen.filter((c) => c.pool === "identifier-v1")).toHaveLength(RANKS.length * 3);
+    expect(frozen.length).toBeGreaterThanOrEqual(RANKS.length * 3 + 9);
+    expect(frozen.every((c) => c.deck.length === FLIGHTS_PER_TRIP)).toBe(true);
+  });
+
+  it("dealTripWithPolicy(capped) reproduces every v1 deck exactly, with repeat false on every Flight", () => {
+    for (const c of frozen) {
+      const deck = dealTripWithPolicy("capped", DEALER_POOLS[c.pool] as DealItem[], c.rank, c.seed);
+      expect(
+        deck.map((f) => ({ itemId: f.itemId, choices: [...f.choices], correctIndex: f.correctIndex })),
+        c.name,
+      ).toEqual(c.deck);
+      expect(
+        deck.every((f) => f.repeat === false),
+        c.name,
+      ).toBe(true);
+    }
   });
 });
 
-describe("ASSUMPTION: C13/J8 behaviour, pinned to Unity today (a product ruling may change it)", () => {
-  it("ASSUMPTION: Military deals higher ranks, nearest first, and ties go to the lower rank", () => {
-    // Own rank captain has 2 items; every other rank has 4. Ten Flights: 2 own, then both distance-1 ranks
-    // (first-officer below, check-airman ABOVE: 8 items) fill the rest, and the farther ranks are not reached.
+describe("ruling tests: hard cap, D5, P1-P4 (user 2026-12-02)", () => {
+  it("hard cap (OI-33/C13): no dealt game ever deals a rank above the pilot's, and own rank is at most 6 when lower ranks can fill", () => {
+    const pool = evenPool(12);
+    const by = byId(pool);
+    for (const moduleId of [COMMERCIAL, MILITARY, AIRPORT] as const) {
+      for (const rank of RANKS) {
+        for (const seed of seeds(`cap-${moduleId}`, 15)) {
+          const levels = dealTrip(moduleId, pool, rank, seed).map((f) => rankIndex(by.get(f.itemId)?.rank as Rank));
+          expect(levels, `${moduleId} ${rank}`).toHaveLength(FLIGHTS_PER_TRIP);
+          expect(Math.max(...levels), `${moduleId} ${rank} ${seed}`).toBeLessThanOrEqual(rankIndex(rank));
+          if (rank !== "trainee") expect(levels.filter((l) => l === rankIndex(rank)).length, `${moduleId} ${rank} ${seed}`).toBeLessThanOrEqual(MAX_FLIGHTS_AT_OWN_RANK);
+        }
+      }
+    }
+  });
+
+  it("D5: where the own rank and below hold fewer than 10 questions, the Trip repeats to 10 Flights, in every game", () => {
+    const pool = [...Array.from({ length: 4 }, (_, i) => item(`t${i}`, "trainee", `ABC${i}`.replace(/\d/, "XYZ"[i] ?? "Q"))), item("hi", "captain", "ZZZ")];
+    for (const moduleId of [COMMERCIAL, MILITARY, AIRPORT] as const) {
+      for (const seed of seeds("d5", 20)) {
+        const deck = dealTrip(moduleId, pool, "trainee", seed);
+        expect(deck, moduleId).toHaveLength(FLIGHTS_PER_TRIP);
+        expect(distinctIds(deck), moduleId).toBe(4);
+        expect(deck.filter((f) => f.repeat), moduleId).toHaveLength(6);
+        expect(deck.map((f) => f.itemId), moduleId).not.toContain("hi");
+      }
+    }
+  });
+
+  it("P1: when the lower ranks cannot fill the Trip, the own rank tops up past 6 before any repeat", () => {
+    const thin = [...Array.from({ length: 12 }, (_, i) => item(`c${i}`, "captain", `Captain ${i}`)), item("t0", "trainee", "Trainee 0")];
+    const thinBy = byId(thin);
+    for (const moduleId of [COMMERCIAL, MILITARY]) {
+      for (const seed of seeds("p1", 20)) {
+        const deck = dealTrip(moduleId, thin, "captain", seed);
+        expect(deck, moduleId).toHaveLength(FLIGHTS_PER_TRIP);
+        expect(deck.filter((f) => thinBy.get(f.itemId)?.rank === "captain"), moduleId).toHaveLength(9);
+        expect(deck.some((f) => f.repeat), moduleId).toBe(false);
+      }
+    }
+  });
+
+  it("P1: Aircraft Identifier Trainee stays at ten different own-rank Flights when the Trainee pool holds them", () => {
+    const pool = evenPool(12);
+    for (const seed of seeds("p1-trainee", 20)) {
+      const deck = dealTrip(COMMERCIAL, pool, "trainee", seed);
+      expect(distinctIds(deck)).toBe(FLIGHTS_PER_TRIP);
+      expect(deck.some((f) => f.repeat)).toBe(false);
+    }
+  });
+
+  it("P2 (Airport Spotter): the per-airport limit wins over the own-rank 6, so the Trip takes more own-rank questions before a lower one that would break it", () => {
+    const codes = ["LAX", "DFW", "ORD", "SFO", "BOS", "DEN", "SEA", "ATL", "MIA"];
+    const pool = [...codes.map((code, i) => item(`own${i}`, "captain", code)), ...Array.from({ length: 8 }, (_, i) => item(`low${i}`, "trainee", "LAX"))];
+    // Own rank: 9 airports, one each. Lower rank: 8 questions, all LAX. LAX is capped at 2, so at most 1 lower LAX can join the own LAX.
+    const by = byId(pool);
+    for (const seed of seeds("p2-airport", 30)) {
+      const result = dealTrip(AIRPORT, pool, "captain", seed);
+      expect(result).toHaveLength(FLIGHTS_PER_TRIP);
+      expect(countBy(answersOf(pool, result)).get("LAX") ?? 0, seed).toBeLessThanOrEqual(MAX_FLIGHTS_PER_AIRPORT);
+      expect(result.some((f) => f.repeat), seed).toBe(false);
+      expect(result.filter((f) => by.get(f.itemId)?.rank === "captain").length, seed).toBeGreaterThanOrEqual(8);
+    }
+    expect(
+      seeds("p2-airport", 30).some((s) => dealTrip(AIRPORT, pool, "captain", s).filter((f) => f.itemId.startsWith("own")).length > MAX_FLIGHTS_AT_OWN_RANK),
+    ).toBe(true);
+  });
+
+  it("P2 (Military): the distinct-answer rule wins over the own-rank 6: the Trip takes a 7th own-rank question before a lower-rank duplicate answer", () => {
+    const pool = [
+      ...Array.from({ length: 9 }, (_, i) => item(`own${i}`, "captain", `Own Aircraft ${i}`)),
+      ...Array.from({ length: 8 }, (_, i) => item(`low${i}`, "first-officer", "One Shared Lower Answer")),
+    ];
+    for (const seed of seeds("p2-mil", 30)) {
+      const deck = dealTrip(MILITARY, pool, "captain", seed);
+      expect(deck).toHaveLength(FLIGHTS_PER_TRIP);
+      const lower = deck.filter((f) => f.itemId.startsWith("low"));
+      expect(lower, seed).toHaveLength(1); // the shared answer is dealt once, never twice
+      expect(deck.filter((f) => f.itemId.startsWith("own")), seed).toHaveLength(9); // the own rank passed 6
+      expect(deck.some((f) => f.repeat), seed).toBe(false);
+    }
+  });
+
+  it("P3: when the limit must relax it relaxes one step at a time (3 per airport, then 4), never all at once", () => {
+    const pool = [
+      ...Array.from({ length: 5 }, (_, i) => item(`lax${i}`, "trainee", "LAX")),
+      ...Array.from({ length: 5 }, (_, i) => item(`dfw${i}`, "trainee", "DFW")),
+      ...Array.from({ length: 2 }, (_, i) => item(`ord${i}`, "trainee", "ORD")),
+    ];
+    for (const seed of seeds("p3", 30)) {
+      const deck = dealTrip(AIRPORT, pool, "trainee", seed);
+      expect(deck).toHaveLength(FLIGHTS_PER_TRIP);
+      expect(deck.some((f) => f.repeat)).toBe(false);
+      const counts = countBy(answersOf(pool, deck));
+      expect(counts.get("LAX"), seed).toBe(4);
+      expect(counts.get("DFW"), seed).toBe(4);
+      expect(counts.get("ORD"), seed).toBe(2);
+    }
+    const coverage = tripCoverage(AIRPORT, pool);
+    expect(coverage.trainee).toEqual({ flights: 10, distinct: 10, constraintHeld: false });
+  });
+
+  it("P4: a repeat may come straight after its original (no spacing rule)", () => {
+    const one = [item("only", "trainee", "LAX")];
+    const deck = dealTrip(AIRPORT, one, "trainee", "p4");
+    expect(deck.map((f) => f.itemId)).toEqual(Array(10).fill("only"));
+    expect(deck.map((f) => f.repeat)).toEqual([false, ...Array(9).fill(true)]);
+    // And on a larger short pool an adjacent repeat shows up for some seed.
+    const pool = evenPool(1).slice(0, 2);
+    expect(seeds("p4", 40).some((s) => dealTrip(COMMERCIAL, pool, "chief-pilot", s).some((f, i, all) => i > 0 && f.itemId === all[i - 1]?.itemId))).toBe(true);
+  });
+
+  it("Military never deals a higher rank (replaces the ASSUMPTION that Military filled from higher ranks)", () => {
     const pool = [
       ...Array.from({ length: 2 }, (_, i) => item(`cap${i}`, "captain", `Captain ${i}`)),
       ...Array.from({ length: 4 }, (_, i) => item(`fo${i}`, "first-officer", `FO ${i}`)),
@@ -323,43 +460,99 @@ describe("ASSUMPTION: C13/J8 behaviour, pinned to Unity today (a product ruling 
       ...Array.from({ length: 4 }, (_, i) => item(`cp${i}`, "chief-pilot", `Chief ${i}`)),
     ];
     const by = byId(pool);
-    const ranks = (seed: string) => dealTrip(MILITARY, pool, "captain", seed).map((f) => by.get(f.itemId)?.rank);
-    for (const seed of seeds("tie", 20)) {
-      const dealt = ranks(seed);
-      expect(dealt.filter((r) => r === "captain")).toHaveLength(2);
-      expect(dealt.filter((r) => r === "first-officer")).toHaveLength(4); // distance 1, lower
-      expect(dealt.filter((r) => r === "check-airman")).toHaveLength(4); // distance 1, HIGHER rank dealt
-      expect(dealt.filter((r) => r === "trainee" || r === "chief-pilot")).toHaveLength(0);
+    for (const seed of seeds("never-higher", 30)) {
+      const deck = dealTrip(MILITARY, pool, "captain", seed);
+      const ranks = deck.map((f) => by.get(f.itemId)?.rank);
+      expect(ranks.some((r) => r === "check-airman" || r === "chief-pilot"), seed).toBe(false);
+      expect(deck).toHaveLength(FLIGHTS_PER_TRIP);
+      // 2 + 4 + 4 distinct questions at the rank or below: exactly 10, so no repeats.
+      expect(distinctIds(deck)).toBe(10);
     }
-    // Tie at the cut: own 0, distance 1 has 6 + 6, a Trip takes 10 -> all 6 of the lower rank first, then 4 higher.
-    const tie = [
-      ...Array.from({ length: 6 }, (_, i) => item(`fo${i}`, "first-officer", `FO ${i}`)),
-      ...Array.from({ length: 6 }, (_, i) => item(`ca${i}`, "check-airman", `CA ${i}`)),
-    ];
-    const tieBy = byId(tie);
-    for (const seed of seeds("tie2", 20)) {
-      const dealt = dealTrip(MILITARY, tie, "captain", seed).map((f) => tieBy.get(f.itemId)?.rank);
-      expect(dealt.filter((r) => r === "first-officer")).toHaveLength(6);
-      expect(dealt.filter((r) => r === "check-airman")).toHaveLength(4);
+  });
+});
+
+describe("repeat rounds", () => {
+  it("repeat marks the second and later occurrence of an itemId in deck order, and the first is never a repeat", () => {
+    const pool = evenPool(1).slice(0, 3);
+    for (const seed of seeds("rep", 20)) {
+      const deck = dealTrip(COMMERCIAL, pool, "chief-pilot", seed);
+      const seen = new Set<string>();
+      for (const f of deck) {
+        expect(f.repeat, seed).toBe(seen.has(f.itemId));
+        seen.add(f.itemId);
+      }
     }
   });
 
-  it("ASSUMPTION: Military has no own-rank cap of 6 (all ten Flights can be the own rank)", () => {
-    const pool = evenPool(12);
-    const by = byId(pool);
-    for (const seed of seeds("nocap", 10)) {
-      const dealt = dealTrip(MILITARY, pool, "captain", seed).map((f) => by.get(f.itemId)?.rank);
-      expect(dealt.filter((r) => r === "captain")).toHaveLength(FLIGHTS_PER_TRIP);
+  it("the strict-then-relaxed repeat keeps the airport cap where it can: Trainee LAX x2, DFW x1, BOS x1", () => {
+    const pool = DEALER_POOLS["airport-strict-repeat"] as DealItem[];
+    for (const seed of seeds("strict-repeat", 20)) {
+      const deck = dealTrip(AIRPORT, pool, "trainee", seed);
+      expect(deck).toHaveLength(FLIGHTS_PER_TRIP);
+      expect(deck.map((f) => f.itemId)).not.toContain("asr-5"); // the Chief Pilot row is higher: dropped
+      const airports = countBy(answersOf(pool, deck));
+      // DFW and BOS fill up to the cap first, then everything steps to 3, then LAX alone to 4: not 4/4/2.
+      // The 10th Flight goes to whichever picked item comes first in pick order, so only the multiset is fixed.
+      expect([...airports.values()].sort()).toEqual([3, 3, 4]);
+      expect(deck.filter((f) => !f.repeat)).toHaveLength(4);
     }
-    // The commercial rule, on the same pool, stops at the cap and goes below.
-    const commercial = dealTrip(COMMERCIAL, pool, "captain", "nocap").map((f) => by.get(f.itemId)?.rank);
-    expect(commercial.filter((r) => r === "captain")).toHaveLength(MAX_FLIGHTS_AT_OWN_RANK);
+    expect(tripCoverage(AIRPORT, pool).trainee).toEqual({ flights: 10, distinct: 4, constraintHeld: true });
   });
 
+  it("an item is repeated only after the limit that stops it is raised: Military Trainee repeats each of its 5 answers twice", () => {
+    const pool = DEALER_POOLS["military-v1"] as DealItem[];
+    for (const seed of seeds("mil-trainee", 20)) {
+      const deck = dealTrip(MILITARY, pool, "trainee", seed);
+      expect(deck).toHaveLength(FLIGHTS_PER_TRIP);
+      expect([...countBy(deck.map((f) => f.itemId)).values()]).toEqual([2, 2, 2, 2, 2]);
+    }
+  });
+
+  it("P5 (ruling 2026-12-02): repeats are spread evenly, least-shown first: Airport Trainee deals its 4 photos {3,3,2,2} times, 5 LAX and 5 DFW", () => {
+    const pool = DEALER_POOLS["airport-v1"] as DealItem[];
+    for (const seed of seeds("p5-airport", 60)) {
+      const deck = dealTrip(AIRPORT, pool, "trainee", seed);
+      expect(deck).toHaveLength(FLIGHTS_PER_TRIP);
+      const perItem = [...countBy(deck.map((f) => f.itemId)).values()].sort();
+      expect(perItem, seed).toEqual([2, 2, 3, 3]);
+      const airports = countBy(answersOf(pool, deck));
+      expect(airports.get("LAX"), seed).toBe(5);
+      expect(airports.get("DFW"), seed).toBe(5);
+    }
+  });
+
+  it("P5 (ruling 2026-12-02): Military Trainee deals each of its 5 questions exactly twice", () => {
+    const pool = DEALER_POOLS["military-v1"] as DealItem[];
+    for (const seed of seeds("p5-military", 60)) {
+      const deck = dealTrip(MILITARY, pool, "trainee", seed);
+      expect([...countBy(deck.map((f) => f.itemId)).values()].sort(), seed).toEqual([2, 2, 2, 2, 2]);
+    }
+  });
+
+  it("P5: with no key (Aircraft Identifier) repeats are spread evenly too: 3 questions deal {4,3,3}", () => {
+    const pool = evenPool(1).slice(0, 3);
+    for (const seed of seeds("p5-capped", 30)) {
+      const deck = dealTrip(COMMERCIAL, pool, "chief-pilot", seed);
+      expect([...countBy(deck.map((f) => f.itemId)).values()].sort(), seed).toEqual([3, 3, 4]);
+    }
+  });
+
+  it("an empty own-and-lower pool deals 0 Flights and covers {0, 0, true}", () => {
+    expect(dealTrip(MILITARY, [], "captain", "x")).toEqual([]);
+    expect(dealTrip(COMMERCIAL, [], "captain", "x")).toEqual([]);
+    expect(dealTrip(AIRPORT, [], "captain", "x")).toEqual([]);
+    const high = [item("c", "chief-pilot", "Chief")];
+    for (const moduleId of [COMMERCIAL, MILITARY, AIRPORT] as const) expect(dealTrip(moduleId, high, "trainee", "x"), moduleId).toEqual([]);
+    expect(tripCoverage(MILITARY, high).trainee).toEqual({ flights: 0, distinct: 0, constraintHeld: true });
+    expect(tripCoverage(MILITARY, high)["chief-pilot"]).toEqual({ flights: 10, distinct: 1, constraintHeld: true });
+  });
+});
+
+describe("ASSUMPTION: rows and photos", () => {
   it("ASSUMPTION: rows without a photo cannot be dealt: dealablePool drops them and tripCoverage counts only that", () => {
     const pool = [...evenPool(3), item("nophoto", "trainee", "No Photo Aircraft", ""), item("blank", "trainee", "Blank Photo Aircraft", "  ")];
     expect(dealablePool(pool).map((p) => p.id)).toEqual(evenPool(3).map((p) => p.id));
-    for (const policy of ["lower-ranks", "nearest-ranks"] as const) {
+    for (const policy of ["capped", "capped-distinct-answer", "capped-per-airport"] as const) {
       for (const seed of seeds("nophoto", 10)) {
         const ids = dealTripWithPolicy(policy, dealablePool(pool), "trainee", seed).map((f) => f.itemId);
         expect(ids, policy).not.toContain("nophoto");
@@ -372,67 +565,180 @@ describe("ASSUMPTION: C13/J8 behaviour, pinned to Unity today (a product ruling 
 
   it("ASSUMPTION: the commercial rule does not dedupe answers; it dedupes by photo only", () => {
     const pool = Array.from({ length: 12 }, (_, i) => item(`s${i}`, "trainee", "Airbus A320"));
-    expect(dealTrip(COMMERCIAL, pool, "trainee", "same-answers")).toHaveLength(FLIGHTS_PER_TRIP);
-    expect(dealTrip(MILITARY, pool, "trainee", "same-answers")).toHaveLength(1);
-    // Same photo, different answers: the commercial rule still deals each photo once.
+    expect(distinctIds(dealTrip(COMMERCIAL, pool, "trainee", "same-answers"))).toBe(FLIGHTS_PER_TRIP);
+    // Military holds one answer per Trip while it can, and relaxes it only to fill 10 (every answer is the same here).
+    expect(distinctIds(dealTrip(MILITARY, pool, "trainee", "same-answers"))).toBe(FLIGHTS_PER_TRIP);
+    expect(tripCoverage(MILITARY, pool).trainee.constraintHeld).toBe(false);
+    expect(tripCoverage(COMMERCIAL, pool).trainee.constraintHeld).toBe(true);
+    // Same photo, different answers: every rule still deals each photo once (then repeats it).
     const photos = Array.from({ length: 12 }, (_, i) => item(`s${i}`, "trainee", `Answer ${i}`, "one-photo"));
-    expect(dealTrip(COMMERCIAL, photos, "trainee", "same-photo")).toHaveLength(1);
-  });
-});
-
-describe("pools the dealer cannot fill", () => {
-  it("a thin pool deals shorter than a Trip, never padded or repeated", () => {
-    const pool = evenPool(1); // 5 items in all
-    for (const policy of ["lower-ranks", "nearest-ranks"] as const) {
-      const deck = dealTripWithPolicy(policy, pool, "chief-pilot", "thin");
-      expect(deck.length).toBeLessThan(FLIGHTS_PER_TRIP);
-      expect(new Set(deck.map((f) => f.itemId)).size).toBe(deck.length);
+    for (const policy of ["capped", "capped-distinct-answer", "capped-per-airport"] as const) {
+      expect(distinctIds(dealTripWithPolicy(policy, photos, "trainee", "same-photo")), policy).toBe(1);
     }
-    expect(dealTrip(COMMERCIAL, pool, "chief-pilot", "thin")).toHaveLength(5); // lower ranks: all four below, plus own
-    expect(dealTrip(COMMERCIAL, pool, "trainee", "thin")).toHaveLength(1); // nothing below, only the one trainee
   });
 
-  it("a too-small pool (empty, or all one rank above) deals no Flights", () => {
-    expect(dealTrip(MILITARY, [], "captain", "x")).toEqual([]);
-    expect(dealTrip(COMMERCIAL, [], "captain", "x")).toEqual([]);
-    // The commercial rule never deals above the rank, so a chief-pilot-only pool gives a trainee nothing.
-    expect(dealTrip(COMMERCIAL, [item("c", "chief-pilot", "Chief")], "trainee", "x")).toEqual([]);
-    expect(dealTrip(MILITARY, [item("c", "chief-pilot", "Chief")], "trainee", "x")).toHaveLength(1);
+  it("ASSUMPTION: a key rejection consumes nothing: a lower item blocked by key leaves its photo free for a later item", () => {
+    // p-shared: the first row has a blocked answer; the second row (same photo, another answer) may be dealt instead.
+    const pool = [
+      item("a", "trainee", "LAX", "pa"),
+      item("b", "trainee", "LAX", "pb"),
+      item("c", "trainee", "LAX", "pc"),
+      item("d", "trainee", "DFW", "pc"),
+    ];
+    const deals = seeds("consume", 40).map((s) => dealTrip(AIRPORT, pool, "trainee", s).filter((f) => !f.repeat).map((f) => f.itemId));
+    // Photo pc can be dealt through c (LAX) or d (DFW); when c is rejected by the LAX limit, d must still be reachable.
+    expect(deals.some((ids) => ids.includes("d"))).toBe(true);
+    // Three photos exist, so every Trip deals exactly three different questions: a photo-consuming rejection would deal fewer.
+    for (const ids of deals) expect(ids).toHaveLength(3);
+    for (const ids of deals) expect(ids.includes("c") && ids.includes("d")).toBe(false);
   });
 });
 
 describe("tripCoverage", () => {
-  it("counts Flights dealable per rank, capped at a Trip", () => {
-    expect(tripCoverage(MILITARY, evenPool(4))).toEqual({ trainee: 10, "first-officer": 10, captain: 10, "check-airman": 10, "chief-pilot": 10 });
-    expect(tripCoverage(COMMERCIAL, evenPool(1))).toEqual({ trainee: 1, "first-officer": 2, captain: 3, "check-airman": 4, "chief-pilot": 5 });
-    expect(tripCoverage(MILITARY, evenPool(1))).toEqual({ trainee: 5, "first-officer": 5, captain: 5, "check-airman": 5, "chief-pilot": 5 });
-    expect(tripCoverage(MILITARY, [])).toEqual({ trainee: 0, "first-officer": 0, captain: 0, "check-airman": 0, "chief-pilot": 0 });
+  it("returns flights, distinct and constraintHeld per rank", () => {
+    const all = (c: RankCoverage) => c;
+    expect(tripCoverage(MILITARY, evenPool(4))).toEqual({
+      trainee: all({ flights: 10, distinct: 4, constraintHeld: true }),
+      "first-officer": { flights: 10, distinct: 8, constraintHeld: true },
+      captain: { flights: 10, distinct: 10, constraintHeld: true },
+      "check-airman": { flights: 10, distinct: 10, constraintHeld: true },
+      "chief-pilot": { flights: 10, distinct: 10, constraintHeld: true },
+    });
+    expect(tripCoverage(COMMERCIAL, evenPool(1))).toEqual({
+      trainee: { flights: 10, distinct: 1, constraintHeld: true },
+      "first-officer": { flights: 10, distinct: 2, constraintHeld: true },
+      captain: { flights: 10, distinct: 3, constraintHeld: true },
+      "check-airman": { flights: 10, distinct: 4, constraintHeld: true },
+      "chief-pilot": { flights: 10, distinct: 5, constraintHeld: true },
+    });
+    expect(tripCoverage(MILITARY, [])).toEqual(
+      Object.fromEntries(RANKS.map((rank) => [rank, { flights: 0, distinct: 0, constraintHeld: true }])),
+    );
   });
 
-  it("under nearest-ranks the count can vary by seed when one photo carries two answer keys", () => {
+  it("distinct is seed-independent, even when one photo carries two answer keys: the distinct photos", () => {
     const pool = [item("a", "trainee", "X", "p1"), item("b", "trainee", "Y", "p1"), item("c", "trainee", "X", "p2")];
-    expect(dealTripWithPolicy("nearest-ranks", pool, "trainee", "t0")).toHaveLength(1);
-    expect(dealTripWithPolicy("nearest-ranks", pool, "trainee", "t2")).toHaveLength(2);
-    // Under lower-ranks it is seed-independent: the distinct photos.
-    for (const seed of seeds("cov", 20)) expect(dealTripWithPolicy("lower-ranks", pool, "trainee", seed)).toHaveLength(2);
+    for (const policy of ["capped", "capped-distinct-answer", "capped-per-airport"] as const) {
+      for (const seed of seeds("cov", 40)) expect(distinctIds(dealTripWithPolicy(policy, pool, "trainee", seed)), policy).toBe(2);
+    }
   });
 
-  it("the two rules differ on the same pool (Military fills from higher ranks)", () => {
-    const pool = [...Array.from({ length: 5 }, (_, i) => item(`t${i}`, "trainee", `T ${i}`)), ...Array.from({ length: 8 }, (_, i) => item(`f${i}`, "first-officer", `F ${i}`))];
-    expect(tripCoverage(COMMERCIAL, pool).trainee).toBe(5);
-    expect(tripCoverage(MILITARY, pool).trainee).toBe(10);
+  it("the three rules differ on the same pool (only the keyed ones hold back repeated answers)", () => {
+    const pool = Array.from({ length: 10 }, (_, i) => item(`q${i}`, "trainee", i < 6 ? "LAX" : `Other ${i}`));
+    expect(tripCoverage(COMMERCIAL, pool).trainee).toEqual({ flights: 10, distinct: 10, constraintHeld: true });
+    expect(tripCoverage(AIRPORT, pool).trainee).toEqual({ flights: 10, distinct: 10, constraintHeld: false });
+    expect(tripCoverage(MILITARY, pool).trainee).toEqual({ flights: 10, distinct: 10, constraintHeld: false });
   });
 
-  it.skipIf(!haveSheet)("the client's Military sheet covers a full Trip at every rank", () => {
-    for (const count of Object.values(tripCoverage(MILITARY, sheetPool))) expect(count).toBe(FLIGHTS_PER_TRIP);
+  it.skipIf(!haveSheet)("the client's Military sheet deals a full Trip at every rank", () => {
+    for (const { flights } of Object.values(tripCoverage(MILITARY, sheetPool))) expect(flights).toBe(FLIGHTS_PER_TRIP);
+  });
+});
+
+describe("real pools: coverage and properties over many seeds", () => {
+  const REAL: { pool: string; moduleId: ModuleId; policy: DealPolicy }[] = [
+    { pool: "military-v1", moduleId: MILITARY, policy: "capped-distinct-answer" },
+    { pool: "identifier-v1", moduleId: COMMERCIAL, policy: "capped" },
+    { pool: "airport-v1", moduleId: AIRPORT, policy: "capped-per-airport" },
+  ];
+
+  it("the Module for each real pool is dealt by that pool's policy", () => {
+    for (const { moduleId, policy } of REAL) expect(DEAL_POLICY[moduleId]).toBe(policy);
+  });
+
+  it("Military coverage: 5/5, 10/10, 10, 10, 10 (distinct answers)", () => {
+    const cov = tripCoverage(MILITARY, DEALER_POOLS["military-v1"] as DealItem[]);
+    expect(RANKS.map((r) => `${cov[r].flights}/${cov[r].distinct}/${cov[r].constraintHeld}`)).toEqual([
+      "10/5/true",
+      "10/10/true",
+      "10/10/true",
+      "10/10/true",
+      "10/10/true",
+    ]);
+  });
+
+  it("Airport Spotter coverage: Trainee repeats its 4 questions, First Officer relaxes the cap, the rest hold it", () => {
+    const cov = tripCoverage(AIRPORT, DEALER_POOLS["airport-v1"] as DealItem[]);
+    expect(RANKS.map((r) => `${cov[r].flights}/${cov[r].distinct}/${cov[r].constraintHeld}`)).toEqual([
+      "10/4/true",
+      "10/10/false",
+      "10/10/true",
+      "10/10/true",
+      "10/10/true",
+    ]);
+  });
+
+  it("Airport Spotter Trainee (LAX and DFW repeats): 4 questions over 2 airports fill 10 Flights, 5 of each", () => {
+    const pool = DEALER_POOLS["airport-v1"] as DealItem[];
+    for (const seed of seeds("apt-trainee", 40)) {
+      const deck = dealTrip(AIRPORT, pool, "trainee", seed);
+      expect(deck).toHaveLength(FLIGHTS_PER_TRIP);
+      expect(distinctIds(deck)).toBe(4);
+      const airports = countBy(answersOf(pool, deck));
+      expect([airports.get("LAX"), airports.get("DFW")]).toEqual([5, 5]);
+    }
+  });
+
+  it("Airport Spotter First Officer: 10 Flights with the cap relaxed, no airport above 3", () => {
+    const pool = DEALER_POOLS["airport-v1"] as DealItem[];
+    const by = byId(pool);
+    for (const seed of seeds("apt-fo", 200)) {
+      const deck = dealTrip(AIRPORT, pool, "first-officer", seed);
+      expect(deck).toHaveLength(FLIGHTS_PER_TRIP);
+      expect(deck.every((f) => !f.repeat)).toBe(true);
+      expect(deck.every((f) => rankIndex(by.get(f.itemId)?.rank as Rank) <= rankIndex("first-officer"))).toBe(true);
+      expect(Math.max(...countBy(answersOf(pool, deck)).values()), seed).toBeLessThanOrEqual(3);
+    }
+    expect(tripCoverage(AIRPORT, pool)["first-officer"]).toEqual({ flights: 10, distinct: 10, constraintHeld: false });
+  });
+
+  it("every airport-v1 answer is a three-letter upper-case IATA code, and wrong answers differ from it", () => {
+    for (const p of DEALER_POOLS["airport-v1"] as DealItem[]) {
+      expect(p.answer, p.id).toMatch(/^[A-Z]{3}$/);
+      for (const w of p.wrong) {
+        expect(w, p.id).toMatch(/^[A-Z]{3}$/);
+        expect(w, p.id).not.toBe(p.answer);
+      }
+    }
+    expect(DEALER_POOLS["airport-v1"]).toHaveLength(45);
+  });
+
+  it("property: Flights is 10, distinct = min(10, distinct photos at the own rank and lower), never a higher rank, photos never repeat among first occurrences", () => {
+    for (const { pool: name, moduleId } of REAL) {
+      const pool = DEALER_POOLS[name] as DealItem[];
+      const by = byId(pool);
+      for (const rank of RANKS) {
+        const reachable = ownAndLower(pool, rank);
+        const expectedDistinct = Math.min(FLIGHTS_PER_TRIP, new Set(reachable.map((p) => p.photoKey)).size);
+        for (const seed of seeds(`prop-${name}-${rank}`, 120)) {
+          const deck = dealTrip(moduleId, pool, rank, seed);
+          expect(deck, `${name} ${rank} ${seed}`).toHaveLength(reachable.length === 0 ? 0 : FLIGHTS_PER_TRIP);
+          expect(distinctIds(deck), `${name} ${rank} ${seed}`).toBe(expectedDistinct);
+          for (const f of deck) expect(rankIndex(by.get(f.itemId)?.rank as Rank), `${name} ${rank}`).toBeLessThanOrEqual(rankIndex(rank));
+          const firsts = deck.filter((f) => !f.repeat);
+          expect(new Set(firsts.map((f) => by.get(f.itemId)?.photoKey)).size).toBe(firsts.length);
+        }
+      }
+    }
   });
 });
 
 describe("modules the server does not deal", () => {
-  const dealt: ModuleId[] = [COMMERCIAL, MILITARY];
+  const dealt: ModuleId[] = [COMMERCIAL, MILITARY, AIRPORT];
 
-  it("DEAL_POLICY v1 covers exactly identifier (lower-ranks) and aircraft-identifier-military (nearest-ranks)", () => {
-    expect(DEAL_POLICY).toEqual({ identifier: "lower-ranks", "aircraft-identifier-military": "nearest-ranks" } satisfies Partial<Record<ModuleId, DealPolicy>>);
+  it("DEAL_POLICY v2 covers exactly identifier (capped), military (capped-distinct-answer) and airport-spotter (capped-per-airport)", () => {
+    expect(DEAL_POLICY).toEqual({
+      identifier: "capped",
+      "aircraft-identifier-military": "capped-distinct-answer",
+      "airport-spotter": "capped-per-airport",
+    } satisfies Partial<Record<ModuleId, DealPolicy>>);
+  });
+
+  it("Airport Spotter is dealt now (flips the earlier DealNotSupportedError ASSUMPTION)", () => {
+    const pool = DEALER_POOLS["airport-v1"] as DealItem[];
+    expect(() => dealTrip(AIRPORT, pool, "captain", "x")).not.toThrow();
+    expect(() => tripCoverage(AIRPORT, pool)).not.toThrow();
+    expect(dealTrip(AIRPORT, pool, "captain", "x")).toHaveLength(FLIGHTS_PER_TRIP);
   });
 
   it("ASSUMPTION: a Module without a policy throws DealNotSupportedError from dealTrip and tripCoverage", () => {
@@ -449,18 +755,17 @@ describe("modules the server does not deal", () => {
 describe("blank photos inside dealTrip behave like Unity (the filter is dealablePool's job)", () => {
   const photoless = (): DealItem[] => indexedPool([0, 0, 0]).map((p, i) => (i === 0 ? { ...p, photoKey: "" } : p));
 
-  it("golden: a blank PhotoId is dealt and takes its place in the RNG stream (verified against the real C#)", () => {
+  it("a blank PhotoId is dealt once, takes its place in the RNG stream, and the Trip then repeats to 10", () => {
     for (const moduleId of [COMMERCIAL, MILITARY] as const) {
       const deck = dealTrip(moduleId, photoless(), "trainee", "trip-1");
-      expect(deck.map((f) => `${f.itemId}:${f.correctIndex}`), moduleId).toEqual(["q1:1", "q2:0", "q0:2"]);
-      expect(deck[0]?.choices).toEqual(["w1b", "Ans 1", "w1a", "w1c"]);
-      expect(deck[2]?.choices).toEqual(["w0b", "w0a", "Ans 0", "w0c"]);
+      expect(deck, moduleId).toHaveLength(FLIGHTS_PER_TRIP);
+      expect(distinctIds(deck), moduleId).toBe(3);
     }
   });
 
   it("later blank photos dedupe on the empty string", () => {
     const pool = indexedPool([0, 0, 0]).map((p, i) => (i < 2 ? { ...p, photoKey: "" } : p));
-    expect(dealTrip(COMMERCIAL, pool, "trainee", "x")).toHaveLength(2);
+    expect(distinctIds(dealTrip(COMMERCIAL, pool, "trainee", "x"))).toBe(2);
   });
 });
 
@@ -477,6 +782,7 @@ describe("RNG seed 0 and item shape", () => {
     const bad = { ...item("bad", "trainee", "Bad"), wrong: ["a", "b"] } as unknown as DealItem;
     expect(() => dealTrip(COMMERCIAL, [bad], "trainee", "x")).toThrow(/exactly 3 wrong/);
     expect(() => dealTrip(MILITARY, [bad], "trainee", "x")).toThrow(/exactly 3 wrong/);
+    expect(() => dealTrip(AIRPORT, [bad], "trainee", "x")).toThrow(/exactly 3 wrong/);
     const four = { ...item("four", "trainee", "Four"), wrong: ["a", "b", "c", "d"] } as unknown as DealItem;
     expect(() => dealTrip(MILITARY, [four], "trainee", "x")).toThrow(/exactly 3 wrong/);
   });
@@ -499,56 +805,95 @@ describe("dealAnswerKey portability", () => {
   });
 });
 
-describe("golden decks: hand-checked against an independent Python port of the Unity code", () => {
-  it("one commercial item, seed s1 (only the distractor shuffle consumes the RNG)", () => {
-    expect(dealTrip(COMMERCIAL, indexedPool([0]), "trainee", "s1")).toEqual([
-      { itemId: "q0", choices: ["Ans 0", "w0a", "w0c", "w0b"], correctIndex: 0 },
-    ]);
+describe("golden decks (regression: recorded from this dealer; Unity parity is DealerContractParityTests on dealer.v2.json)", () => {
+  it("one commercial item, seed s1: the Trip repeats it ten times, only the first is not a repeat", () => {
+    const deck = dealTrip(COMMERCIAL, indexedPool([0]), "trainee", "s1");
+    expect(deck).toHaveLength(FLIGHTS_PER_TRIP);
+    expect(deck.every((f) => f.itemId === "q0")).toBe(true);
+    expect(deck.filter((f) => !f.repeat)).toHaveLength(1);
+    for (const f of deck) expect(f.choices[f.correctIndex]).toBe("Ans 0");
   });
 
-  it("commercial, captain, twelve items over three ranks, seed trip-1", () => {
+  it("commercial, captain, twelve items over three ranks, seed trip-1 (a full strict pass: the same deck as v1)", () => {
     const deck = dealTrip(COMMERCIAL, indexedPool([2, 2, 2, 1, 1, 0, 0, 0, 2, 1, 0, 2]), "captain", "trip-1");
     expect(deck.map((f) => `${f.itemId}:${f.correctIndex}`)).toEqual(["q6:3", "q8:3", "q9:0", "q11:2", "q1:1", "q2:0", "q10:1", "q5:0", "q0:2", "q7:1"]);
     expect(deck[0]?.choices).toEqual(["w6b", "w6c", "w6a", "Ans 6"]);
     expect(deck[9]?.choices).toEqual(["w7a", "Ans 7", "w7c", "w7b"]);
   });
 
-  it("military, first officer, twelve items over five ranks, seed trip-1", () => {
-    const deck = dealTrip(MILITARY, indexedPool([0, 1, 2, 3, 4, 1, 0, 2, 3, 4, 1, 2]), "first-officer", "trip-1");
-    expect(deck.map((f) => `${f.itemId}:${f.correctIndex}`)).toEqual(["q3:3", "q10:3", "q8:0", "q5:2", "q6:1", "q1:0", "q11:1", "q2:0", "q0:2", "q7:1"]);
-    expect(deck[0]?.choices).toEqual(["w3b", "w3c", "w3a", "Ans 3"]);
-  });
-
-  it("military, trainee, twelve items over five ranks, empty seed (xorshift seed 0 path is not hit: FNV of empty is the offset basis)", () => {
-    const deck = dealTrip(MILITARY, indexedPool([0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 0, 1]), "trainee", "");
-    expect(deck.map((f) => `${f.itemId}:${f.correctIndex}`)).toEqual(["q0:2", "q5:2", "q7:3", "q3:3", "q2:0", "q10:1", "q6:0", "q1:1", "q11:0", "q4:1"]);
-    expect(deck[9]?.choices).toEqual(["w4a", "Ans 4", "w4b", "w4c"]);
+  it("military, captain, twelve items over five ranks, seed trip-1: never higher than captain", () => {
+    const pool = indexedPool([0, 1, 2, 3, 4, 1, 0, 2, 3, 4, 1, 2]);
+    const by = byId(pool);
+    const deck = dealTrip(MILITARY, pool, "captain", "trip-1");
+    expect(deck).toHaveLength(FLIGHTS_PER_TRIP);
+    expect(Math.max(...deck.map((f) => rankIndex(by.get(f.itemId)?.rank as Rank)))).toBeLessThanOrEqual(2);
+    expect(distinctIds(deck)).toBe(8); // q0 q1 q2 q5 q6 q7 q10 q11: the captain-and-lower rows, then repeats
   });
 });
 
-describe("contracts/dealer.v1.json cases (B4): self-consistency", () => {
+describe("contracts/dealer.v2.json cases (B4): self-consistency", () => {
   const cases = dealerCases();
-  const published = JSON.parse(renderDealerJson()) as { cases: typeof cases; pools: Record<string, DealItem[]>; coverage: { pool: string; policy: DealPolicy; perRank: Record<Rank, number> }[] };
+  const published = JSON.parse(renderDealerJson()) as {
+    cases: typeof cases;
+    pools: Record<string, DealItem[]>;
+    coverage: { pool: string; policy: DealPolicy; perRank: Record<Rank, RankCoverage> }[];
+    modulePolicy: Record<string, string>;
+    policyKey: Record<string, string | null>;
+    maxFlightsPerAirport: number;
+  };
 
-  it("replays every fixture case through dealTripWithPolicy to the same deck", () => {
+  it("replays every fixture case through dealTripWithPolicy to the same deck, with repeat", () => {
     expect(published.cases.length).toBe(cases.length);
     expect(new Set(published.cases.map((c) => c.name)).size).toBe(published.cases.length);
     for (const c of published.cases) {
       const deck = dealTripWithPolicy(c.policy, published.pools[c.pool] as DealItem[], c.rank, c.seed);
-      expect(deck.map((f) => ({ itemId: f.itemId, choices: [...f.choices], correctIndex: f.correctIndex })), c.name).toEqual(c.expect.deck);
+      expect(deck.map((f) => ({ itemId: f.itemId, choices: [...f.choices], correctIndex: f.correctIndex, repeat: f.repeat })), c.name).toEqual(c.expect.deck);
     }
   });
 
-  it("covers every rank x 3 seeds x both policies on military-v1 and each synthetic pool", () => {
-    for (const policy of ["lower-ranks", "nearest-ranks"] as const) {
+  it("covers each real pool under its own policy at every rank, and the synthetic pools under every policy", () => {
+    const own: [string, DealPolicy][] = [
+      ["military-v1", "capped-distinct-answer"],
+      ["identifier-v1", "capped"],
+      ["airport-v1", "capped-per-airport"],
+    ];
+    for (const [pool, policy] of own) {
       for (const rank of RANKS) {
-        const seeds = cases.filter((c) => c.pool === "military-v1" && c.policy === policy && c.rank === rank).map((c) => c.seed);
-        expect(seeds.length, `${policy} ${rank}`).toBeGreaterThanOrEqual(3);
-        for (const pool of ["thin-trainee", "duplicate-answers", "duplicate-photos", "too-small"]) {
-          expect(cases.some((c) => c.pool === pool && c.policy === policy && c.rank === rank), `${pool} ${policy} ${rank}`).toBe(true);
-        }
+        const found = cases.filter((c) => c.pool === pool && c.policy === policy && c.rank === rank);
+        expect(found.length, `${pool} ${rank}`).toBeGreaterThanOrEqual(3);
       }
     }
+    const airportOnly = ["airport-step-relax"];
+    for (const pool of Object.keys(DEALER_POOLS).filter((p) => !own.some(([o]) => o === p) && !airportOnly.includes(p))) {
+      for (const policy of ["capped", "capped-distinct-answer", "capped-per-airport"] as const) {
+        for (const rank of RANKS) expect(cases.some((c) => c.pool === pool && c.policy === policy && c.rank === rank), `${pool} ${policy} ${rank}`).toBe(true);
+      }
+    }
+    // The airport-only pool is dealt under `capped-per-airport` alone, at Trainee, for three seeds.
+    expect(cases.filter((c) => c.pool === "airport-step-relax").map((c) => `${c.policy}/${c.rank}/${c.seed}`)).toEqual([
+      "capped-per-airport/trainee/trip-1",
+      "capped-per-airport/trainee/trip-2",
+      "capped-per-airport/trainee/trip-3",
+    ]);
+    // P3 pinned in the contract: every deck is 4 / 4 / 2 over LAX, DFW and ORD, never 5 / 3 / 2.
+    for (const c of cases.filter((x) => x.pool === "airport-step-relax")) {
+      const counts = countBy(answersOf(DEALER_POOLS["airport-step-relax"] as DealItem[], c.expect.deck.map((f) => ({ itemId: f.itemId }) as DealtFlight)));
+      expect([counts.get("LAX"), counts.get("DFW"), counts.get("ORD")], c.name).toEqual([4, 4, 2]);
+    }
+  });
+
+  it("includes the four cases Unity asked for, by behaviour", () => {
+    const find = (pool: string, rank: Rank) => cases.find((c) => c.pool === pool && c.rank === rank && c.seed === "trip-1")!;
+    const milTrainee = find("military-v1", "trainee");
+    expect(milTrainee.expect.deck.filter((f) => f.repeat)).toHaveLength(5);
+    const aptTrainee = find("airport-v1", "trainee");
+    expect(aptTrainee.expect.deck).toHaveLength(FLIGHTS_PER_TRIP);
+    expect(new Set(aptTrainee.expect.deck.map((f) => f.itemId)).size).toBe(4);
+    const aptFo = find("airport-v1", "first-officer");
+    expect(aptFo.expect.deck).toHaveLength(FLIGHTS_PER_TRIP);
+    expect(published.coverage.find((c) => c.pool === "airport-v1")?.perRank["first-officer"].constraintHeld).toBe(false);
+    expect(cases.some((c) => c.pool === "empty-pool" && c.expect.deck.length === 0)).toBe(true);
+    expect(cases.some((c) => c.pool === "all-higher" && c.rank === "trainee" && c.expect.deck.length === 0)).toBe(true);
   });
 
   it("no pool has a blank or whitespace photoKey, and every string is portable for dealAnswerKey", () => {
@@ -564,34 +909,58 @@ describe("contracts/dealer.v1.json cases (B4): self-consistency", () => {
   });
 
   it("the synthetic pools exercise what they are named for", () => {
-    const lower = (pool: string, rank: Rank) => dealTripWithPolicy("lower-ranks", DEALER_POOLS[pool] as DealItem[], rank, "trip-1");
-    const nearest = (pool: string, rank: Rank) => dealTripWithPolicy("nearest-ranks", DEALER_POOLS[pool] as DealItem[], rank, "trip-1");
-    expect(lower("thin-trainee", "trainee").length).toBe(3);
-    expect(nearest("thin-trainee", "trainee").length).toBe(FLIGHTS_PER_TRIP);
-    const keys = nearest("duplicate-answers", "trainee").map((f) => dealAnswerKey(f.choices[f.correctIndex] as string));
+    const deal = (policy: DealPolicy, pool: string, rank: Rank) => dealTripWithPolicy(policy, DEALER_POOLS[pool] as DealItem[], rank, "trip-1");
+    expect(distinctIds(deal("capped", "thin-trainee", "trainee"))).toBe(3);
+    expect(deal("capped", "thin-trainee", "trainee")).toHaveLength(FLIGHTS_PER_TRIP);
+    const keys = deal("capped-distinct-answer", "duplicate-answers", "chief-pilot").map((f) => dealAnswerKey(f.choices[f.correctIndex] as string));
     expect(new Set(keys).size).toBe(keys.length);
-    expect(keys.length).toBe(FLIGHTS_PER_TRIP);
     const photoOf = new Map(DEALER_POOLS["duplicate-photos"]!.map((p) => [p.id, p.photoKey]));
-    for (const policy of ["lower-ranks", "nearest-ranks"] as const) {
-      const photos = dealTripWithPolicy(policy, DEALER_POOLS["duplicate-photos"] as DealItem[], "captain", "trip-1").map((f) => photoOf.get(f.itemId));
+    for (const policy of ["capped", "capped-distinct-answer"] as const) {
+      const photos = deal(policy, "duplicate-photos", "captain").filter((f) => !f.repeat).map((f) => photoOf.get(f.itemId));
       expect(new Set(photos).size).toBe(photos.length);
     }
-    for (const rank of RANKS) expect(lower("too-small", rank).length).toBeLessThan(FLIGHTS_PER_TRIP);
-    expect(nearest("too-small", "trainee").length).toBe(9);
+    for (const rank of RANKS) expect(distinctIds(deal("capped", "too-small", rank))).toBeLessThan(FLIGHTS_PER_TRIP);
+    expect(distinctIds(deal("capped-distinct-answer", "too-small", "chief-pilot"))).toBe(9);
+    expect(deal("capped", "all-higher", "check-airman")).toEqual([]);
+    expect(deal("capped", "empty-pool", "captain")).toEqual([]);
   });
 
-  it("publishes military-v1 coverage for both policies, equal to tripCoverage", () => {
-    expect(published.coverage.map((c) => `${c.pool}/${c.policy}`)).toEqual(["military-v1/lower-ranks", "military-v1/nearest-ranks"]);
-    expect(published.coverage[0]!.perRank).toEqual(tripCoverage(COMMERCIAL, DEALER_POOLS["military-v1"] as DealItem[]));
-    expect(published.coverage[1]!.perRank).toEqual(tripCoverage(MILITARY, DEALER_POOLS["military-v1"] as DealItem[]));
+  it("publishes the three real pools' coverage under their own policy, equal to tripCoverage", () => {
+    expect(published.coverage.map((c) => `${c.pool}/${c.policy}`)).toEqual([
+      "military-v1/capped-distinct-answer",
+      "identifier-v1/capped",
+      "airport-v1/capped-per-airport",
+    ]);
+    expect(published.coverage[0]!.perRank).toEqual(tripCoverage(MILITARY, DEALER_POOLS["military-v1"] as DealItem[]));
+    expect(published.coverage[1]!.perRank).toEqual(tripCoverage(COMMERCIAL, DEALER_POOLS["identifier-v1"] as DealItem[]));
+    expect(published.coverage[2]!.perRank).toEqual(tripCoverage(AIRPORT, DEALER_POOLS["airport-v1"] as DealItem[]));
+  });
+
+  it("publishes the module policies, the policy keys and the per-airport limit", () => {
+    expect(published.modulePolicy).toEqual({
+      "aircraft-identifier-military": "capped-distinct-answer",
+      identifier: "capped",
+      "airport-spotter": "capped-per-airport",
+    });
+    expect(published.policyKey).toEqual({ capped: null, "capped-distinct-answer": "dealAnswerKey", "capped-per-airport": "answer" });
+    expect(published.maxFlightsPerAirport).toBe(MAX_FLIGHTS_PER_AIRPORT);
   });
 
   const UNITY_MILITARY = "C:/Unity/Projects/AviationArcade_v2/Assets/_Project/Resources/ClientContent/military_questions.json";
-  it.skipIf(!existsSync(UNITY_MILITARY))("military-v1 equals Unity's bundled military_questions.json (this machine only)", () => {
+  it.skipIf(!existsSync(UNITY_MILITARY))("military-v1 equals Unity's bundled military_questions.json, all 29 rows (this machine only)", () => {
     const unity = (JSON.parse(readFileSync(UNITY_MILITARY, "utf8")) as { questions: { id: string; photoId: string; level: string; answer: string; wrong: string[] }[] }).questions;
     const unityName = (rank: Rank) => RANK_CATALOG[rank].unity;
+    expect(unity).toHaveLength(29);
     expect((DEALER_POOLS["military-v1"] as DealItem[]).map((p) => ({ id: p.id, photoId: p.photoKey, level: unityName(p.rank), answer: p.answer, wrong: [...p.wrong] }))).toEqual(
       unity.map((q) => ({ id: q.id, photoId: q.photoId, level: q.level, answer: q.answer, wrong: q.wrong })),
+    );
+  });
+
+  const UNITY_AIRPORT = "C:/Unity/Projects/AviationArcade_v2/Assets/_Project/Resources/ClientContent/Arcade/airport_questions.json";
+  it.skipIf(!existsSync(UNITY_AIRPORT))("airport-v1 equals Unity's airport_questions.json: ids, photoId, correctOptionId, optionIds minus the answer (this machine only)", () => {
+    const unity = (JSON.parse(readFileSync(UNITY_AIRPORT, "utf8")) as { records: { id: string; photoId: string; rank: string; correctOptionId: string; optionIds: string[] }[] }).records;
+    expect((DEALER_POOLS["airport-v1"] as DealItem[]).map((p) => ({ id: p.id, photoId: p.photoKey, rank: RANK_CATALOG[p.rank].unity, answer: p.answer, wrong: [...p.wrong] }))).toEqual(
+      unity.map((q) => ({ id: q.id, photoId: q.photoId, rank: q.rank, answer: q.correctOptionId, wrong: q.optionIds.filter((o) => o !== q.correctOptionId) })),
     );
   });
 });

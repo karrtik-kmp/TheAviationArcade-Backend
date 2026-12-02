@@ -37,11 +37,17 @@ export const MODULE_CATALOG: Readonly<Record<ModuleId, { readonly unity: string;
 export { FLIGHTS_PER_TRIP };
 
 /**
- * The first-pass cap on own-rank Flights in a Trip under the commercial rule (Unity `PickQuestions`: up to 6 at
- * own rank, then lower ranks, then an own-rank top-up when the pool is thin below). Unity's Military
- * dealer has no such cap today (C13/J8); the dealer slice B3 pins that as an ASSUMPTION test.
+ * The cap on own-rank Flights in a Trip, for every dealt Module (dealer v2, OI-33/C13): up to 6 from the pilot's own
+ * rank, the rest from lower ranks, never higher. The own rank tops up past 6 only when the lower ranks cannot fill
+ * the Trip, or when a per-key limit (Military answers, Airport Spotter airports) blocks a lower-rank item.
  */
 export const MAX_FLIGHTS_AT_OWN_RANK = 6;
+
+/**
+ * Airport Spotter: at most this many Flights per airport in a Trip where possible (relaxed one step at a time only for
+ * Flights that cannot be filled otherwise). Published in `dealer.v2.json` only; `catalog.v1.json` is unchanged.
+ */
+export const MAX_FLIGHTS_PER_AIRPORT = 2;
 
 /** The title shown to players for a rank ("Check Airman"). */
 export function rankDisplayName(rank: Rank): string {

@@ -724,7 +724,7 @@ export const contentReleases = pgTable(
     check("content_releases_version_check", sql`${t.version} >= 1`),
     check("content_releases_basis_check", sql`length(${t.basis}) BETWEEN 1 AND 65536`),
     check("content_releases_item_count_check", sql`${t.itemCount} BETWEEN 1 AND 2000`),
-    check("content_releases_deal_rule_check", sql`${t.dealRule} IN ('nearest-ranks')`),
+    check("content_releases_deal_rule_check", sql`${t.dealRule} IN ('nearest-ranks', 'capped-distinct-answer')`),
     check("content_releases_flight_kind_check", sql`${t.flightKind} IN ('choice')`),
     check("content_releases_created_by_check", sql`length(${t.createdBy}) BETWEEN 1 AND 256`),
     check("content_releases_note_check", sql`${t.note} IS NULL OR length(${t.note}) <= 500`),

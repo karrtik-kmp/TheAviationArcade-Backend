@@ -394,22 +394,24 @@ describe("upload: an uploaded release is recorded, not live", () => {
     expect(res.body.errors).toEqual(["mil-a8: uses the same photograph as mil-a1."]);
   });
 
-  it("coverage: a Trip must be fillable at every rank, and every shortage is listed", async () => {
+  it("coverage gate: a thin pool is accepted (the Trip repeats), and the release records the dealer v2 rule", async () => {
+    // Four items at Trainee, First Officer, Captain and Check Airman: every rank has a question at or below it.
     const res = await upload(ids(4));
-    expect(res.status).toBe(422);
-    expect(res.body.errors).toEqual(["trainee", "first-officer", "captain", "check-airman", "chief-pilot"].map((rank) => `${rank}: a Trip would hold 4 of 10 Flights; add more approved questions.`));
-    expect(await count("content_releases")).toBe(0);
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect((await sql.query("SELECT deal_rule FROM content_releases WHERE module = $1", [MODULE])).rows).toEqual([{ deal_rule: "capped-distinct-answer" }]);
   });
 
-  it("ASSUMPTION: Military release coverage uses nearest-ranks (C13 open)", async () => {
-    // Ten questions, all Chief Pilot. The backend dealer is nearest-ranks, so a Trainee Trip is dealt from them and the release goes
-    // through; the website's lower-ranks rule would refuse it. ownRankCounts still shows the own-rank shortage, without blocking.
+  it("coverage gate: a rank with no question at its rank or below is refused, and every such rank is listed", async () => {
+    // Ten questions, all Chief Pilot. The hard cap never deals above the pilot's rank, so nothing can be dealt under Chief Pilot
+    // (nearest-ranks let this through). ownRankCounts still shows the own-rank shortage, without blocking.
     await reimport(10, (rows) => {
       for (let i = 3; i < 13; i++) rows[i]![0] = "Chief Pilot";
     });
     await approveAll(10);
     const res = await upload(ids(10));
-    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect(res.status).toBe(422);
+    expect(res.body.errors).toEqual(["trainee", "first-officer", "captain", "check-airman"].map((rank) => `${rank}: no approved question at this rank or below, so a Trip cannot be dealt; add one.`));
+    expect(await count("content_releases")).toBe(0);
     expect((await state()).ownRankCounts).toEqual({ trainee: 0, "first-officer": 0, captain: 0, "check-airman": 0, "chief-pilot": 10 });
   });
 
@@ -805,6 +807,7 @@ describe("the three release tables are insert-only (triggers) and constrained", 
     await expect(release({ count: "0" })).rejects.toMatchObject({ constraint: "content_releases_item_count_check" });
     await expect(release({ count: "2001" })).rejects.toMatchObject({ constraint: "content_releases_item_count_check" });
     await expect(release({ rule: "lower-ranks" })).rejects.toMatchObject({ constraint: "content_releases_deal_rule_check" });
+    await expect(release({ rule: "capped" })).rejects.toMatchObject({ constraint: "content_releases_deal_rule_check" });
     await expect(release({ kind: "grid" })).rejects.toMatchObject({ constraint: "content_releases_flight_kind_check" });
     await expect(release({ note: `'${"x".repeat(501)}'` })).rejects.toMatchObject({ constraint: "content_releases_note_check" });
     await expect(release({ basis: "''" })).rejects.toMatchObject({ constraint: "content_releases_basis_check" });

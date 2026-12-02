@@ -19,6 +19,7 @@ describe("grid-draw.v1", () => {
   it("is the policy of code-search only, and not a DealPolicy", () => {
     expect(GRID_DEAL_POLICY).toEqual({ "code-search": "grid-draw.v1" });
     expect(DEAL_POLICY["code-search"]).toBeUndefined();
+    expect(Object.values(DEAL_POLICY)).not.toContain("grid-draw.v1" as never);
   });
 
   it("deals ten distinct boards of the rank, deterministically", () => {

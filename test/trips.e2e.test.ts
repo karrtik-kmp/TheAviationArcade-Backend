@@ -1483,6 +1483,20 @@ describe("T3: complete a Flight Segment", () => {
     expect((await counters(p)).identifier_full_trips).toBe(1); // both Identifier modules count (A10)
   });
 
+  it("dealer v2 ruling 2026-12-02: a repeated Flight counts as a normal Flight (Military: one Card, timesIdentified 2, both Flights in the perfect streak)", async () => {
+    const p = await newPlayer();
+    await useMilitaryItems({ "mil-a80": "Eurofighter Typhoon", "mil-a81": "Lockheed Martin F-16" });
+    // The same aircraftKey on Flights 1 and 2 (a short pool repeats questions), then eight Flights nobody finished.
+    const bodies = [militaryFacts("mil-a80"), militaryFacts("mil-a80"), ...Array(8).fill(militaryFacts("mil-a81", MISS))];
+    const done = await completeOk(p, await play(p, "aircraft-identifier-military", bodies));
+    expect(done.clipperCards.map((c: any) => c.key)).toEqual(["mil:eurofighter typhoon"]);
+    expect(
+      (await row("SELECT times_identified FROM player_clipper_cards WHERE player_id = $1 AND card_key = 'mil:eurofighter typhoon'", [p.principal])).times_identified,
+    ).toBe(2);
+    expect(await row("SELECT count(*)::int AS n FROM player_clipper_cards WHERE player_id = $1", [p.principal])).toEqual({ n: 1 });
+    expect(await counters(p)).toMatchObject({ best_perfect_flight_streak: 2 }); // both repeats counted, then the misses broke it
+  });
+
   it("errors: unknown, foreign and non-UUID segments are 404, an abandoned one 410, an expired partial one 410, a body is 400", async () => {
     const p = await newPlayer();
     const intruder = await newPlayer();

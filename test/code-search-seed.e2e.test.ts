@@ -205,6 +205,6 @@ describe.skipIf(!haveReal)("seed core on the real master pack", () => {
     const content = new ContentService(database, blobs, new ContentDocumentsService(database));
     const coverage = await content.tripCoverage("code-search");
     expect(coverage.policy).toBe("grid-draw.v1");
-    expect(coverage.ranks.map((r) => r.dealable)).toEqual([10, 10, 10, 10, 10]);
+    expect(coverage.ranks.map((r) => [r.flights, r.distinct, r.constraintHeld])).toEqual(Array.from({ length: 5 }, () => [10, 10, true]));
   }, 120_000);
 });

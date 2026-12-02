@@ -100,8 +100,8 @@ export const EDITORIAL_STATUSES = ["draft", "scheduled", "published", "archived"
 /** Military preparation stages, in order (docs/plans/website-content.md W3, migration 0023; website/lib/military.ts). */
 export const PREP_STAGES = ["missing_photo", "rights_checked", "content_prepared", "previewed", "approved"] as const;
 
-/** Military releases (docs/plans/website-content.md W3 commit 2, migration 0024). v1 records one deal rule and one Flight kind. */
-export const RELEASE_DEAL_RULES = ["nearest-ranks"] as const;
+/** Military releases (docs/plans/website-content.md W3 commit 2, migration 0024). `nearest-ranks` is dealer v1 (releases before 0035); `capped-distinct-answer` is dealer v2 (migration 0035). */
+export const RELEASE_DEAL_RULES = ["nearest-ranks", "capped-distinct-answer"] as const;
 export const RELEASE_FLIGHT_KINDS = ["choice"] as const;
 export const RELEASE_ACTIVATION_KINDS = ["activate", "restore"] as const;
 

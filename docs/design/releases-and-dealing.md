@@ -147,7 +147,7 @@ preloading; each Round issue re-sends its own.
 > - **R3 must not honour activations recorded before delivery is enabled.** Activations written while the desk was being tested never start
 >   dealing: turning delivery on needs a fresh activation (a new `activate` row after the user's sign-off), and R3 reads only activations
 >   created after that point (for example by a stored "delivery enabled at" instant or sequence).
-> - Staff choose the items (R-3) and the gate is the backend's own dealer rule (`nearest-ranks`, C13 open), not the website's own-rank rule.
+> - Staff choose the items (R-3) and the gate is the backend's own dealer rule (dealer v2 `capped-distinct-answer`, API 0.37.0): a release is refused only when a rank has no approved question at its rank or below (`<rank>: no approved question at this rank or below, so a Trip cannot be dealt; add one.`). A thin pool (fewer than 10 different questions) is not refused: the Trip repeats questions (D5) and staff see `distinct` on the coverage route. Releases uploaded before 0.37.0 keep `deal_rule` `nearest-ranks` (migration 0035; no backfill).
 >   The photo is the item's `media_id` (published, not demo-owned, no two items share a `sha256`); a missing Card key is frozen into the
 >   release item row only.
 > - Still to come (5.Q): the snapshot and package files, `contentVersion`, `GET /v1/content/releases/...`, manifest `v: 2`, deactivate,
@@ -157,8 +157,8 @@ preloading; each Round issue re-sends its own.
 
 `content_releases` (insert-only): `module`; `version` int >= 1, PK (module, version); `content_version`
 `^r[1-9][0-9]{0,8}-[0-9a-f]{12}$` UNIQUE (module, content_version); `format` `'release.v1'`; `snapshot_key/sha256/
-byte_size`; `package_key/sha256/byte_size`; `item_count` 1..2000; `deal_rule` (the adapter's rule id: `nearest-ranks`,
-`lower-ranks`, `own-then-any-cap2`, `shuffle-all`, `matching-draw.v1`, `grid-draw.v1`); `flight_kind` (`choice` |
+byte_size`; `package_key/sha256/byte_size`; `item_count` 1..2000; `deal_rule` (the adapter's rule id: `capped`,
+`capped-distinct-answer`, `capped-per-airport`, `matching-draw.v1`, `grid-draw.v1`; Military releases store `capped-distinct-answer`, and rows from before 0.37.0 keep `nearest-ranks`); `flight_kind` (`choice` |
 `matching` | `grid`); `coverage` jsonb; `created_at` (database clock); `created_by`; `note` <= 500.
 
 `content_release_items` (insert-only): `module`, `release_version` (FK); `item_id`, `item_version`; `position` (natural
@@ -227,7 +227,7 @@ interface ReleaseAdapter<Deal, Flight, Answer, Result> {
 
 Deal functions are pure, seeded by `tripId`, on the shared FNV-1a 32 + xorshift32 `DeckRandom` (`dealer.ts`), so fixtures
 are portable. Choice adapters wrap `dealTrip` / `DEAL_POLICY`; each new choice policy is one map entry plus fixture cases
-in `contracts/dealer.v1.json`. Matching and grid publish `contracts/matching.v1.json` and `contracts/grid.v1.json`.
+in `contracts/dealer.v2.json` (v1 was removed when v2 landed). Matching and grid publish `contracts/matching.v1.json` and `contracts/grid.v1.json`.
 
 ### 4.2 Deal at open, one Flight per Round (R-1)
 
@@ -293,8 +293,8 @@ One new error code. A 409 opens nothing; the client re-reads the manifest and re
 - **Rollback does not cancel open Trips (R-3).** A Trip finishes on its stored deck; releases are never deleted; the
   30-minute expiry bounds exposure.
 - **Deactivate** returns the module to client mode; Remote Config stays the player-facing kill switch.
-- Deals use `trips.rank` (Active Rank, ruling 2026-10-29). Flagged, not resolved: nearest-ranks and Airport's any-rank fill
-  can deal items above the Certified Rank in a Pleasure Cruise (J8 addendum). Unity's mocks still deal at Certified.
+- Deals use `trips.rank` (Active Rank, ruling 2026-10-29). Dealer v2 (hard cap) never deals above the pilot's rank, so a
+  Pleasure Cruise at the Active Rank cannot reach a higher rank's items (J8 addendum; the nearest-ranks and any-rank fills are withdrawn).
 - Lock order (player → trip → Round) unchanged; no network call in any player transaction. Completion, Cards, awards and
   the Logbook unchanged.
 
@@ -302,10 +302,10 @@ One new error code. A 409 opens nothing; the client re-reads the manifest and re
 
 | Module | Content today | Backend importer | A Flight is | Unity today | Server dealing needs | Kind | Card | Images | Blocked by |
 |---|---|---|---|---|---|---|---|---|---|
-| **aircraft-identifier-military** | client sheet 2026-10-26 (31 rows); Unity bundle (30; `mil-a5` C-17 has no photo) | done | photo + 4 answers | `BuildMilitaryDeck` (ported) | adapter over `nearest-ranks`; fixtures exist | choice | yes (`mil:` + normalised answer, frozen) | 30 photos to upload | Josh C13/J8, C14; C-17 photo |
-| **airport-spotter** | client sheet 2026-10-26 + 45 photos; Unity pack | **done (I1)**, `apt-a<N>`, Unity's 7 corrections as warnings | photo + 4 IATA codes; Trainee labels `CODE · Name` | `BuildAirportTrip`: own <= 6, then all other ranks, own top-up; distinct photos; <= 2 Flights per airport | policy `own-then-any-cap2` in `dealer.ts` (exact port) + fixtures; airport names (Q-U10) | choice | none | 45 photos | names source (Q-U10); 13 MB sheet vs 5 MB upload cap; client confirmations (row 10 photo, MUN→MUC, BKL/NEW, row 21 BOS) |
+| **aircraft-identifier-military** | client sheet 2026-10-26 (31 rows); Unity bundle (30; `mil-a5` C-17 has no photo) | done | photo + 4 answers | `BuildMilitaryDeck` (ported) | adapter over `capped-distinct-answer`; fixtures in `dealer.v2.json` | choice | yes (`mil:` + normalised answer, frozen) | 30 photos to upload | Josh C13/J8, C14; C-17 photo |
+| **airport-spotter** | client sheet 2026-10-26 + 45 photos; Unity pack | **done (I1)**, `apt-a<N>`, Unity's 7 corrections as warnings | photo + 4 IATA codes; Trainee labels `CODE · Name` | `BuildAirportTrip` (Unity ports dealer v2): own <= 6, then lower ranks, own top-up; distinct photos; <= 2 Flights per airport | policy `capped-per-airport` in `dealer.ts` (up to 6 own rank, the rest lower, never higher; <= 2 Flights per airport where possible; repeats to fill 10) + fixtures; airport names (Q-U10) | choice | none | 45 photos | names source (Q-U10); 13 MB sheet vs 5 MB upload cap; client confirmations (row 10 photo, MUN→MUC, BKL/NEW, row 21 BOS) |
 | **runway-identifier** | client sheet 2026-10-28 (499 rows, 22 diagrams); no Unity pack or dealer | **parked**: the real sheet cannot import under current rules (477 rows without a photo name; 77 duplicate codes, 33 differing; 201 rows "Check Pilot") | diagram + 4 IATA codes (names in the sheet) | none | rule to define (recommend `own-then-any-cap2`, Q-U11) | choice | none | 22 diagrams | **user rulings** (key, "Check Pilot", photo-less rows); client: duplicates, NYL, PBI, LIT name, remaining images |
-| **identifier** (commercial) | client sheet 2026-09-28 (no family/photographer column); Unity bundle (31); website desk | none (I3) | photo + 4 answers | `BuildDeck` (`lower-ranks`, ported) | mapping + adapter; family from Unity `FAMILY_PREFIXES` port or a column; Card gate R1 | choice | yes (family, gated by `clipper-cards`) | ~31 photos | I3; family source; photo credit; C1/D-2 website desk migration |
+| **identifier** (commercial) | client sheet 2026-09-28 (no family/photographer column); Unity bundle (31); website desk | none (I3) | photo + 4 answers | `BuildDeck` (`capped`, dealer v2) | mapping + adapter; family from Unity `FAMILY_PREFIXES` port or a column; Card gate R1 | choice | yes (family, gated by `clipper-cards`) | ~31 photos | I3; family source; photo credit; C1/D-2 website desk migration |
 | **tail-identifier** | demo pack (12 records we made from Identifier photos, crops, Trainee only); client sheet not delivered | none | cropped photo + 4 airlines | `BuildTailTrip` (shuffle whole pool, balanced answer slots) | mapping + `shuffle-all` + crop in `deal` | choice | none | reuses Identifier photos | client content or Q-U9 |
 | **atc-match** | demo pack (20 airports from OurAirports); client sheet not delivered | none | board of 5/10/15 code↔city pairs by rank | stride formula; columns shuffled on device | mapping + `matching-draw.v1` + fixtures | matching | none | optional thumbnails | Q-U9; typed mode for Check Airman/Chief Pilot not built; Josh timers |
 | **call-sign-match** | demo pack (20 airlines, FAA JO 7340.2); client sheet not delivered | none | board of 5 callsign↔airline pairs | same stride | same matching adapter | matching | none | none | Q-U9 |

@@ -919,59 +919,82 @@ describe("trip coverage", () => {
     const req = request(server).post(path).set(headers);
     return body === undefined ? req : req.send(body as object);
   };
-  const byRank = (res: request.Response) => Object.fromEntries((res.body.ranks as { rank: string; dealable: number }[]).map((r) => [r.rank, r.dealable]));
+  /** The short-deck field: different questions in the Trip at each rank (below 10, the Trip repeats). */
+  const byRank = (res: request.Response) => Object.fromEntries((res.body.ranks as { rank: string; distinct: number }[]).map((r) => [r.rank, r.distinct]));
+  const flightsByRank = (res: request.Response) => Object.fromEntries((res.body.ranks as { rank: string; flights: number }[]).map((r) => [r.rank, r.flights]));
   const all = (n: number) => Object.fromEntries(RANKS.map((rank) => [rank, n]));
 
-  /** The coverage block of the published dealer.v1.json for military-v1 under a policy: the file, not retyped numbers. */
-  function published(policy: string): Record<string, number> {
-    const file = JSON.parse(readFileSync(new URL("../contracts/dealer.v1.json", import.meta.url), "utf8"));
+  /** The coverage block of the published dealer.v2.json for military-v1 under a policy: the file, not retyped numbers. */
+  function published(policy: string): Record<string, { flights: number; distinct: number; constraintHeld: boolean }> {
+    const file = JSON.parse(readFileSync(new URL("../contracts/dealer.v2.json", import.meta.url), "utf8"));
     const entry = file.coverage.find((c: { pool: string; policy: string }) => c.pool === "military-v1" && c.policy === policy);
-    expect(entry, `dealer.v1.json has no military-v1 coverage for ${policy}`).toBeDefined();
+    expect(entry, `dealer.v2.json has no military-v1 coverage for ${policy}`).toBeDefined();
     return entry.perRank;
   }
+  const ranksOf = (res: request.Response) =>
+    Object.fromEntries((res.body.ranks as { rank: string }[]).map(({ rank, ...rest }) => [rank, rest]));
 
-  it("answers 200 with the policy, flightsPerTrip and the five ranks in order, equal to the published military-v1 coverage", async () => {
+  it("answers 200 with the policy, flightsPerTrip and the five ranks in order, each { rank, flights, distinct, constraintHeld } and no dealable", async () => {
     expect((await upload(await clientSheet(31))).status).toBe(201);
     const res = await coverage({});
     expect(res.status).toBe(200);
     expect(res.headers["cache-control"]).toBe("no-store");
-    expect(res.body).toMatchObject({ module: MODULE, policy: "nearest-ranks", flightsPerTrip: 10 });
+    expect(res.body).toMatchObject({ module: MODULE, policy: "capped-distinct-answer", flightsPerTrip: 10 });
     expect(res.body.ranks.map((r: { rank: string }) => r.rank)).toEqual([...RANKS]);
     expect(Object.keys(res.body).sort()).toEqual(["flightsPerTrip", "module", "policy", "ranks"]);
-    expect(byRank(res)).toEqual(published(res.body.policy));
+    for (const r of res.body.ranks) expect(Object.keys(r).sort()).toEqual(["constraintHeld", "distinct", "flights", "rank"]);
+    // 31 rows cycling through the five ranks with distinct answers: Trainee has 7 questions (a1, a6 ... a31), every other rank 10 or more.
+    expect(flightsByRank(res)).toEqual(all(10));
+    expect(byRank(res)).toEqual({ trainee: 7, "first-officer": 10, captain: 10, "check-airman": 10, "chief-pilot": 10 });
+    expect(res.body.ranks.every((r: { constraintHeld: boolean }) => r.constraintHeld)).toBe(true);
   });
 
   it("an absent body is the same as {}", async () => {
     await upload(await clientSheet(31));
     const res = await coverage();
     expect(res.status).toBe(200);
-    expect(byRank(res)).toEqual(all(10));
+    expect(flightsByRank(res)).toEqual(all(10));
   });
 
   const REAL_SHEET = new URL("../../docs/Military Airplane Identifier v1.xlsx", import.meta.url);
-  it.skipIf(!existsSync(REAL_SHEET))("the client's real 31-row sheet gives the published military-v1 coverage too", async () => {
+  it.skipIf(!existsSync(REAL_SHEET))("the client's real 31-row sheet: every rank holds 10 Flights, with the published military-v1 numbers once mil-a7 is out", async () => {
     expect((await upload(readFileSync(REAL_SHEET))).status).toBe(201);
     const res = await coverage({});
     expect(res.status).toBe(200);
-    expect(byRank(res)).toEqual(published(res.body.policy));
+    expect(flightsByRank(res)).toEqual(all(10));
+    // Unity's bundle has 29 rows: it lacks both mil-a5 (photo never delivered) and mil-a7 (out, user ruling 2026-12-01).
+    // Retire both here to compare like with like.
+    await sql.query("UPDATE content_items SET status = 'retired' WHERE module = $1 AND id IN ('mil-a5', 'mil-a7')", [MODULE]);
+    const without = await coverage({});
+    expect(ranksOf(without)).toEqual(published(without.body.policy));
+    expect(ranksOf(without).trainee).toEqual({ flights: 10, distinct: 5, constraintHeld: true });
+    // With mil-a5 restored the sheet has one more Trainee question than the bundle.
+    await sql.query("UPDATE content_items SET status = 'approved' WHERE module = $1 AND id = 'mil-a5'", [MODULE]);
+    expect(ranksOf(await coverage({})).trainee).toEqual({ flights: 10, distinct: 6, constraintHeld: true });
   });
 
-  it("itemIds restricts the count (nearest-ranks: a pool of 3 deals 3 at every rank); order and repeats do not matter", async () => {
+  it("itemIds restricts the count (a pool of 3 still deals 10 Flights, with 3 different questions, and none below the items' rank); order and repeats do not matter", async () => {
     await upload(await clientSheet(31));
+    // mil-a1 Trainee, mil-a2 First Officer, mil-a10 Chief Pilot.
     const res = await coverage({ itemIds: ["mil-a10", "mil-a2", "mil-a1", "mil-a2"] });
     expect(res.status).toBe(200);
-    expect(byRank(res)).toEqual(all(3));
-    expect(byRank(await coverage({ itemIds: ["mil-a2", "mil-a1", "mil-a10"] }))).toEqual(all(3));
+    expect(flightsByRank(res)).toEqual(all(10));
+    expect(byRank(res)).toEqual({ trainee: 1, "first-officer": 2, captain: 2, "check-airman": 2, "chief-pilot": 3 });
+    expect(byRank(await coverage({ itemIds: ["mil-a2", "mil-a1", "mil-a10"] }))).toEqual(byRank(res));
     expect(byRank(await coverage({ itemIds: [] }))).toEqual(all(0));
+    // Only a Chief Pilot question: nothing can be dealt below its rank (never higher), 10 Flights of the one question at it.
+    const top = await coverage({ itemIds: ["mil-a10"] });
+    expect(flightsByRank(top)).toEqual({ ...all(0), "chief-pilot": 10 });
+    expect(byRank(top)).toEqual({ ...all(0), "chief-pilot": 1 });
   });
 
   it("retired rows are not counted, whether or not they are named", async () => {
     await upload(await clientSheet(31));
     await sql.query("UPDATE content_items SET status = 'retired' WHERE module = $1 AND id NOT IN ('mil-a1', 'mil-a2', 'mil-a3', 'mil-a4')", [MODULE]);
-    expect(byRank(await coverage({}))).toEqual(all(4));
+    expect(byRank(await coverage({}))).toEqual({ trainee: 1, "first-officer": 2, captain: 3, "check-airman": 4, "chief-pilot": 4 });
     // Named and retired: known, so no 422, but not counted.
-    expect(byRank(await coverage({ itemIds: ["mil-a1", "mil-a2", "mil-a31"] }))).toEqual(all(2));
-    expect(byRank(await coverage({ itemIds: ["mil-a31"] }))).toEqual(all(0));
+    expect(byRank(await coverage({ itemIds: ["mil-a1", "mil-a2", "mil-a31"] }))).toEqual({ trainee: 1, "first-officer": 2, captain: 2, "check-airman": 2, "chief-pilot": 2 });
+    expect(flightsByRank(await coverage({ itemIds: ["mil-a31"] }))).toEqual(all(0));
   });
 
   it("a row without a photo is not dealable", async () => {
@@ -980,9 +1003,10 @@ describe("trip coverage", () => {
       `UPDATE content_items SET data = jsonb_set(data, '{sourceFile}', '"  "') WHERE module = $1 AND id IN ('mil-a1', 'mil-a2')`,
       [MODULE],
     );
-    expect(byRank(await coverage({ itemIds: ["mil-a1", "mil-a2", "mil-a3"] }))).toEqual(all(1));
-    expect(byRank(await coverage({ itemIds: ["mil-a1", "mil-a2"] }))).toEqual(all(0));
-    expect(byRank(await coverage({}))).toEqual(all(10)); // 29 photographed rows remain
+    // mil-a3 (Captain) is the only photographed one: nothing below Captain.
+    expect(byRank(await coverage({ itemIds: ["mil-a1", "mil-a2", "mil-a3"] }))).toEqual({ ...all(1), trainee: 0, "first-officer": 0 });
+    expect(flightsByRank(await coverage({ itemIds: ["mil-a1", "mil-a2"] }))).toEqual(all(0));
+    expect(byRank(await coverage({}))).toEqual({ trainee: 6, "first-officer": 10, captain: 10, "check-airman": 10, "chief-pilot": 10 }); // 29 photographed rows remain
   });
 
   /** Keep only mil-a1..mil-a<n> approved, all at Trainee, with the given [sourceFile, answer] pairs. */
@@ -997,25 +1021,33 @@ describe("trip coverage", () => {
     }
   }
 
-  it("a thin pool is counted below 10 and depends on the filter; duplicate answer keys are dealt once", async () => {
-    // Four photos, answers X, X, Y, Y: under nearest-ranks an answer key is not repeated inside a Trip.
+  it("a thin pool still deals 10 Flights (it repeats); distinct counts different questions, and the distinct-answer limit relaxes only when it must", async () => {
+    // Four photos, answers X, X, Y, Y: the strict pass takes one per answer, the relaxed pass the other two, then the Trip repeats.
     await thinPool([["p1.jpg", "X"], ["p2.jpg", "X"], ["p3.jpg", "Y"], ["p4.jpg", "Y"]]);
-    expect((await coverage({})).status).toBe(200);
-    expect(byRank(await coverage({}))).toEqual(all(2));
-    expect(byRank(await coverage({ itemIds: ["mil-a1", "mil-a3", "mil-a4"] }))).toEqual(all(2));
-    expect(byRank(await coverage({ itemIds: ["mil-a1", "mil-a2"] }))).toEqual(all(1));
-    expect(byRank(await coverage({ itemIds: ["mil-a1"] }))).toEqual(all(1));
+    const res = await coverage({});
+    expect(res.status).toBe(200);
+    expect(flightsByRank(res)).toEqual(all(10));
+    expect(byRank(res)).toEqual(all(4));
+    expect(res.body.ranks.every((r: { constraintHeld: boolean }) => r.constraintHeld === false)).toBe(true);
+    expect(byRank(await coverage({ itemIds: ["mil-a1", "mil-a3", "mil-a4"] }))).toEqual(all(3));
+    const sameAnswer = await coverage({ itemIds: ["mil-a1", "mil-a2"] });
+    expect(byRank(sameAnswer)).toEqual(all(2));
+    expect(sameAnswer.body.ranks[0].constraintHeld).toBe(false);
+    const one = await coverage({ itemIds: ["mil-a1"] });
+    expect(flightsByRank(one)).toEqual(all(10));
+    expect(byRank(one)).toEqual(all(1));
+    expect(one.body.ranks[0].constraintHeld).toBe(true); // one item cannot break the limit
   });
 
-  it("the count follows id order, not storage order: one photo with two answer keys", async () => {
-    // Five photographed rows, found by search: dealt in id order the pool fills 3 Flights at every rank, dealt in
-    // reverse storage order it fills 2 (dealer.ts: "one photo, two answer keys" makes the count order-sensitive).
+  it("distinct is the number of different photos whatever the storage order: one photo with two answer keys", async () => {
+    // Five photographed rows over three photos (p2 has answers Y and Z, p1 has X and Y). Each photo is dealt once.
     await thinPool([["p2.jpg", "Y"], ["p2.jpg", "Z"], ["p1.jpg", "X"], ["p1.jpg", "Y"], ["p0.jpg", "Y"]]);
     // Rewrite the rows newest-first so a sequential scan returns them in reverse id order.
     for (const n of [5, 4, 3, 2, 1]) {
       await sql.query("UPDATE content_items SET updated_at = now() WHERE module = $1 AND id = $2", [MODULE, `mil-a${n}`]);
     }
     const res = await coverage({});
+    expect(flightsByRank(res)).toEqual(all(10));
     expect(byRank(res)).toEqual(all(3));
   });
 
@@ -1067,7 +1099,7 @@ describe("trip coverage", () => {
     const known = Array.from({ length: 31 }, (_, i) => `mil-a${i + 1}`);
     const ok = await coverage({ itemIds: Array.from({ length: 2000 }, (_, i) => known[i % 31]) });
     expect(ok.status).toBe(200);
-    expect(byRank(ok)).toEqual(all(10));
+    expect(flightsByRank(ok)).toEqual(all(10));
     // 2000 ids of the maximum length is about 134 KB of JSON: parsed fine, then unknown.
     const longIds = await coverage({ itemIds: Array.from({ length: 2000 }, () => "mil-a1".padEnd(64, "x")) });
     expect(longIds.status).toBe(422);

@@ -23,6 +23,8 @@ each approved with changes. The user answered the four open precedence questions
     7th own-rank question before a lower-rank one that would break the limit.
   - P3: when the limit must relax, it relaxes **one step at a time** (3 per airport, then 4).
   - P4: a repeat **may** come straight after its original.
+  - P5 (user 2026-12-02): repeats are spread evenly, least-shown first. Airport `airport-v1` Trainee deals its 4 photos 3, 2, 3 and 2
+    times (5 LAX, 5 DFW); Military Trainee deals each of its 5 twice.
 
 ## Facts (explored 2026-12-02, checked by the gate)
 
@@ -61,11 +63,14 @@ Steps (RNG as v1):
    - The key check runs first, and a rejected item consumes nothing.
    - The third take is the own-rank top-up past 6 (P1). It runs before any relaxed take, so the key limit wins over the own-rank 6 (P2).
 3. **Relaxed rounds**, while fewer than 10: for limit = L+1, L+2, ... (P3), run the same three takes over the items not yet picked,
-   with photos still distinct. Stop at 10, or when no unpicked item is left. Identifier has no key, so this step never runs for it.
-4. **Repeat rounds**, while fewer than 10 and at least one item was picked: for limit = L, L+1, ..., pass over the **picked** items
-   in pick order. Append each item whose key count is below the limit, at most once per pass. When a pass appends nothing, raise the
-   limit. Identifier (no key) appends every picked item each pass. The repeats therefore keep the airport cap where they can, which
-   is what the ruling requires.
+   with photos still distinct. Stop at 10, or when a relaxed round takes nothing (every unpicked item's photo is then already used, which
+   is provably equivalent to "no unpicked item is left"; a literal port of "while any unpicked" would loop forever). Identifier has
+   no key, so this step never runs for it.
+4. **Repeat rounds**, while fewer than 10 and at least one item was picked: run rounds with limit = L, L+1, .... At the **start of each
+   pass**, order the picked items by (times the item is already in the deck, ascending; then pick order), a stable sort. Snapshot the
+   order once per pass, but update the counts as items are appended. Append each item whose key count is below the limit, at most once
+   per pass. When a pass appends nothing, raise the limit. Identifier (no key) appends every item each pass, in that same order.
+   Repeats are spread evenly, least-shown first (P5). The repeats keep the airport cap where they can.
 5. Shuffle the 10 (v1's final shuffle), then the answer slots, then one distractor shuffle per Flight, as v1. Then set `repeat` on
    the second and later occurrence of an `itemId` **in deck order**. That step draws no RNG.
 

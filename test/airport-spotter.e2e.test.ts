@@ -152,11 +152,18 @@ describe.skipIf(!haveSheet)("Airport Spotter import of the client's real sheet",
     expect(reimport.body.requiresConfirm).toBe(true);
   });
 
-  it("trip-coverage has no deal policy for this module: 404 not_found, like any module without dealing", async () => {
+  it("trip-coverage answers for airport-spotter (capped-per-airport, dealer v2) instead of 404", async () => {
     await upload(stripped);
     const res = await request(server).post(`${BASE}/trip-coverage`).set(staff).send({});
-    expect(res.status).toBe(404);
-    expect(res.body.error.code).toBe("not_found");
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ module: MODULE, policy: "capped-per-airport", flightsPerTrip: 10 });
+    expect(res.body.ranks.map((r: { rank: string }) => r.rank)).toEqual(["trainee", "first-officer", "captain", "check-airman", "chief-pilot"]);
+    for (const r of res.body.ranks) {
+      expect(Object.keys(r).sort()).toEqual(["constraintHeld", "distinct", "flights", "rank"]);
+      expect(r.flights).toBe(10); // every rank has questions at or below it
+      expect(r.distinct).toBeGreaterThan(0);
+      expect(r.distinct).toBeLessThanOrEqual(10);
+    }
   });
 
   it("the sheet as delivered (13 MB with the photos) is over the 5 MB upload cap", async () => {

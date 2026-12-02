@@ -36,7 +36,7 @@ below is built yet unless the State column says so. Rows elsewhere in this file 
 | 1b | Run the Military check on dev and tell Unity | **Not done** (checked 2026-12-01) | No verification-log entry records a Military `POST /v1/trips` on dev: the 0.32 runbook step 7 ([plans/dev-deploy-0.32.md](plans/dev-deploy-0.32.md)) needs a player's Firebase ID token that only the user can obtain, and neither the 0.34.0 nor the 0.35.0 deploy entry mentions it. MG-MOD-08 still says "confirm with a Trip call". Dev has the 31 approved Military items (demo seed 2026-11-23) and all 30 Military photos published, so it can be answered with `PUT /v1/me` then `POST /v1/trips` for `aircraft-identifier-military`. Then tell Unity the result (or that it waits for S5). Needs the user (token) |
 | 2 | Refuse edits to client answers on `PATCH /v1/admin/content/{module}/items/{id}`; corrections come through a sheet import (B4, OI-10) | Not started | Today the route changes `data`, answers included (5.M). Contract change for the Admin, which must stop exposing answer edits (Admin item 2). Which fields stay editable (rank, retire, restore) is not stated in the brief: decide in the plan. Sheet re-import already exists (5.0, 5.N) |
 | 3 | Local date for the member's daily hint and the rewarded-ad hint cap (B6, OI-32) | Not started | The Plane of the Day read already takes `timeZone=<IANA>` (MG-POD-02). The two hint rules are themselves not built (MG-FCP-03, MG-ADS-07). **Settled by D6 (2026-12-02):** the hint days take `localDate` + `utcOffsetMinutes`, as the Trip routes do (5.E, `local_date_mismatch`). Plane of the Day keeps its IANA zone |
-| 4 | Dealer hard cap of 6 own-rank; Military on the same rule, never higher (B7, OI-33). **D5 (2026-12-02):** where a game has fewer than 10 questions at the player's rank and below (Trainee: Military 5, Airport Spotter 4), the Trip **repeats questions** to fill 10 Flights, in every environment, until Josh sends more (Q10, Q12). This replaces the 12-01 dev-only switch (user, 2026-12-02). One `dealer.v1.json` version carries the hard cap, D5 and the `mil-a7` drop; send Unity the shape first | Not started | `src/rules/dealer.ts`, `src/rules/dealer-fixture.ts`, `contracts/dealer.v1.json` change together with Unity (shared parity test). ⚠️ Contradicts today's code and tests: Military uses `nearest-ranks` (higher ranks allowed, nearest first) with an ASSUMPTION test "no own-rank cap of 6 for Military" (B3, 5.G). Re-run `tripCoverage` and the release coverage check (5.S W3) afterwards, since coverage was computed with the nearest-ranks policy. Rows MG-MOD-R2 |
+| 4 | Dealer hard cap of 6 own-rank; Military on the same rule, never higher (B7, OI-33). **D5 (2026-12-02):** where a game has fewer than 10 questions at the player's rank and below (Trainee: Military 5, Airport Spotter 4), the Trip **repeats questions** to fill 10 Flights, in every environment, until Josh sends more (Q10, Q12). This replaces the 12-01 dev-only switch (user, 2026-12-02). One contract version carries the hard cap, D5 and the `mil-a7` drop: **`dealer.v2.json`**, which replaces `dealer.v1.json` (plan [dealer-v2](plans/dealer-v2.md); rulings P1-P5) | **Built locally 2026-12-02, API 0.37.0, migration 0035; not deployed.** Unity ports its mock dealers next | `src/rules/dealer.ts`, `src/rules/dealer-fixture.ts`, `contracts/dealer.v1.json` change together with Unity (shared parity test). ⚠️ Contradicts today's code and tests: Military uses `nearest-ranks` (higher ranks allowed, nearest first) with an ASSUMPTION test "no own-rank cap of 6 for Military" (B3, 5.G). Re-run `tripCoverage` and the release coverage check (5.S W3) afterwards, since coverage was computed with the nearest-ranks policy. Rows MG-MOD-R2 |
 | 5 | Economy: Pleasure Cruise cap, then +50%, then streak bonus; bought Miles get no +50% and do not count toward Coast to Coast / Globe Trotter (MP-1, MP-2); refunded Miles pack claws back what is left, never below 0 (MP-3); perfect-Trip bonus +1,000 SP / +1,000 Miles per game at Trip completion, broken by a hint (OI-30); drop P5 | Partly built | Already in place: no +50% on bought Miles and bought Miles never touch SP, ranks, Trip counters or Field Awards (P-E ASSUMPTION tests); the cap applies before the Pass multiplier (`scoring.ts`, ASSUMPTION 2). To do: pin the order (cap, +50%, then streak bonus) in `src/rules/scoring.ts` with named tests (⚠️ today the streak Miles may be added before the multiplier: check); confirm MP-2 against the Coast to Coast / Globe Trotter metrics; refund clawback (R5, with P4 notifications, not built); the perfect-Trip bonus is **not built** (MG-PRG-08; no code adds it) and needs a Trip-completion write, a ledger kind and the results data for Unity item 5. P5 dropped (below) |
 | 6 | Stripe (B1, OI-21): Checkout + Billing under Josh's account; verify webhook signatures; grant into the same entitlements table as store subscriptions; same price as the stores | **Design now; build waits for prices** (waits on Josh, Q1) | New route and webhook receiver beside the store ones; one Pass window per principal (`first_class_until`) as MG-FCP-12. The 7-day trial is stores only. Needs Josh's Stripe account details (not a questionnaire item) |
 | 7a | Staff grants (B5, OI-25): rank and Pass changes only as ledger grants with a reason and audit; Pass grants carry an end date | Not started | Replaces the blocked AD-USR-02 / AD-USR-05 manual grants: no route today. Nothing edited in place |
@@ -791,6 +791,42 @@ Unity client revokes (Firebase `revokeAccessToken` with the authorization code) 
 Open: Backend `CLAUDE.md`, the root `CLAUDE.md` and `website/AGENTS.md` still list only email/password and Google as providers.
 
 ## Verification log
+
+- 2026-12-02 (local, dealer contract v2, API 0.37.0; plan [dealer-v2](plans/dealer-v2.md)). Rulings implemented:
+  - the hard cap (OI-33): never higher, for Identifier, Military and Airport Spotter;
+  - D5: repeats in every environment;
+  - the Airport Spotter cap, at most 2 per airport, relaxed only when needed;
+  - repeats count as normal Flights;
+  - `mil-a7` out of the frozen pool;
+  - the user's P1-P5: the own rank tops up past 6; the airport and answer limits win over the 6; the limit relaxes one step at a time;
+    a repeat may sit next to its original; repeats are spread least-shown first.
+
+  Process: a plan gate (senior-lead, backend-expert, game-domain-expert: all "approve with changes", folded in); Unity confirmed the
+  shape ports; slices A (dealer and contract) and B (coverage route, release gate, migration 0035, OpenAPI).
+
+  Code review: "ship after fixes". All fixed:
+  - the step 3 stop rule, which a literal port could loop on;
+  - a vacuous test;
+  - the real-sheet test now retires `mil-a5` too;
+  - a P3 contract pool;
+  - a typed release deal rule;
+  - doc nits.
+
+  Results:
+  - `npm run typecheck`: clean.
+  - `npx vitest run`: 61 files / 1536 tests.
+  - e2e on a private database, the files touched (`content`, `military-releases`, `migration-0035`, `airport-spotter`, `identifier-content`,
+    `content-items-edit`, `code-search-content`, `code-search-seed`, `trips`, `openapi`, `schema-parity`): all passed (implementers'
+    and reviewer's runs; last run 10 files / 290 tests).
+  - All 24 v1 Identifier decks are reproduced exactly (frozen fixture).
+  - The Military parity test against Unity's 29-row bundle passes, so the known `mil-a7` failure is gone.
+  - Coverage on the real pools: Military Trainee 5 distinct (each dealt twice); Airport Spotter Trainee 4 distinct (3/2/3/2, 5 LAX +
+    5 DFW); Airport Spotter First Officer 10 with the cap relaxed (no airport above 3); everything else 10 distinct.
+
+  The full e2e suite was not run (this machine's load makes it flaky; see 2026-12-01).
+  **Not deployed:** migration 0035 and the coverage route change wait for the next dev deploy and its sign-off.
+  **Found in review**, sent to root for the user: a newer 33-row client Military sheet (`docs/Airplane Games/Airplane Games/Military
+  Airplane Identifier v1.xlsx`, 2026-11-24) that no repo has imported.
 
 - 2026-12-02 (hosted dev, API 0.36.0; user sign-off relayed by the starting session: "Yes, deploy to dev"; runbook
   [dev-deploy-0.36](plans/dev-deploy-0.36.md), pinned to `ff56752`). The user ran the server steps. The design-docs session put the

@@ -7,7 +7,7 @@ import { FLIGHTS_PER_TRIP } from "./trips.js";
  * Rule `grid-draw.v1`: how a Code Search Trip's ten boards are drawn. The same loop as Unity
  * `CodeSearchContent.Deal` (partial Fisher-Yates), with `System.Random` replaced by the shared dealer RNG
  * (`DeckRandom(fnv1a(seed))`), so the server and Unity can agree (`contracts/grid.v1.json`). It is separate from
- * `DealPolicy` (choice modules only) so `dealer.v1.json` stays byte-identical.
+ * `DealPolicy` (choice modules only), which is published in `dealer.v2.json`.
  *
  * Pure: no clock, no randomness beyond the seed, no I/O. The caller passes the pool in natural id order.
  */

@@ -1,22 +1,30 @@
 import { RANKS, type Rank, rankIndex } from "./ranks.js";
 import { type ModuleId } from "./modules.js";
-import { FLIGHTS_PER_TRIP, MAX_FLIGHTS_AT_OWN_RANK } from "./catalog.js";
+import { FLIGHTS_PER_TRIP, MAX_FLIGHTS_AT_OWN_RANK, MAX_FLIGHTS_PER_AIRPORT } from "./catalog.js";
 
 /**
- * The Trip dealer: a line-for-line port of the two Unity mock dealers, with the same seeded RNG, so the server
- * and the in-process mock deal the same Trip for the same (pool, rank, seed). Unity sources, all under
+ * The Trip dealer, contract v2 (`contracts/dealer.v2.json`). One picker serves every dealt Module, configured by data
+ * (an optional key and a strict per-key limit), with the same seeded RNG as the Unity in-process mock so the server and
+ * the mock deal the same Trip for the same (pool, rank, seed). Unity sources, under
  * `Assets/_Project/Scripts/Infrastructure/DevMock/`:
- *   - `InProcessMockBackend.cs`          BuildDeck, PickQuestions, Fnv1a, DeckRandom   (policy `lower-ranks`)
- *   - `InProcessMockBackend.Military.cs` BuildMilitaryDeck, PickMilitaryQuestions     (policy `nearest-ranks`)
+ *   - `InProcessMockBackend.cs`          BuildDeck, Fnv1a, DeckRandom
+ *   - `InProcessMockBackend.Military.cs` BuildMilitaryDeck
  *   - `MilitaryContent.cs`               NormalizeAnswer                              (`dealAnswerKey`)
- * Change both together; keep test names aligned with `MilitaryMockDeckTests` / `InProcessMockDeckParityTests`.
+ * The picker itself is a v2 ruling (hard cap, repeats, per-airport limit) that Unity ports from this file and
+ * `contracts/README.md`. Change both together; keep test names aligned with `MilitaryMockDeckTests` / `InProcessMockDeckParityTests`.
  *
  * Pure: no clock, no randomness beyond the seed, no I/O. Callers pass the pool in natural id order (the order of
  * the Unity bundle): the shuffles are positional, so the same set in another order deals another Trip.
  */
 
-/** The two rules Unity deals with today. Not a product ruling (C13/J8): the ASSUMPTION tests pin current Unity. */
-export type DealPolicy = "lower-ranks" | "nearest-ranks";
+/**
+ * The three rules a dealt Module is dealt by (dealer v2). All keep up to 6 Flights from the own rank and never deal a
+ * higher rank:
+ *  - `capped`                 no key (Aircraft Identifier).
+ *  - `capped-distinct-answer` key `dealAnswerKey(answer)`, strict limit 1 (Military).
+ *  - `capped-per-airport`     key `answer` as-is (the IATA code, ordinal), strict limit `MAX_FLIGHTS_PER_AIRPORT` (Airport Spotter).
+ */
+export type DealPolicy = "capped" | "capped-distinct-answer" | "capped-per-airport";
 
 /** One dealable question. `photoKey` is the photo identity (Unity `PhotoId`); a blank key cannot be dealt. */
 export type DealItem = {
@@ -32,17 +40,19 @@ export type DealtFlight = {
   readonly itemId: string;
   readonly choices: readonly [string, string, string, string];
   readonly correctIndex: 0 | 1 | 2 | 3;
+  /** True for the second and later occurrence of an `itemId` in deck order. Informational: the server never reads it. */
+  readonly repeat: boolean;
 };
 
 /**
- * Which rule each Module is dealt by. v1 covers only the two Modules the Unity mock deals from a pool. A Module
- * with no entry is NOT dealt by the server: Airport Spotter has a third rule (`Airport.cs:117-137`), Tail has no
- * rank, and ATC, Call Sign and Code Search generate boards. ASSUMPTION: `dealTrip` and `tripCoverage` throw
- * `DealNotSupportedError` for them rather than guess a rule.
+ * Which rule each Module is dealt by. A Module with no entry is NOT dealt by the server: Tail has no rank, and ATC,
+ * Call Sign and Code Search generate boards. ASSUMPTION: `dealTrip` and `tripCoverage` throw `DealNotSupportedError`
+ * for them rather than guess a rule.
  */
 export const DEAL_POLICY: Partial<Readonly<Record<ModuleId, DealPolicy>>> = {
-  identifier: "lower-ranks",
-  "aircraft-identifier-military": "nearest-ranks",
+  identifier: "capped",
+  "aircraft-identifier-military": "capped-distinct-answer",
+  "airport-spotter": "capped-per-airport",
 };
 
 /** Thrown when a Module has no entry in `DEAL_POLICY`. */
@@ -66,7 +76,7 @@ function policyFor(moduleId: ModuleId): DealPolicy {
 const LETTER_OR_DIGIT = /^[\p{L}\p{Nd}]$/u;
 
 /**
- * The key a nearest-ranks Trip dedupes answers on: a port of Unity `MilitaryContent.NormalizeAnswer`
+ * The key a `capped-distinct-answer` Trip counts answers on: a port of Unity `MilitaryContent.NormalizeAnswer`
  * (`answer.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant)`), deliberately NOT the Card key
  * `normalizeAnswerText` in `clipper-cards.ts` (which keeps punctuation and does NFC).
  *
@@ -152,8 +162,29 @@ export class DeckRandom {
 
 const SLOTS = 4;
 
-/** Unity PickQuestions: own rank up to 6, then lower ranks, then an own-rank top-up; distinct photos only. */
-function pickLowerRanks(pool: readonly DealItem[], rank: Rank, random: DeckRandom): DealItem[] {
+/** The key, when the policy has one, and the strict per-key limit. Identifier has neither. */
+type PickConfig = { readonly key?: (item: DealItem) => string; readonly limit: number };
+
+const PICK_CONFIG: Readonly<Record<DealPolicy, PickConfig>> = {
+  capped: { limit: Number.POSITIVE_INFINITY },
+  "capped-distinct-answer": { key: (item) => dealAnswerKey(item.answer), limit: 1 },
+  "capped-per-airport": { key: (item) => item.answer, limit: MAX_FLIGHTS_PER_AIRPORT },
+};
+
+/**
+ * The v2 picker. Higher ranks are dropped before shuffling; the own rank and the lower ranks are shuffled apart. Then:
+ *  1. strict pass at the policy's limit: own rank up to 6, lower ranks up to 10, own rank up to 10 (`upTo` is the TOTAL
+ *     picked). An item is taken when its key count is below the limit (checked first; a rejected item consumes nothing)
+ *     and its photo is unused;
+ *  2. relaxed rounds while short of 10 (keyed policies only): the limit steps up one at a time, the same three takes
+ *     over the items not yet picked, photos still distinct;
+ *     A relaxed round that takes nothing ends the loop (every unpicked photo is then already used);
+ *  3. repeat rounds while short of 10: each pass orders the picked items by how often they are already in the deck
+ *     (ascending, stable: pick order breaks ties; snapshotted at the start of the pass) and appends each whose key count
+ *     (repeats included) is below the limit, once per pass; a pass that appends nothing raises the limit. Starts at the strict limit.
+ * `constraintHeld` is false iff some Flight came from a relaxed round. Steps 1-3 draw no RNG after the two shuffles.
+ */
+function pick(pool: readonly DealItem[], rank: Rank, random: DeckRandom, config: PickConfig): { deck: DealItem[]; constraintHeld: boolean } {
   const own = rankIndex(rank);
   const atRank: DealItem[] = [];
   const below: DealItem[] = [];
@@ -167,53 +198,65 @@ function pickLowerRanks(pool: readonly DealItem[], rank: Rank, random: DeckRando
 
   const picked: DealItem[] = [];
   const photos = new Set<string>();
-  const take = (source: readonly DealItem[], upTo: number): void => {
+  const counts = new Map<string, number>();
+  const keyOf = (item: DealItem): string | undefined => config.key?.(item);
+  const bump = (key: string | undefined): void => {
+    if (key !== undefined) counts.set(key, (counts.get(key) ?? 0) + 1);
+  };
+
+  const take = (source: readonly DealItem[], upTo: number, limit: number): void => {
     for (const item of source) {
       if (picked.length >= upTo || picked.length >= FLIGHTS_PER_TRIP) return;
-      if (!photos.has(item.photoKey)) {
-        photos.add(item.photoKey);
-        picked.push(item);
-      }
+      const key = keyOf(item);
+      if (key !== undefined && (counts.get(key) ?? 0) >= limit) continue;
+      if (photos.has(item.photoKey)) continue;
+      photos.add(item.photoKey);
+      bump(key);
+      picked.push(item);
     }
   };
-  take(atRank, MAX_FLIGHTS_AT_OWN_RANK);
-  take(below, FLIGHTS_PER_TRIP);
-  take(atRank, FLIGHTS_PER_TRIP); // a pool thin below this rank tops up from the rank itself
+  const round = (limit: number): void => {
+    take(atRank, MAX_FLIGHTS_AT_OWN_RANK, limit);
+    take(below, FLIGHTS_PER_TRIP, limit);
+    take(atRank, FLIGHTS_PER_TRIP, limit); // the own-rank top-up past 6 (P1), before any relaxed round (P2)
+  };
 
-  random.shuffle(picked);
-  return picked;
-}
+  round(config.limit);
+  const strictCount = picked.length;
+  if (config.key) {
+    // Stop at 10, or when a relaxed round takes nothing: every unpicked item's photo is then already used, so no
+    // higher limit could take it either (a literal "while any unpicked" would loop forever).
+    for (let limit = config.limit + 1; picked.length < FLIGHTS_PER_TRIP; limit++) {
+      const before = picked.length;
+      round(limit);
+      if (picked.length === before) break;
+    }
+  }
+  const constraintHeld = picked.length === strictCount;
 
-/**
- * Unity PickMilitaryQuestions: every own-rank item first (no cap of 6), then all other ranks nearest first
- * (higher ranks included; at equal distance the lower rank), distinct photos AND distinct `dealAnswerKey`s.
- */
-function pickNearestRanks(pool: readonly DealItem[], rank: Rank, random: DeckRandom): DealItem[] {
-  const own = rankIndex(rank);
-  const atRank = pool.filter((item) => rankIndex(item.rank) === own);
-  const others = pool.filter((item) => rankIndex(item.rank) !== own);
-  random.shuffle(atRank);
-  random.shuffle(others);
-  // Array.prototype.sort is stable, like LINQ OrderBy: the shuffle holds within a (distance, rank) group.
-  const fill = others.sort(
-    (a, b) => Math.abs(rankIndex(a.rank) - own) - Math.abs(rankIndex(b.rank) - own) || rankIndex(a.rank) - rankIndex(b.rank),
-  );
-
-  const picked: DealItem[] = [];
-  const photos = new Set<string>();
-  const answers = new Set<string>();
-  for (const item of [...atRank, ...fill]) {
-    if (picked.length >= FLIGHTS_PER_TRIP) break;
-    if (photos.has(item.photoKey)) continue;
-    const key = dealAnswerKey(item.answer);
-    if (answers.has(key)) continue;
-    answers.add(key);
-    photos.add(item.photoKey);
-    picked.push(item);
+  const deck = [...picked];
+  if (picked.length > 0) {
+    for (let limit = config.limit; deck.length < FLIGHTS_PER_TRIP; ) {
+      // Spread evenly, least-shown first: the order is snapshotted at the start of the pass (stable sort by how often the
+      // item is already in the deck, then pick order); the counts are updated as items are appended.
+      const shown = new Map<DealItem, number>();
+      for (const item of deck) shown.set(item, (shown.get(item) ?? 0) + 1);
+      const order = [...picked].sort((a, b) => (shown.get(a) ?? 0) - (shown.get(b) ?? 0));
+      let appended = false;
+      for (const item of order) {
+        if (deck.length >= FLIGHTS_PER_TRIP) break;
+        const key = keyOf(item);
+        if (key !== undefined && (counts.get(key) ?? 0) >= limit) continue;
+        bump(key);
+        deck.push(item);
+        appended = true;
+      }
+      if (!appended) limit++;
+    }
   }
 
-  random.shuffle(picked);
-  return picked;
+  random.shuffle(deck);
+  return { deck, constraintHeld };
 }
 
 /**
@@ -226,31 +269,40 @@ export function dealablePool(pool: readonly DealItem[]): DealItem[] {
   return pool.filter((item) => item.photoKey.trim() !== "");
 }
 
-/**
- * The Trip for a policy (the shared tail of Unity BuildDeck / BuildMilitaryDeck): pick, then
- * `answerSlots[i] = i % 4` shuffled, then per Flight the three wrong answers shuffled, the answer put in its slot.
- * RNG consumption order: the two pick shuffles, the final pick shuffle, the answer slots, then one distractor
- * shuffle per Flight. The pool is dealt as given (a blank photo key behaves as in Unity; see `dealablePool`).
- * Throws unless every item has exactly three wrong answers, as both Unity parsers do. Shorter than FLIGHTS_PER_TRIP only when the pool cannot fill it; an empty pool deals no Flights.
- */
-export function dealTripWithPolicy(policy: DealPolicy, pool: readonly DealItem[], rank: Rank, seed: string): DealtFlight[] {
+function dealDeck(policy: DealPolicy, pool: readonly DealItem[], rank: Rank, seed: string): { flights: DealtFlight[]; constraintHeld: boolean } {
   const random = new DeckRandom(fnv1a(seed));
   for (const item of pool) {
     if (item.wrong.length !== 3) throw new Error(`Item "${item.id}" must have exactly 3 wrong answers.`);
   }
-  const picked = policy === "nearest-ranks" ? pickNearestRanks(pool, rank, random) : pickLowerRanks(pool, rank, random);
+  const { deck, constraintHeld } = pick(pool, rank, random, PICK_CONFIG[policy]);
 
-  const answerSlots = picked.map((_, i) => i % SLOTS);
+  const answerSlots = deck.map((_, i) => i % SLOTS);
   random.shuffle(answerSlots);
 
-  return picked.map((item, i) => {
+  const seen = new Set<string>();
+  const flights = deck.map((item, i): DealtFlight => {
     const distractors = [...item.wrong];
     random.shuffle(distractors);
     const answer = answerSlots[i] as 0 | 1 | 2 | 3;
     const choices: string[] = [];
     for (let slot = 0, next = 0; slot < SLOTS; slot++) choices.push(slot === answer ? item.answer : (distractors[next++] as string));
-    return { itemId: item.id, choices: choices as unknown as DealtFlight["choices"], correctIndex: answer };
+    const repeat = seen.has(item.id);
+    seen.add(item.id);
+    return { itemId: item.id, choices: choices as unknown as DealtFlight["choices"], correctIndex: answer, repeat };
   });
+  return { flights, constraintHeld };
+}
+
+/**
+ * The Trip for a policy: pick (see `pick`), the final shuffle, `answerSlots[i] = i % 4` shuffled, then per Flight the
+ * three wrong answers shuffled and the answer put in its slot. RNG consumption order: the two pick shuffles, the final
+ * shuffle, the answer slots, then one distractor shuffle per Flight; the last three run over the 10 Flights. The pool is
+ * dealt as given (a blank photo key behaves as in Unity; see `dealablePool`). Throws unless every item has exactly three
+ * wrong answers. A Trip is always 10 Flights (questions repeat when the own rank and below hold fewer than 10 different
+ * ones); an empty own-and-lower pool deals no Flights.
+ */
+export function dealTripWithPolicy(policy: DealPolicy, pool: readonly DealItem[], rank: Rank, seed: string): DealtFlight[] {
+  return dealDeck(policy, pool, rank, seed).flights;
 }
 
 /**
@@ -262,21 +314,27 @@ export function dealTrip(moduleId: ModuleId, pool: readonly DealItem[], rank: Ra
   return dealTripWithPolicy(policyFor(moduleId), pool, rank, seed);
 }
 
-/** The seed `tripCoverage` deals with. Fixed so the count is repeatable. */
+/** The seed `tripCoverage` deals with. Fixed so the result is repeatable. */
 const COVERAGE_SEED = "trip-coverage";
 
+/** What a Trip at one rank holds: its Flights, how many are different questions, and whether the strict limit held. */
+export type RankCoverage = { flights: number; distinct: number; constraintHeld: boolean };
+
 /**
- * How many Flights a Trip at each rank would hold for this Module's pool, capped at FLIGHTS_PER_TRIP (below 10
- * means the pool cannot fill a Trip there). Counts only what `dealablePool` keeps (blank photos are excluded).
- * It deals with a fixed seed. Under lower-ranks the count is seed-independent: min(10, distinct photos at the own
- * and lower ranks). Under nearest-ranks it can vary by seed when one photo carries two answer keys (pool
- * [a p1 "X", b p1 "Y", c p2 "X"] at one rank deals 1 for seed "t0" and 2 for "t2"). Throws `DealNotSupportedError`
- * for an undealt Module.
+ * What a Trip at each rank would hold for this Module's pool, dealt at a fixed seed over what `dealablePool` keeps
+ * (blank photos are excluded). `flights` is 10, or 0 when the own rank and below hold no dealable question.
+ * `distinct` is the number of different questions in the Trip: below 10 means the Trip repeats. `constraintHeld` is
+ * false when some Flight needed the per-key limit relaxed (Airport Spotter First Officer on the demo pack); repeats do
+ * not count against it. `distinct` is min(10, distinct photos at the own rank and below) on every seed; `constraintHeld`
+ * can depend on the seed only when one photo carries two keys. Throws `DealNotSupportedError` for an undealt Module.
  */
-export function tripCoverage(moduleId: ModuleId, pool: readonly DealItem[]): Record<Rank, number> {
+export function tripCoverage(moduleId: ModuleId, pool: readonly DealItem[]): Record<Rank, RankCoverage> {
   const policy = policyFor(moduleId);
   const dealable = dealablePool(pool);
-  const out = {} as Record<Rank, number>;
-  for (const rank of RANKS) out[rank] = dealTripWithPolicy(policy, dealable, rank, COVERAGE_SEED).length;
+  const out = {} as Record<Rank, RankCoverage>;
+  for (const rank of RANKS) {
+    const { flights, constraintHeld } = dealDeck(policy, dealable, rank, COVERAGE_SEED);
+    out[rank] = { flights: flights.length, distinct: new Set(flights.map((f) => f.itemId)).size, constraintHeld };
+  }
   return out;
 }

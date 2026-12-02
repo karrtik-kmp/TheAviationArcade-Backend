@@ -6,7 +6,9 @@ import { APP_CONFIG } from "../../config/config.module.js";
 import type { AppConfig } from "../../config/config.module.js";
 import { DatabaseService } from "../../database/database.module.js";
 import type { Tx } from "../../database/database.module.js";
+import type { ReleaseDealRule } from "../../db/enums.js";
 import { adminAudit, contentItems, contentReleaseActivations, contentReleaseItems, contentReleases, mediaItems, mediaVersions } from "../../db/schema.js";
+import { DEAL_POLICY, type DealPolicy } from "../../rules/dealer.js";
 import type { Rank } from "../../rules/ranks.js";
 import { lockContentModule, readContentStamp } from "../content-lock.js";
 import { compareIds } from "../content-modules.js";
@@ -47,6 +49,10 @@ export type ReleaseSummary = {
 
 export type ReleaseState = { pointer: Pointer; releases: ReleaseSummary[] };
 export type ReleaseList = ReleaseState & { ownRankCounts: Record<Rank, number> };
+
+/** The rule id stored on a new release: the module's dealer policy (dealer v2: `capped-distinct-answer`). */
+const RELEASE_DEAL_RULE = "capped-distinct-answer" as const satisfies ReleaseDealRule & DealPolicy; // the build fails if it leaves either set
+if (DEAL_POLICY[RELEASE_MODULE] !== RELEASE_DEAL_RULE) throw new Error(`DEAL_POLICY["${RELEASE_MODULE}"] is not "${RELEASE_DEAL_RULE}": update the release rule.`);
 
 type Outcome<T> = { ok: true; value: T } | { ok: false; error: ApiError };
 
@@ -144,7 +150,7 @@ export class ReleaseStore {
         const next = Number(top?.top ?? 0) + 1;
         const [release] = await tx
           .insert(contentReleases)
-          .values({ module: RELEASE_MODULE, version: next, basis, itemCount: chosen.length, dealRule: "nearest-ranks", flightKind: "choice", createdAt: now, createdBy: principal, note: cleanNote(body.note) })
+          .values({ module: RELEASE_MODULE, version: next, basis, itemCount: chosen.length, dealRule: RELEASE_DEAL_RULE, flightKind: "choice", createdAt: now, createdBy: principal, note: cleanNote(body.note) })
           .returning();
         if (!release) throw new Error("The release was not stored.");
         await tx.insert(contentReleaseItems).values(

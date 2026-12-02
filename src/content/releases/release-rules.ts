@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { militaryCardKey } from "../../rules/clipper-cards.js";
 import { tripCoverage } from "../../rules/dealer.js";
+import type { RankCoverage } from "../../rules/dealer.js";
 import { RANKS, isRank } from "../../rules/ranks.js";
 import type { Rank } from "../../rules/ranks.js";
-import { FLIGHTS_PER_TRIP } from "../../rules/trips.js";
 import { compareIds } from "../content-modules.js";
 import { rowToDealItem } from "../deal-items.js";
 import { formatMediaId } from "../item-media-id.js";
@@ -193,8 +193,11 @@ export function readinessErrors(chosen: readonly ReleaseItemRow[], media: Readon
   return errors;
 }
 
-/** Flights a Trip at each rank would hold, by the backend's own Military dealer (nearest-ranks; ASSUMPTION: C13 is open). */
-export function releaseCoverage(chosen: readonly ReleaseItemRow[]): { perRank: Record<Rank, number>; unusable: string[]; noSource: string[] } {
+/**
+ * What a Trip at each rank would hold, by the backend's own Military dealer (`capped-distinct-answer`, dealer v2), plus the
+ * items that cannot be dealt at all. `flights` is 10, or 0 when the own rank and below hold no dealable question.
+ */
+export function releaseCoverage(chosen: readonly ReleaseItemRow[]): { perRank: Record<Rank, RankCoverage>; unusable: string[]; noSource: string[] } {
   const ordered = [...chosen].sort((a, b) => compareIds(a.id, b.id));
   const pool = [];
   const unusable: string[] = [];
@@ -208,13 +211,16 @@ export function releaseCoverage(chosen: readonly ReleaseItemRow[]): { perRank: R
   return { perRank: tripCoverage(RELEASE_MODULE, pool), unusable, noSource };
 }
 
-/** One reason per rank whose Trip cannot be filled, plus the items with no usable question. */
-export function coverageErrors(coverage: { perRank: Record<Rank, number>; unusable: readonly string[]; noSource?: readonly string[] }): string[] {
+/**
+ * The upload gate: the items with no usable question, plus one reason per rank that has no approved question at its rank or
+ * below (a Trip cannot be dealt there). A thin pool (`distinct` under 10) is NOT refused: dealer v2 repeats questions to fill
+ * the Trip, and staff see the shortfall on the coverage route.
+ */
+export function coverageErrors(coverage: { perRank: Record<Rank, { flights: number }>; unusable: readonly string[]; noSource?: readonly string[] }): string[] {
   const errors = coverage.unusable.map((id) => `${id}: the stored question is not usable (an answer and three wrong answers are needed).`);
   for (const id of coverage.noSource ?? []) errors.push(`${id}: the stored question has no source file.`);
   for (const rank of RANKS) {
-    const n = coverage.perRank[rank];
-    if (n < FLIGHTS_PER_TRIP) errors.push(`${rank}: a Trip would hold ${n} of ${FLIGHTS_PER_TRIP} Flights; add more approved questions.`);
+    if (coverage.perRank[rank].flights === 0) errors.push(`${rank}: no approved question at this rank or below, so a Trip cannot be dealt; add one.`);
   }
   return errors;
 }
@@ -226,7 +232,7 @@ export function releaseCardKey(row: Pick<ReleaseItemRow, "cardKey" | "data">): s
   return (typeof answer === "string" ? militaryCardKey(answer) : "") || null;
 }
 
-/** Items whose preparation is approved and current, per rank. Non-blocking: shows an own-rank shortage next to the dealer's gate (C13). */
+/** Items whose preparation is approved and current, per rank. Non-blocking: shows an own-rank shortage next to the release gate (staff information only). */
 export function ownRankCounts(rows: readonly Pick<ReleaseItemRow, "rank" | "status" | "version" | "prepStage" | "prepVersion">[]): Record<Rank, number> {
   const out = Object.fromEntries(RANKS.map((rank) => [rank, 0])) as Record<Rank, number>;
   for (const row of rows) {

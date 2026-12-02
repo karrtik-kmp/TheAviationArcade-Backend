@@ -176,14 +176,16 @@ describe("Identifier import: a fixture sheet", () => {
     expect((await items()).map((i) => i.id)).toEqual([...FIXTURE_IDS.slice(0, 2), "ai-a11", "ai-a11-2", "ai-a23", "ai-a40"].sort((a, b) => a.localeCompare(b, "en", { numeric: true })));
   });
 
-  it("trip-coverage answers for identifier (lower-ranks): distinct photos at the own and lower ranks", async () => {
+  it("trip-coverage answers for identifier (capped): 10 Flights at every rank, distinct photos at the own and lower ranks", async () => {
     await upload(fixture);
     const res = await coverage();
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ module: MODULE, policy: "lower-ranks" });
+    expect(res.body).toMatchObject({ module: MODULE, policy: "capped" });
     // trainee: ai-a2, ai-a11, ai-a23 (3); captain adds ai-a1 (4); chief pilot adds only a second question on ai-a11 (still 4)
-    const dealable = Object.fromEntries((res.body.ranks as { rank: string; dealable: number }[]).map((r) => [r.rank, r.dealable]));
-    expect(dealable).toEqual({ trainee: 3, "first-officer": 3, captain: 4, "check-airman": 4, "chief-pilot": 4 });
+    const ranks = res.body.ranks as { rank: string; flights: number; distinct: number; constraintHeld: boolean }[];
+    expect(Object.fromEntries(ranks.map((r) => [r.rank, r.distinct]))).toEqual({ trainee: 3, "first-officer": 3, captain: 4, "check-airman": 4, "chief-pilot": 4 });
+    // Dealer v2 repeats questions to fill the Trip (D5): ten Flights at every rank, and no key to relax.
+    expect(ranks.map((r) => [r.flights, r.constraintHeld])).toEqual(Array.from({ length: 5 }, () => [10, true]));
   });
 
   it("release routes still refuse identifier (they are Military-only): 404 not_found", async () => {
@@ -247,8 +249,8 @@ describe.skipIf(!haveSheet)("Identifier import: the client's real sheet", () => 
 
     const cov = await coverage();
     expect(cov.status).toBe(200);
-    expect(cov.body.policy).toBe("lower-ranks");
-    const dealable = (cov.body.ranks as { rank: string; dealable: number }[]).find((r) => r.rank === "chief-pilot");
-    expect(dealable?.dealable).toBe(10); // 29 distinct photos, capped at a Trip's ten Flights
+    expect(cov.body.policy).toBe("capped");
+    const chief = (cov.body.ranks as { rank: string; flights: number; distinct: number }[]).find((r) => r.rank === "chief-pilot");
+    expect(chief).toMatchObject({ flights: 10, distinct: 10 }); // 29 distinct photos, capped at a Trip's ten Flights
   });
 });

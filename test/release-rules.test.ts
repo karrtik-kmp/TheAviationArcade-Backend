@@ -193,33 +193,44 @@ describe("readiness errors (every reason at once)", () => {
 describe("coverage uses the backend dealer", () => {
   const ranked = (n: number, rank: Rank): ReleaseItemRow => item(n, { rank });
 
-  it("ASSUMPTION: Military release coverage uses nearest-ranks (C13 open)", () => {
-    // Ten questions, all Chief Pilot. nearest-ranks deals them at every rank; the website's lower-ranks rule would deal none at Trainee.
+  const noQuestion = (rank: string) => `${rank}: no approved question at this rank or below, so a Trip cannot be dealt; add one.`;
+
+  it("dealer v2 gate: a top-heavy pool with no Trainee question is refused, naming each rank below the lowest question (never dealt higher)", () => {
+    // Ten questions, all Chief Pilot. nearest-ranks used to deal them at every rank; the hard cap never deals above the pilot's rank,
+    // so every rank under Chief Pilot has nothing to deal.
     const pool = Array.from({ length: 10 }, (_, i) => ranked(i + 1, "chief-pilot"));
     const { perRank, unusable } = releaseCoverage(pool);
     expect(unusable).toEqual([]);
-    for (const rank of RANKS) expect(perRank[rank], rank).toBe(10);
+    expect(perRank["chief-pilot"]).toEqual({ flights: 10, distinct: 10, constraintHeld: true });
+    for (const rank of ["trainee", "first-officer", "captain", "check-airman"] as const) expect(perRank[rank], rank).toEqual({ flights: 0, distinct: 0, constraintHeld: true });
+    expect(coverageErrors({ perRank, unusable })).toEqual(["trainee", "first-officer", "captain", "check-airman"].map(noQuestion));
+  });
+
+  it("a thin pool is NOT refused: one Trainee question fills Trips at every rank by repeating (distinct under 10 is shown on the coverage route only)", () => {
+    const pool = [ranked(1, "trainee"), ...Array.from({ length: 3 }, (_, i) => ranked(i + 2, "captain"))];
+    const { perRank, unusable } = releaseCoverage(pool);
+    expect(perRank.trainee).toEqual({ flights: 10, distinct: 1, constraintHeld: true });
+    expect(perRank.captain.distinct).toBe(4);
+    for (const rank of RANKS) expect(perRank[rank].flights, rank).toBe(10);
     expect(coverageErrors({ perRank, unusable })).toEqual([]);
   });
 
-  it("a thin pool names every rank that cannot fill a Trip, with its count", () => {
+  it("a pool that starts at Captain refuses only Trainee and First Officer", () => {
     const pool = Array.from({ length: 4 }, (_, i) => ranked(i + 1, "captain"));
-    const errors = coverageErrors(releaseCoverage(pool));
-    expect(errors).toHaveLength(5);
-    expect(errors[0]).toBe("trainee: a Trip would hold 4 of 10 Flights; add more approved questions.");
+    expect(coverageErrors(releaseCoverage(pool))).toEqual(["trainee", "first-officer"].map(noQuestion));
   });
 
   it("an item whose stored question is unusable is named and left out of the pool", () => {
-    const broken = item(11, { rank: "captain", data: { answer: "x", wrong: ["only one"], sourceFile: "f.jpg" } });
-    const pool = [...Array.from({ length: 10 }, (_, i) => ranked(i + 1, "captain")), broken];
+    const broken = item(11, { rank: "trainee", data: { answer: "x", wrong: ["only one"], sourceFile: "f.jpg" } });
+    const pool = [...Array.from({ length: 10 }, (_, i) => ranked(i + 1, "trainee")), broken];
     const result = releaseCoverage(pool);
     expect(result.unusable).toEqual(["mil-a11"]);
     expect(coverageErrors(result)).toEqual(["mil-a11: the stored question is not usable (an answer and three wrong answers are needed)."]);
   });
 
   it("an item with a blank source file is named, not silently dropped from coverage", () => {
-    const blank = item(11, { rank: "captain", data: { answer: "x", wrong: ["a", "b", "c"], sourceFile: "  ", photographer: "P" } });
-    const pool = [...Array.from({ length: 10 }, (_, i) => ranked(i + 1, "captain")), blank];
+    const blank = item(11, { rank: "trainee", data: { answer: "x", wrong: ["a", "b", "c"], sourceFile: "  ", photographer: "P" } });
+    const pool = [...Array.from({ length: 10 }, (_, i) => ranked(i + 1, "trainee")), blank];
     const result = releaseCoverage(pool);
     expect(result.noSource).toEqual(["mil-a11"]);
     expect(result.unusable).toEqual([]);

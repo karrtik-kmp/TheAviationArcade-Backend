@@ -1,10 +1,24 @@
 openapi: 3.1.0
 info:
   title: Airplane Games backend API
-  version: 0.36.0
+  version: 0.37.0
   description: |
     Contract for the Unity client. The code is the source of truth; `test/openapi.e2e.test.ts` fails when
     this file and the code drift (routes, error codes, enums, sample responses).
+
+    **Changelog 0.37.0 (dealer contract v2: hard cap, repeats, Airport Spotter; docs/plans/dealer-v2.md; migration 0035).** **BREAKING for
+    `POST /v1/admin/content/{module}/trip-coverage` (a staff route nothing calls yet; the website must re-copy this file):** each entry of
+    `ranks[]` is now `{ rank, flights, distinct, constraintHeld }` and `dealable` is gone. `flights` is 10, or 0 when nothing at the own
+    rank or below can be dealt; `distinct` is the number of different questions in the Trip (below 10 the Trip repeats questions to fill
+    its ten Flights); `constraintHeld` is false when the per-airport or distinct-answer limit had to relax. Code Search reports
+    `flights = distinct =` boards at the rank (short boards stay client mode, never repeats) and `constraintHeld: true`. The `policy` enum
+    is now `capped` (Aircraft Identifier), `capped-distinct-answer` (Military), `capped-per-airport` (Airport Spotter) and `grid-draw.v1`;
+    `lower-ranks` and `nearest-ranks` are gone. `airport-spotter` now answers instead of 404. **Release gate (Military upload):** the
+    coverage check refuses only a rank with no approved question at its rank or below (422 `content_invalid`, one reason per rank); a thin
+    pool is no longer refused (staff see `distinct` under 10 on the coverage route), and a pool with no Trainee question is now refused.
+    New releases store the rule `capped-distinct-answer`; migration 0035 widens the `deal_rule` CHECK, and older releases keep
+    `nearest-ranks`. The release request and response shapes are unchanged. Dealer contract `contracts/dealer.v2.json` replaces
+    `dealer.v1.json`. No game route changes.
 
     **Changelog 0.36.0 (the Admin's session cookies and refresh-token store; docs/plans/admin-session-refresh.md; ADDITIVE for the game
     and for every existing client; migration 0034).** **Session cookies on every Admin route:** the `firebaseSessionCookie` scheme is now
@@ -169,7 +183,7 @@ info:
     **Changelog 0.27.0 (Aircraft Identifier import, slice I3; docs/plans/demo-seed.md; staff-only, no change for the game, no API schema change; migration 0025 only widens `media_imports.source_system` for the operator demo seed).**
     Built: the module `identifier` (commercial Aircraft Identifier) becomes importable, exportable, listable and editable on the
     existing `/v1/admin/content/{module}/...` routes (imports, export, items, item edit, retire, restore, media link), and
-    `POST .../identifier/trip-coverage` now answers (policy `lower-ranks`). No new route and no schema change. Its ids come from the
+    `POST .../identifier/trip-coverage` now answers (policy `lower-ranks`, since 0.37.0 `capped`). No new route and no schema change. Its ids come from the
     sheet (the corrected photo file's stem, `ai-a<N>`, plus `-<k>` for the k-th kept question on one photo), not from a sequence:
     the client's sheet gives `ai-a1`..`ai-a31` without `ai-a8` and `ai-a14` and with `ai-a11-2` and `ai-a18-2`, the same ids Unity
     imports. The release routes stay Military-only (404 for `identifier`).
@@ -199,8 +213,8 @@ info:
     selection (409 `version_conflict` otherwise: "Packages changed since this preview"). Every chosen item must be `approved` and not
     stale (item `version` equals `prep_version`) and must have a linked photo (`mediaId`) whatever its `photoSource`: that photo must be
     PUBLISHED and not owned by the shared demo account, and no two items may share a photo file (`sha256`). A Trip must be fillable at
-    every rank by the backend dealer over the chosen items (`nearest-ranks`; the website's own-rank rule is not the gate, see
-    `ownRankCounts`). Every reason is listed in `errors[]` (422 `content_invalid`). A selection that repeats an id or names a retired item
+    every rank by the backend dealer over the chosen items (`nearest-ranks` when this was written, since 0.37.0 `capped-distinct-answer`:
+    only a rank with no question at its rank or below is refused; the website's own-rank rule is not the gate, see `ownRankCounts`). Every reason is listed in `errors[]` (422 `content_invalid`). A selection that repeats an id or names a retired item
     is 422 `content_invalid`; an id the module does not store is 422 `unknown_item_ids`. A basis equal to the CURRENT release's is 409
     `nothing_to_publish` (it already exists; the same basis as an older release is allowed). An upload freezes, per item, the item
     version, rank, Card key, the photo's media version, file hash and credit, and the question as it would be dealt; a missing Card key is
@@ -2694,11 +2708,15 @@ paths:
       operationId: contentTripCoverage
       summary: Trip coverage of a module's content
       description: |
-        Admin only. For each rank, how many Flights a Trip would hold if dealt from the module's **approved**
-        items (draft or retired items are not counted), capped at `flightsPerTrip`; below that the content
-        cannot fill a Trip at that rank. Computed by the same dealer the dealer contract publishes, under the
-        module's deal policy, over the items in natural id order. An item without a photo (blank `sourceFile`
-        for Military) is not dealable. Read-only; answers 200, not 201.
+        Admin only. For each rank, what a Trip would hold if dealt from the module's **approved** items (draft
+        or retired items are not counted): `flights` (10, or 0 when no item at the rank or below is dealable),
+        `distinct` (different questions in the Trip; below `flightsPerTrip` the Trip repeats questions to fill
+        its ten Flights) and `constraintHeld` (false when the per-airport or distinct-answer limit had to relax).
+        Computed by the same dealer the dealer contract (`dealer.v2.json`) publishes, under the module's deal
+        policy, over the items in natural id order; a Trip never takes a question above the pilot's rank. An item
+        without a photo (blank `sourceFile` for Military) is not dealable. Code Search (policy `grid-draw.v1`)
+        reports the boards at the rank in `flights` and `distinct` (capped at ten, never repeated) and
+        `constraintHeld` true. Read-only; answers 200, not 201.
 
         `itemIds` (optional, at most 2000, each 1 to 64 characters) restricts the count to those items, for
         "what if only these were live". A repeated id counts once. An id the module does not store at all is
@@ -2706,8 +2724,8 @@ paths:
         empty body, `{}` and `{ "itemIds": [] }` are valid (the last counts nothing). Any other field is 400.
 
         Only modules with a content mapping AND a deal policy answer (today `aircraft-identifier-military`,
-        `identifier` and `code-search`, whose policy is `grid-draw.v1`: boards at the rank, capped at ten); any other module is 404 `not_found` (`airport-spotter` is importable but has no deal policy yet, so it is
-        404 here). Order of checks: auth (401, 403), body size (413), body validation
+        `airport-spotter`, `identifier` and `code-search`, whose policy is `grid-draw.v1`: boards at the rank, capped at ten); any other
+        module is 404 `not_found`. Order of checks: auth (401, 403), body size (413), body validation
         (400, then 415), and only then the module (404): a bad body for an unmapped module is 400, not 404.
       parameters:
         - $ref: "#/components/parameters/ContentModule"
@@ -4309,7 +4327,9 @@ paths:
         retire. `basis` must be the sorted `<id>:<version>` of the chosen items joined by `,`. Takes the release try-lock, then the module
         write lock. Every chosen item must be approved and current (not stale), have a linked photo whatever its `photoSource`, whose
         photo is published (read FOR SHARE in id order) and not demo-owned; no two items may share a photo file; and the backend dealer
-        (`nearest-ranks`) must be able to fill a Trip at every rank from the chosen items, computed in the same transaction. A missing
+        (`capped-distinct-answer`, the rule stored on the release; releases before 0.37.0 hold `nearest-ranks`) must be able to deal a Trip
+        at every rank from the chosen items, computed in the same transaction: a rank with no chosen question at its rank or below is
+        refused, one reason per rank (a thin pool is not refused; the Trip repeats questions). A missing
         Card key is frozen into the release row only; the item and its version are never touched. One `release_create` audit row
         (`{ release, itemCount, basis }`).
       parameters:
@@ -5866,8 +5886,8 @@ components:
         module: { $ref: "#/components/schemas/ModuleId" }
         policy:
           type: string
-          enum: [lower-ranks, nearest-ranks, grid-draw.v1]
-          description: The module's deal policy (`modulePolicy` in `contracts/dealer.v1.json`; `grid-draw.v1` for Code Search, `contracts/grid.v1.json`).
+          enum: [capped, capped-distinct-answer, capped-per-airport, grid-draw.v1]
+          description: The module's deal policy (`modulePolicy` in `contracts/dealer.v2.json`; `grid-draw.v1` for Code Search, `contracts/grid.v1.json`).
         flightsPerTrip: { type: integer, const: 10 }
         ranks:
           type: array
@@ -5875,10 +5895,12 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [rank, dealable]
+            required: [rank, flights, distinct, constraintHeld]
             properties:
               rank: { type: string, enum: [trainee, first-officer, captain, check-airman, chief-pilot] }
-              dealable: { type: integer, minimum: 0, maximum: 10, description: "Flights a Trip at this rank would hold (below flightsPerTrip: the content cannot fill one)." }
+              flights: { type: integer, minimum: 0, maximum: 10, description: "Flights a Trip at this rank would hold: 10, or 0 when no item at the rank or below can be dealt (choice modules). For Code Search it is the board count at the rank (at most 10)." }
+              distinct: { type: integer, minimum: 0, maximum: 10, description: "Different questions in that Trip. Below `flightsPerTrip` the Trip repeats questions to fill its ten Flights." }
+              constraintHeld: { type: boolean, description: "False when the per-airport (Airport Spotter) or distinct-answer (Military) limit had to relax to fill the Trip. Repeats do not count against it." }
     ContentDraftVersion:
       type: object
       additionalProperties: false

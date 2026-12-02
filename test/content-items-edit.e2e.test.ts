@@ -314,7 +314,7 @@ describe("retire and restore", () => {
 
   it("a retired item no longer counts in Trip coverage, and counts again once restored", async () => {
     const coverage = async () =>
-      (await request(server).post(`${BASE}/trip-coverage`).set(staff).send({ itemIds: ["mil-a1"] })).body.ranks.find((r: { rank: string }) => r.rank === "trainee").dealable;
+      (await request(server).post(`${BASE}/trip-coverage`).set(staff).send({ itemIds: ["mil-a1"] })).body.ranks.find((r: { rank: string }) => r.rank === "trainee").distinct;
     const before = await coverage();
     expect(before).toBeGreaterThan(0);
     await retire("mil-a1");

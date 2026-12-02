@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { renderCatalogJson } from "../src/rules/catalog.js";
 import { renderDealerJson } from "../src/rules/dealer-fixture.js";
@@ -62,14 +62,18 @@ describe("contracts/catalog.v1.json", () => {
   });
 });
 
-const dealerFile = new URL("../contracts/dealer.v1.json", import.meta.url);
+const dealerFile = new URL("../contracts/dealer.v2.json", import.meta.url);
 
-describe("contracts/dealer.v1.json", () => {
+describe("contracts/dealer.v2.json", () => {
+  it("replaces dealer.v1.json: the stale v1 file is absent", () => {
+    expect(existsSync(new URL("../contracts/dealer.v1.json", import.meta.url))).toBe(false);
+  });
+
   it("is exactly what renderDealerJson() produces (byte for byte)", () => {
     const committed = readFileSync(dealerFile, "utf8");
     expect(
       committed === renderDealerJson(),
-      "contracts/dealer.v1.json is out of date. Run `npm run contracts:write` and commit the result; never hand-edit it.",
+      "contracts/dealer.v2.json is out of date. Run `npm run contracts:write` and commit the result; never hand-edit it.",
     ).toBe(true);
   });
 
@@ -78,8 +82,14 @@ describe("contracts/dealer.v1.json", () => {
     expect(text.endsWith("}\n")).toBe(true);
     expect(text.endsWith("\n\n")).toBe(false);
     expect(text).not.toContain("\r");
-    expect(text.startsWith('{\n  "format": "dealer.v1",\n  "rng": "fnv1a32-utf16+xorshift32",\n')).toBe(true);
+    expect(text.startsWith('{\n  "format": "dealer.v2",\n  "rng": "fnv1a32-utf16+xorshift32",\n')).toBe(true);
     expect(renderDealerJson()).toBe(text);
+  });
+
+  it("publishes the v2 keys in the agreed order", () => {
+    expect(Object.keys(JSON.parse(renderDealerJson()))).toEqual([
+      "format", "rng", "flightsPerTrip", "maxFlightsAtOwnRank", "maxFlightsPerAirport", "modulePolicy", "policyKey", "pools", "cases", "coverage",
+    ]);
   });
 });
 
@@ -124,7 +134,7 @@ describe("contracts/grid.v1.json", () => {
     expect(grid.coverage.perRank.trainee).toBe(10);
   });
 
-  it("leaves dealer.v1.json without a grid policy", () => {
+  it("leaves dealer.v2.json without a grid policy", () => {
     expect(JSON.parse(readFileSync(dealerFile, "utf8")).modulePolicy).not.toHaveProperty("code-search");
   });
 });
