@@ -256,6 +256,27 @@ locked transaction as the grant), refuses a full principal of another project or
 failure, 2 refused by arguments or settings, 3 refused by the database state. Every later admin is granted through
 `POST /v1/admin/accounts/{principal}/roles/admin/grant`.
 
+**On the hosted server**, run the already-built script directly, as root from the app folder (dev shown; prod is
+`/var/www/api.playairplanegames.com/html`):
+
+```
+cd /var/www/dev.api.playairplanegames.com/html
+sudo runuser -u aviation -- env NODE_EXTRA_CA_CERTS=/etc/aviation-arcade/pg-ca.crt node --env-file=../envVar/.env scripts/roles-grant.mjs <firebase-uid> --yes
+```
+
+- Not `npm run roles:grant` there: it runs `nest build` first, which rewrites the live `dist/` the running service uses
+  and needs the Nest CLI (a devDependency). The script itself only imports the compiled code in `dist/` (config loader,
+  `RoleStore`), so the deployed build is enough.
+- Not `node --env-file=... npm run ...`: `node` takes `npm` as a script path and fails with
+  `Cannot find module '.../html/npm'`. `npm run` is not a node script.
+- The script loads `.env` only from the current folder; the server's env file is `../envVar/.env`, so pass it with
+  `node --env-file=../envVar/.env`. That file must set `FIREBASE_ADMIN_SERVICE_ACCOUNT_FILE` (the server keeps the key at
+  `../envVar/firebase-admin.json`), or the script refuses (exit 2).
+- With `npm run` (locally), `--` stands alone before the uid: `-- <uid>`, not `--<uid>`, which the script reads as an
+  unknown option and refuses (exit 2). Calling the script with `node` needs no `--`.
+- It refuses (exit 3) when ANY active admin already exists. Then an existing admin grants the role from the Admin's
+  Users desk (`POST /v1/admin/accounts/{principal}/roles/admin/grant`).
+
 `--email` (or `--email=<address>`) stores a typed, unverified, display-only email on the admin row, validated by the same
 helper as the API (trimmed, lowercased, one `@`, 3-320 characters); a bad value exits 2 with nothing written. An admin can
 later correct it with `PUT /v1/admin/accounts/{principal}/roles/admin/email`. No email is ever written to the audit log.
