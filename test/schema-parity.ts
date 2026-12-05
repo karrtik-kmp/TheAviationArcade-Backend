@@ -26,6 +26,7 @@ import {
   STORE_ENVIRONMENTS,
   STORE_PASS_PERIODS,
   STORE_PRODUCT_KINDS,
+  MARKETPLACE_RETAILERS,
   STORE_PRODUCT_STATUSES,
   STORE_CLAIM_KINDS,
   STORE_SUBSCRIPTION_STATUSES,
@@ -104,6 +105,7 @@ export const EXPECTED_ENUM_CHECKS: Readonly<Record<string, readonly string[]>> =
   "admin_refresh_families.admin_refresh_families_state_check": ADMIN_REFRESH_FAMILY_STATES,
   "admin_refresh_families.admin_refresh_families_revoke_reason_check": ADMIN_REFRESH_REVOKE_REASONS,
   "admin_refresh_tokens.admin_refresh_tokens_state_check": ADMIN_REFRESH_TOKEN_STATES,
+  "marketplace_products.marketplace_products_retailer_check": MARKETPLACE_RETAILERS,
 };
 
 /**
@@ -133,6 +135,8 @@ const RULE_CHECKS: ReadonlySet<string> = new Set([
   "admin_refresh_families.admin_refresh_families_reason_rule_check",
   "admin_refresh_families.admin_refresh_families_revoked_at_rule_check",
   "admin_refresh_tokens.admin_refresh_tokens_used_rule_check",
+  // `retailer <> 'bookshop' OR isbn IS NOT NULL` (migration 0036): a rule, tested in marketplace.e2e.test.ts.
+  "marketplace_products.marketplace_products_bookshop_isbn_check",
 ]);
 
 /** The quoted string literals of a CHECK expression, in order. Works on schema.ts text and on pg_get_constraintdef output. */

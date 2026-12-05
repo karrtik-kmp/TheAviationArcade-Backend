@@ -682,12 +682,13 @@ describe("authorization header and global guard", () => {
       }
     }
     // Guard against the enumeration silently finding nothing: 66 guarded routes (incl. 46 admin (the photographer approve/reject routes went in 0.32.0) (3 of them the editorial desks, 1 the Military preparation, 4 the Military releases, 1 the audit read), 3 trips, 2 content, the Logbook, 2 role routes, 1 media read, 2 purchases, 1 store catalog) plus five public routes (two health, the guest media read, the Plane of the Day read, the FAQ read); the guarded count includes the FAQ export and import (admin) and the two Callsign routes (0.34.0); 0.36.0 adds the register route (guarded: 401) and the three internal admin-refresh routes (loopback and X-Internal-Key only: 404 without them).
-    expect(routes.length).toBe(79);
+    // 0.38.0 adds the Marketplace: four admin routes (401) and three public reads (categories 200; products without ?category 400; a product by the literal ":idOrSlug" 404).
+    expect(routes.length).toBe(86);
     for (const { method, path } of routes) {
       const concrete = path.replace(":roundId", randomUUID()).replace(":tripId", randomUUID()).replace(":module", "aircraft-identifier-military").replace(":name", "field-awards").replace(":version", "1").replace(":principal", "firebase:demo-airplane-games:x").replace(":role", "admin");
       const response = await send(method, concrete, {});
       // The guest media read is public; without ?ids it answers 400 (validation), never 401. The Plane of the Day read is public and needs no query: 200. The FAQ read is public and 404 until the first publish (the FAQ suite leaves none behind).
-      const expected = path.startsWith("/v1/health") ? 200 : path === "/v1/public/media" ? 400 : path === "/v1/public/plane-of-the-day" ? 200 : path === "/v1/public/faq" ? 404 : path.startsWith("/v1/internal/") ? 404 : 401;
+      const expected = path.startsWith("/v1/health") ? 200 : path === "/v1/public/media" ? 400 : path === "/v1/public/plane-of-the-day" ? 200 : path === "/v1/public/faq" ? 404 : path === "/v1/public/marketplace/categories" ? 200 : path === "/v1/public/marketplace/products" ? 400 : path === "/v1/public/marketplace/products/:idOrSlug" ? 404 : path.startsWith("/v1/internal/") ? 404 : 401;
       expect(response.status, `${method} ${path}`).toBe(expected);
     }
   });

@@ -1,10 +1,17 @@
 openapi: 3.1.0
 info:
   title: Airplane Games backend API
-  version: 0.37.0
+  version: 0.38.0
   description: |
     Contract for the Unity client. The code is the source of truth; `test/openapi.e2e.test.ts` fails when
     this file and the code drift (routes, error codes, enums, sample responses).
+
+    **Changelog 0.38.0 (Marketplace, docs/plans/marketplace.md; migration 0036).** Additive. New tag `marketplace`: the staff import of the
+    client's Bookshop sheet (`POST /v1/admin/marketplace/imports`, dry run + confirm), `GET /v1/admin/marketplace/categories`,
+    `GET /v1/admin/marketplace/products`, `PATCH /v1/admin/marketplace/products/{id}` (publish, feature, override image; no text edits),
+    and the anonymous reads `GET /v1/public/marketplace/categories`, `GET /v1/public/marketplace/products` and
+    `GET /v1/public/marketplace/products/{idOrSlug}`. New audit actions `marketplace_import`, `marketplace_edit`. The sheet's `<script>`
+    widget is never stored or returned; the website builds the Bookshop iframe from `bookshop.affiliateId` + `isbn`.
 
     **Changelog 0.37.0 (dealer contract v2: hard cap, repeats, Airport Spotter; docs/plans/dealer-v2.md; migration 0035).** **BREAKING for
     `POST /v1/admin/content/{module}/trip-coverage` (a staff route nothing calls yet; the website must re-copy this file):** each entry of
@@ -516,6 +523,8 @@ tags:
     description: Images with their licence, rights statement and description; upload, edit and publish for staff; batch reads of published images (signed-in and guest).
   - name: editorial
     description: Staff editorial desks (Aircraft Identifier, Plane of the Day) and the public Plane of the Day read.
+  - name: marketplace
+    description: Affiliate-only Marketplace products (no checkout); the staff Bookshop import and desk, and the public reads.
   - name: internal
     description: The Admin's refresh-token routes. Loopback and `X-Internal-Key` only; 404 otherwise. Not for the game or the browser.
 
@@ -4596,6 +4605,364 @@ paths:
         "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
 
+  /v1/admin/marketplace/imports:
+    post:
+      tags: [marketplace]
+      operationId: importMarketplaceBookshop
+      summary: Import the client's Bookshop sheet into the Marketplace
+      description: |
+        Admin only (docs/plans/marketplace.md). The body is the client's Bookshop sheet, raw `.xlsx` (at most 5 MB; the same unpack
+        and cell-reference guards as the content import). The first worksheet is read; its header is `Title`, `Author`, `Category`,
+        `Subcategory`, `Affiliate Link`, `Image`, `Description` (any order, case-insensitive).
+
+        Each row is checked and a bad row is **rejected** (listed in `rejected`, the rest still import): every cell must be text;
+        Title, Author, Category, Subcategory, Affiliate Link and Description are required and plain text (no `<tag`, `<!`, `<?` or
+        `</`, no control characters; only the Description may hold line breaks and tabs); the link must be
+        `https://bookshop.org/a/<affiliate id>/<ISBN-13>` with a valid ISBN-13 checksum; the Image cell (Bookshop's widget
+        `<script>`) must carry exactly one `data-sku` equal to that ISBN; an ISBN repeated in the sheet is rejected after its
+        first row. **The Image cell is never stored or returned**: only the ISBN is compared. Cells are trimmed; `\r\n` becomes `\n`.
+
+        Rows are upserted by ISBN. A new ISBN is a new product, **unpublished and not featured**, with a slug set once
+        (`<title>-<isbn>`, never changed by a later import). A known ISBN is updated when its title, author, category, link or
+        description differ (`version` + 1); `published`, `featured` and the image are never touched by an import. Products missing
+        from the sheet stay as they are (counted in `notInSheet`). Categories and subcategories are created from the sheet's names
+        (slugged) on first use, appended in sheet order. A category is matched by its slug, so a
+        later sheet that only re-cases or re-spaces a name keeps the stored name; renames are not supported.
+
+        `dryRun=true` returns the report with its `planHash` (200) and writes nothing. An import that would add or change anything
+        must be applied with `confirm=<planHash>` from a dry run of the same sheet: without it 422 `import_invalid`; if the products
+        changed since the dry run (another import) it is 409 `plan_changed` and nothing is written. Imports serialise. A sheet that
+        changes nothing answers 200 `applied: false`. One `marketplace_import` audit row per applied import.
+      parameters:
+        - name: dryRun
+          in: query
+          required: false
+          schema: { type: string, enum: ["true", "false"], default: "false" }
+        - name: confirm
+          in: query
+          required: false
+          description: The `planHash` of a dry run of the same sheet. Required to apply an import that adds or changes anything; not accepted together with `dryRun=true`.
+          schema: { type: string, pattern: "^[0-9a-f]{64}$" }
+        - name: X-File-Name
+          in: header
+          required: false
+          description: Original file name for the audit row. Sanitised and cut to 200 characters; never used as a path.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+            schema: { type: string, format: binary }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      responses:
+        "200":
+          description: "A dry-run report (`dryRun: true`), or an apply of a sheet that changes nothing (`applied: false`)."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MarketplaceImportReport" }
+        "201":
+          description: "The products were written (`applied: true`)."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MarketplaceImportReport" }
+        "400":
+          description: Not an `.xlsx` (wrong content type, unreadable, missing header), a bad `dryRun` or `confirm`, or too large once unpacked or too many rows or columns.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [invalid_request]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: "`plan_changed`: the `confirm` hash no longer matches the plan. Nothing was written; run a new dry run."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [plan_changed]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "413":
+          description: Upload over 5 MB.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [invalid_request]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: "`import_invalid`: the import would add or change products and `confirm` is missing. Do a dry run first. Nothing was written."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [import_invalid]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/marketplace/categories:
+    get:
+      tags: [marketplace]
+      operationId: listMarketplaceCategoriesAdmin
+      summary: Every Marketplace category with product counts (staff)
+      description: Admin only. Every category and subcategory in display order, with `total` products and how many are `published`.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      responses:
+        "200":
+          description: The category tree.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MarketplaceAdminCategories" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/marketplace/products:
+    get:
+      tags: [marketplace]
+      operationId: listMarketplaceProductsAdmin
+      summary: List Marketplace products, published or not (staff)
+      description: Admin only. Ordered by category, subcategory, title. Filter by a subcategory id from the categories route.
+      parameters:
+        - name: categoryId
+          in: query
+          required: false
+          schema: { type: string, pattern: "^[1-9][0-9]{0,14}$" }
+        - name: page
+          in: query
+          required: false
+          schema: { type: string, pattern: "^[1-9][0-9]{0,3}$", default: "1" }
+        - name: pageSize
+          in: query
+          required: false
+          description: 1 to 100.
+          schema: { type: string, pattern: "^[1-9][0-9]{0,2}$", default: "50" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      responses:
+        "200":
+          description: One page of products.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [products, page, pageSize, total]
+                properties:
+                  products: { type: array, items: { $ref: "#/components/schemas/MarketplaceAdminProduct" } }
+                  page: { type: integer, minimum: 1 }
+                  pageSize: { type: integer, minimum: 1 }
+                  total: { type: integer, minimum: 0 }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/marketplace/products/{id}:
+    patch:
+      tags: [marketplace]
+      operationId: editMarketplaceProduct
+      summary: Publish, unpublish, feature or set the override image of a product (staff)
+      description: |
+        Admin only. Title, author and description are the client's text and change only by a re-import (brief M5), so they are not
+        accepted here. `version` is the version you read: a stale one is 409 `version_conflict` and nothing changes. `imageMediaId`
+        (M6, an override for the Bookshop iframe) must name a **published** media item (else 422 `content_invalid`); `null` clears it.
+        If that image is later withdrawn the public read shows no image (`imageLive: false` here). A request that changes nothing
+        writes nothing. One `marketplace_edit` audit row per change.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, pattern: "^[1-9][0-9]{0,14}$" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version]
+              minProperties: 2
+              properties:
+                version: { type: integer, minimum: 1 }
+                published: { type: boolean }
+                featured: { type: boolean }
+                imageMediaId: { oneOf: [{ type: string, pattern: "^med-[1-9][0-9]{0,14}$" }, { type: "null" }] }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      responses:
+        "200":
+          description: The product as it now is.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MarketplaceAdminProduct" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: "`not_found`: no such product."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [not_found]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: "`version_conflict`: the product changed since you read it. Nothing was changed."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [version_conflict]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: "`content_invalid`: `imageMediaId` is not a published media item. Nothing was changed."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [content_invalid]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/public/marketplace/categories:
+    get:
+      tags: [marketplace]
+      operationId: getPublicMarketplaceCategories
+      summary: Marketplace categories that have published products, anonymously
+      description: |
+        For guests on the public website. No token; an `Authorization` header is ignored; not version gated. Only categories and
+        subcategories with at least one published product, in display order, with their published `count`. Every other category
+        is "coming soon" on the website. Always `Cache-Control: no-store`. Rate limit: the per-IP public tier, so the website caches
+        this on its server.
+      security: []
+      responses:
+        "200":
+          description: The published category tree.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MarketplacePublicCategories" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/public/marketplace/products:
+    get:
+      tags: [marketplace]
+      operationId: getPublicMarketplaceProducts
+      summary: Published products of a category or subcategory, paged, anonymously
+      description: |
+        For guests on the public website (same rules as the categories route). Published products only, featured first, then by
+        title. `subcategory` needs `category` (subcategory slugs are unique only under their category). Unknown slugs give an empty
+        page. No prices: the Bookshop iframe shows its own.
+      security: []
+      parameters:
+        - name: category
+          in: query
+          required: true
+          schema: { type: string, pattern: "^[a-z0-9]+(-[a-z0-9]+)*$", maxLength: 80 }
+        - name: subcategory
+          in: query
+          required: false
+          schema: { type: string, pattern: "^[a-z0-9]+(-[a-z0-9]+)*$", maxLength: 80 }
+        - name: page
+          in: query
+          required: false
+          schema: { type: string, pattern: "^[1-9][0-9]{0,3}$", default: "1" }
+        - name: pageSize
+          in: query
+          required: false
+          description: 1 to 60.
+          schema: { type: string, pattern: "^[1-9][0-9]?$", default: "24" }
+      responses:
+        "200":
+          description: One page of published products.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [products, page, pageSize, total]
+                properties:
+                  products: { type: array, items: { $ref: "#/components/schemas/MarketplaceProduct" } }
+                  page: { type: integer, minimum: 1 }
+                  pageSize: { type: integer, minimum: 1, maximum: 60 }
+                  total: { type: integer, minimum: 0 }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/public/marketplace/products/{idOrSlug}:
+    get:
+      tags: [marketplace]
+      operationId: getPublicMarketplaceProduct
+      summary: One published product by id or slug, anonymously
+      description: For guests on the public website (same rules as the categories route). Digits only is an id; anything else a slug. An unpublished or unknown product is 404.
+      security: []
+      parameters:
+        - name: idOrSlug
+          in: path
+          required: true
+          schema: { type: string, maxLength: 100 }
+      responses:
+        "200":
+          description: The product.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MarketplaceProduct" }
+        "404":
+          description: "`not_found`: no published product with that id or slug."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [not_found]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
   /v1/public/faq:
     get:
       tags: [content]
@@ -5566,7 +5933,7 @@ components:
         action:
           type: string
           description: One of the audit actions; the list is pinned to `ADMIN_AUDIT_ACTIONS` by a test.
-          enum: [content_import, content_publish, content_edit, content_retire, content_restore, role_request, role_approve, role_reject, role_grant, role_revoke, role_block, role_unblock, role_email_edit, media_upload, media_version, media_edit, media_publish, media_withdraw, content_media_link, media_rights, media_import, store_product_create, store_product_edit, store_product_retire, store_product_restore, editorial_create, editorial_save, content_prepare, release_create, release_activate, release_restore, media_review, role_self_activate, refresh_reuse]
+          enum: [content_import, content_publish, content_edit, content_retire, content_restore, role_request, role_approve, role_reject, role_grant, role_revoke, role_block, role_unblock, role_email_edit, media_upload, media_version, media_edit, media_publish, media_withdraw, content_media_link, media_rights, media_import, store_product_create, store_product_edit, store_product_retire, store_product_restore, editorial_create, editorial_save, content_prepare, release_create, release_activate, release_restore, media_review, role_self_activate, refresh_reuse, marketplace_import, marketplace_edit]
         actor: { type: string, description: "The stored actor string as-is: `firebase:<project>:<uid>`, `operator:<os user>`, `system:signup`, `system:self-serve-0031` or `system:admin-refresh` (the Admin's refresh store, action `refresh_reuse`, entity = the principal, detail `{ familyId }`). Never an email or a name." }
         detail:
           type: object
@@ -7403,6 +7770,188 @@ components:
           type: array
           maxItems: 30
           items: { $ref: "#/components/schemas/FaqCategory" }
+    MarketplaceImportReport:
+      type: object
+      additionalProperties: false
+      description: "The importer's report. `dryRun: true` on a dry run; `applied` on an apply."
+      required: [planHash, counts, affiliateIds, categoriesAdded, added, changed, rejected]
+      properties:
+        dryRun: { type: boolean, const: true }
+        applied: { type: boolean }
+        planHash: { type: string, pattern: "^[0-9a-f]{64}$" }
+        counts:
+          type: object
+          additionalProperties: false
+          required: [rows, added, changed, unchanged, rejected, notInSheet]
+          properties:
+            rows: { type: integer, minimum: 0 }
+            added: { type: integer, minimum: 0 }
+            changed: { type: integer, minimum: 0 }
+            unchanged: { type: integer, minimum: 0 }
+            rejected: { type: integer, minimum: 0 }
+            notInSheet: { type: integer, minimum: 0, description: Stored products whose ISBN is not in this sheet (left as they are). }
+        affiliateIds:
+          type: array
+          description: Every Bookshop affiliate id the accepted rows use. More than one is worth a look before confirming.
+          items: { type: string, pattern: "^[0-9]{1,10}$" }
+        categoriesAdded:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [category, subcategory]
+            properties:
+              category: { type: string }
+              subcategory: { type: string }
+        added:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [row, isbn, title]
+            properties:
+              row: { type: integer, minimum: 1 }
+              isbn: { type: string, pattern: "^[0-9]{13}$" }
+              title: { type: string }
+        changed:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [row, isbn, title, fields]
+            properties:
+              row: { type: integer, minimum: 1 }
+              isbn: { type: string, pattern: "^[0-9]{13}$" }
+              title: { type: string }
+              fields: { type: array, items: { type: string, enum: [title, author, category, affiliateUrl, description] } }
+        rejected:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [row, message]
+            properties:
+              row: { type: integer, minimum: 1, description: The sheet row (1 = the header). }
+              message: { type: string }
+    MarketplaceProduct:
+      type: object
+      additionalProperties: false
+      description: |
+        A published affiliate product. All text is plain (render as text, never HTML); `description` keeps `\n` line breaks (a blank
+        line is a paragraph break). For a Bookshop product build the cover iframe from `bookshop` with a fixed template
+        (`https://bookshop.org/widgets/book/book/<affiliateId>/<isbn>`); never load Bookshop's script. `imageMediaId`, when set,
+        overrides the iframe: resolve it through `GET /v1/public/media`. Link out to `affiliateUrl` with `rel="sponsored noopener"`.
+      required: [id, slug, title, author, category, subcategory, retailer, affiliateUrl, isbn, bookshop, description, imageMediaId, featured]
+      properties:
+        id: { type: integer, minimum: 1 }
+        slug: { type: string, pattern: "^[a-z0-9]+(-[a-z0-9]+)*$", description: Set once when the product is first imported; never changes. }
+        title: { type: string, minLength: 1, maxLength: 300 }
+        author: { type: string, minLength: 1, maxLength: 300 }
+        category: { $ref: "#/components/schemas/MarketplaceCategoryRef" }
+        subcategory: { $ref: "#/components/schemas/MarketplaceCategoryRef" }
+        retailer: { type: string, enum: [bookshop] }
+        affiliateUrl: { type: string, pattern: "^https://" }
+        isbn: { type: [string, "null"], pattern: "^[0-9]{13}$" }
+        bookshop:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [affiliateId, isbn]
+              properties:
+                affiliateId: { type: string, pattern: "^[0-9]{1,10}$" }
+                isbn: { type: string, pattern: "^[0-9]{13}$" }
+            - type: "null"
+        description: { type: string, minLength: 1, maxLength: 10000 }
+        imageMediaId: { type: [string, "null"], pattern: "^med-[1-9][0-9]{0,14}$", description: Only while that image is published. }
+        featured: { type: boolean }
+    MarketplaceAdminProduct:
+      allOf:
+        - { $ref: "#/components/schemas/MarketplaceProduct" }
+      type: object
+      unevaluatedProperties: false
+      description: The staff view. `imageMediaId` is the stored link even when that image is no longer published (`imageLive` false).
+      required: [imageLive, published, version, sourceRow, createdAt, updatedAt]
+      properties:
+        id: true
+        slug: true
+        title: true
+        author: true
+        category: true
+        subcategory: true
+        retailer: true
+        affiliateUrl: true
+        isbn: true
+        bookshop: true
+        description: true
+        imageMediaId: { type: [string, "null"], pattern: "^med-[1-9][0-9]{0,14}$" }
+        featured: true
+        imageLive: { type: boolean }
+        published: { type: boolean }
+        version: { type: integer, minimum: 1 }
+        sourceRow: { type: [integer, "null"], minimum: 1, description: The sheet row of the last import that wrote it. }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    MarketplaceCategoryRef:
+      type: object
+      additionalProperties: false
+      required: [slug, name]
+      properties:
+        slug: { type: string, pattern: "^[a-z0-9]+(-[a-z0-9]+)*$" }
+        name: { type: string }
+    MarketplacePublicCategories:
+      type: object
+      additionalProperties: false
+      required: [categories]
+      properties:
+        categories:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [slug, name, count, subcategories]
+            properties:
+              slug: { type: string }
+              name: { type: string }
+              count: { type: integer, minimum: 1 }
+              subcategories:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [slug, name, count]
+                  properties:
+                    slug: { type: string }
+                    name: { type: string }
+                    count: { type: integer, minimum: 1 }
+    MarketplaceAdminCategories:
+      type: object
+      additionalProperties: false
+      required: [categories]
+      properties:
+        categories:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, slug, name, published, total, subcategories]
+            properties:
+              id: { type: integer, minimum: 1 }
+              slug: { type: string }
+              name: { type: string }
+              published: { type: integer, minimum: 0 }
+              total: { type: integer, minimum: 0 }
+              subcategories:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [id, slug, name, published, total]
+                  properties:
+                    id: { type: integer, minimum: 1 }
+                    slug: { type: string }
+                    name: { type: string }
+                    published: { type: integer, minimum: 0 }
+                    total: { type: integer, minimum: 0 }
     FaqPublic:
       description: The FAQ version in force, as served by `GET /v1/public/faq`. Plain text only; render it as text, never as HTML.
       type: object

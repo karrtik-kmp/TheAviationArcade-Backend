@@ -267,6 +267,8 @@ describe("codes and audit actions", () => {
       "media_review",
       "role_self_activate",
       "refresh_reuse",
+      "marketplace_import",
+      "marketplace_edit",
     ]);
   });
 });

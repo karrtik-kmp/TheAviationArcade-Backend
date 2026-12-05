@@ -43,7 +43,12 @@ export const ADMIN_AUDIT_ACTIONS = [
   "media_review",
   "role_self_activate",
   "refresh_reuse",
+  "marketplace_import",
+  "marketplace_edit",
 ] as const;
+/** Retailers of a marketplace product (migration 0036). Only Bookshop.org so far (brief marketplace-bookshop-2026-12-04). */
+export const MARKETPLACE_RETAILERS = ["bookshop"] as const;
+export type MarketplaceRetailer = (typeof MARKETPLACE_RETAILERS)[number];
 export const TRIP_STATUSES = ["open", "completed", "abandoned"] as const;
 /** Formats of a stored Trip deck (`trip_decks.format`, migration 0030). Only Code Search deals one: `grid.v1` (docs/plans/code-search.md section G). */
 export const DECK_FORMATS = ["grid.v1"] as const;

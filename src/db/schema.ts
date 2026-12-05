@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   check,
@@ -34,6 +35,7 @@ import type {
   ReleaseActivationKind,
   ReleaseDealRule,
   ReleaseFlightKind,
+  MarketplaceRetailer,
   MediaContentType,
   MediaLicenceWaiver,
   MediaRightsStatement,
@@ -693,7 +695,7 @@ export const adminAudit = pgTable(
   (t) => [
     check(
       "admin_audit_action_check",
-      sql`${t.action} IN ('content_import', 'content_publish', 'content_edit', 'content_retire', 'content_restore', 'role_request', 'role_approve', 'role_reject', 'role_grant', 'role_revoke', 'role_block', 'role_unblock', 'role_email_edit', 'media_upload', 'media_version', 'media_edit', 'media_publish', 'media_withdraw', 'content_media_link', 'media_rights', 'media_import', 'store_product_create', 'store_product_edit', 'store_product_retire', 'store_product_restore', 'editorial_create', 'editorial_save', 'content_prepare', 'release_create', 'release_activate', 'release_restore', 'media_review', 'role_self_activate', 'refresh_reuse')`,
+      sql`${t.action} IN ('content_import', 'content_publish', 'content_edit', 'content_retire', 'content_restore', 'role_request', 'role_approve', 'role_reject', 'role_grant', 'role_revoke', 'role_block', 'role_unblock', 'role_email_edit', 'media_upload', 'media_version', 'media_edit', 'media_publish', 'media_withdraw', 'content_media_link', 'media_rights', 'media_import', 'store_product_create', 'store_product_edit', 'store_product_retire', 'store_product_restore', 'editorial_create', 'editorial_save', 'content_prepare', 'release_create', 'release_activate', 'release_restore', 'media_review', 'role_self_activate', 'refresh_reuse', 'marketplace_import', 'marketplace_edit')`,
     ),
   ],
 );
@@ -1452,5 +1454,81 @@ export const adminRefreshTokens = pgTable(
     check("admin_refresh_tokens_used_rule_check", sql`(${t.state} = 'used') = (${t.successorHash} IS NOT NULL AND ${t.usedAt} IS NOT NULL)`),
     uniqueIndex("admin_refresh_tokens_one_current").on(t.familyId).where(sql`${t.state} = 'current'`),
     index("admin_refresh_tokens_family_idle").on(t.familyId, t.idleExpiresAt),
+  ],
+);
+
+/**
+ * Marketplace (docs/plans/marketplace.md, migration 0036): affiliate-only products, no checkout (ruling 2026-11-26). Two levels:
+ * a row with `parent_id` NULL is a category ("Books"), a row with a parent is a subcategory ("Kids"). Only the staff importer
+ * (src/marketplace/marketplace.service.ts) writes categories, and it only ever hangs a subcategory under a top-level row.
+ */
+export const marketplaceCategories = pgTable(
+  "marketplace_categories",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    parentId: bigint("parent_id", { mode: "number" }).references((): AnyPgColumn => marketplaceCategories.id),
+    slug: text("slug").notNull(),
+    name: text("name").notNull(),
+    sortOrder: integer("sort_order").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    createdBy: text("created_by").notNull(),
+  },
+  (t) => [
+    uniqueIndex("marketplace_categories_top_slug").on(t.slug).where(sql`${t.parentId} IS NULL`),
+    uniqueIndex("marketplace_categories_sub_slug").on(t.parentId, t.slug).where(sql`${t.parentId} IS NOT NULL`),
+    check("marketplace_categories_slug_check", sql`${t.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$' AND length(${t.slug}) <= 80`),
+    check("marketplace_categories_name_check", sql`length(${t.name}) BETWEEN 1 AND 80`),
+    check("marketplace_categories_sort_order_check", sql`${t.sortOrder} >= 0`),
+    check("marketplace_categories_created_by_check", sql`length(${t.createdBy}) BETWEEN 1 AND 256`),
+  ],
+);
+
+/**
+ * One affiliate product. Bookshop rows are keyed by ISBN (re-imports update them, brief M5); `slug` is set once at insert and never
+ * changes, so website links stay valid. Text is plain (M4): the importer refuses markup and control characters. The sheet's `<script>`
+ * widget is never stored (M2). `category_id` is a subcategory. `image_media_id` is an optional override image (M6); public reads
+ * show it only while that media item is published. `version` fences staff edits.
+ */
+export const marketplaceProducts = pgTable(
+  "marketplace_products",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    slug: text("slug").notNull(),
+    title: text("title").notNull(),
+    author: text("author").notNull(),
+    categoryId: bigint("category_id", { mode: "number" })
+      .notNull()
+      .references(() => marketplaceCategories.id),
+    retailer: text("retailer").$type<MarketplaceRetailer>().notNull(),
+    affiliateUrl: text("affiliate_url").notNull(),
+    isbn: text("isbn"),
+    description: text("description").notNull(),
+    imageMediaId: bigint("image_media_id", { mode: "number" }).references(() => mediaItems.id),
+    published: boolean("published").notNull().default(false),
+    featured: boolean("featured").notNull().default(false),
+    sourceRow: integer("source_row"),
+    version: integer("version").notNull().default(1),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+    createdBy: text("created_by").notNull(),
+    updatedBy: text("updated_by").notNull(),
+  },
+  (t) => [
+    uniqueIndex("marketplace_products_slug").on(t.slug),
+    uniqueIndex("marketplace_products_isbn").on(t.isbn),
+    index("marketplace_products_category_published").on(t.categoryId, t.published),
+    index("marketplace_products_image_media_id").on(t.imageMediaId),
+    check("marketplace_products_slug_check", sql`${t.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$' AND ${t.slug} ~ '[a-z]' AND length(${t.slug}) <= 100`),
+    check("marketplace_products_title_check", sql`length(${t.title}) BETWEEN 1 AND 300`),
+    check("marketplace_products_author_check", sql`length(${t.author}) BETWEEN 1 AND 300`),
+    check("marketplace_products_retailer_check", sql`${t.retailer} IN ('bookshop')`),
+    check("marketplace_products_affiliate_url_check", sql`${t.affiliateUrl} ~ '^https://' AND length(${t.affiliateUrl}) <= 2048`),
+    check("marketplace_products_isbn_check", sql`${t.isbn} ~ '^[0-9]{13}$'`),
+    check("marketplace_products_bookshop_isbn_check", sql`${t.retailer} <> 'bookshop' OR ${t.isbn} IS NOT NULL`),
+    check("marketplace_products_description_check", sql`length(${t.description}) BETWEEN 1 AND 10000`),
+    check("marketplace_products_source_row_check", sql`${t.sourceRow} >= 1`),
+    check("marketplace_products_version_check", sql`${t.version} >= 1`),
+    check("marketplace_products_created_by_check", sql`length(${t.createdBy}) BETWEEN 1 AND 256`),
+    check("marketplace_products_updated_by_check", sql`length(${t.updatedBy}) BETWEEN 1 AND 256`),
   ],
 );

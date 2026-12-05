@@ -34,8 +34,8 @@ const readFaqImportJson = express.json({ limit: FAQ_IMPORT_LIMIT });
 
 /**
  * A larger body for one role-protected route, read by `read` only after the caller's token is verified and the caller
- * holds one of `required` (Backend ADR-0002). Used for the xlsx import (POST /v1/admin/content/:module/imports, raw xlsx,
- * 5 MB), Trip coverage (POST /v1/admin/content/:module/trip-coverage, JSON, 160 KB) and the FAQ import (POST
+ * holds one of `required` (Backend ADR-0002). Used for the xlsx imports (POST /v1/admin/content/:module/imports and
+ * /v1/admin/marketplace/imports, raw xlsx, 5 MB), Trip coverage (POST /v1/admin/content/:module/trip-coverage, JSON, 160 KB) and the FAQ import (POST
  * /v1/admin/content/documents/faq/import, JSON, 3 MB), all admin-only. Everything else
  * keeps the 16 KB JSON-only rule. The body is read only after this middleware has verified the Firebase token and read the
  * caller's active roles from account_roles (same helpers and the same 401/403/503/429 answers as the guards; the request is
@@ -121,6 +121,7 @@ export function configureApp(
   app.use("/v1/internal", internalAccess(app, options.internalLimitPerMin === undefined ? {} : { limitPerMin: options.internalLimitPerMin }));
   app.use("/v1/admin/content/:module/imports", roleBodyReader(app, ["admin"], readXlsx, true));
   app.use("/v1/admin/content/documents/field-awards/imports", roleBodyReader(app, ["admin"], readXlsx, true));
+  app.use("/v1/admin/marketplace/imports", roleBodyReader(app, ["admin"], readXlsx, true));
   app.use("/v1/admin/content/:module/trip-coverage", roleBodyReader(app, ["admin"], readCoverageJson, true));
   app.use("/v1/admin/content/documents/faq/import", roleBodyReader(app, ["admin"], readFaqImportJson, true));
   // Media upload: raw JPEG/PNG, 5 MB, photographer (admins pass). Only two exact paths: the collection ("/") and a well-formed

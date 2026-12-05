@@ -428,6 +428,7 @@ describe("the allowlist is pinned", () => {
     "/v1/admin/audit",
     "/v1/admin/content/",
     "/v1/admin/editorial/",
+    "/v1/admin/marketplace/",
     "/v1/admin/media",
     "/v1/admin/role-requests",
     "/v1/admin/store/players/",

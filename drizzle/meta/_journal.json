@@ -253,6 +253,13 @@
       "when": 1796194941764,
       "tag": "0035_deal_rule_v2",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796381744526,
+      "tag": "0036_marketplace",
+      "breakpoints": true
     }
   ]
 }

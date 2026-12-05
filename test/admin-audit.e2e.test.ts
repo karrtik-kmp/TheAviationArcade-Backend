@@ -217,6 +217,8 @@ const DETAILS: Record<AdminAuditAction, { target: string; detail: Record<string,
   release_activate: { target: "aircraft-identifier-military", detail: { release: 1, previous: null, itemCount: 31, sequence: 1 } },
   release_restore: { target: "aircraft-identifier-military", detail: { release: 1, replaced: 2, sequence: 3 } },
   refresh_reuse: { target: principal, detail: { familyId: "3f0c9a52-6d1e-4b7a-9c58-0a1b2c3d4e5f" }, actor: "system:admin-refresh" },
+  marketplace_import: { target: "bookshop", detail: { fileName: "Bookshop.xlsx", planHash: SHA, counts: { rows: 56, added: 56, changed: 0, unchanged: 0, rejected: 0, notInSheet: 0 }, categoriesAdded: 5 } },
+  marketplace_edit: { target: "mkt-1", detail: { productId: 1, fromVersion: 1, version: 2, diff: [{ field: "published", from: false, to: true }] } },
 };
 
 /** Every key anywhere in the value, with the path to it. */

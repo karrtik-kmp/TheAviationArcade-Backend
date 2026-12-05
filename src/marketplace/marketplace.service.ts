@@ -1,0 +1,438 @@
+import { createHash } from "node:crypto";
+import { Injectable } from "@nestjs/common";
+import { and, asc, count, desc, eq, sql } from "drizzle-orm";
+import { ApiError } from "../common/errors.js";
+import { canonicalJson } from "../content/import-plan.js";
+import { formatMediaId } from "../content/item-media-id.js";
+import { readFirstSheet, SpreadsheetError } from "../content/xlsx.js";
+import { databaseNow } from "../database/clock.js";
+import { DatabaseService } from "../database/database.module.js";
+import type { Database, Tx } from "../database/database.module.js";
+import { adminAudit, marketplaceCategories, marketplaceProducts, mediaItems } from "../db/schema.js";
+import { bookshopParts, parseBookshopSheet, productSlug, slugify } from "./bookshop-import.js";
+import type { BookshopRow, RowIssue } from "./bookshop-import.js";
+
+type Reader = Database | Tx;
+type CategoryRow = typeof marketplaceCategories.$inferSelect;
+type ProductRow = typeof marketplaceProducts.$inferSelect;
+type Outcome<T> = { ok: true; value: T } | { ok: false; error: ApiError };
+
+/** Fields an import may change. `published`, `featured` and the image are staff decisions and never touched by an import. */
+const IMPORT_FIELDS = ["title", "author", "category", "affiliateUrl", "description"] as const;
+type ImportField = (typeof IMPORT_FIELDS)[number];
+
+const IMPORT_LOCK = sql`SELECT pg_advisory_xact_lock(hashtextextended('marketplace-import', 0))`;
+
+export type ImportReport = {
+  planHash: string;
+  counts: { rows: number; added: number; changed: number; unchanged: number; rejected: number; notInSheet: number };
+  /** Every Bookshop affiliate id the valid rows use; more than one usually means a pasted link from someone else's account. */
+  affiliateIds: string[];
+  categoriesAdded: { category: string; subcategory: string }[];
+  added: { row: number; isbn: string; title: string }[];
+  changed: { row: number; isbn: string; title: string; fields: ImportField[] }[];
+  rejected: RowIssue[];
+};
+
+type Planned = {
+  report: ImportReport;
+  rows: BookshopRow[];
+  changedIds: Map<string, number>; // isbn -> product id
+};
+
+const key = (category: string, subcategory: string) => `${slugify(category)}/${slugify(subcategory)}`;
+
+/** Diff the parsed sheet against the stored products. Pure apart from its inputs. */
+function plan(rows: BookshopRow[], rejected: RowIssue[], categories: CategoryRow[], products: ProductRow[]): Planned {
+  const top = new Map(categories.filter((c) => c.parentId === null).map((c) => [c.id, c]));
+  const pathById = new Map<number, string>();
+  for (const c of categories) {
+    const parent = c.parentId === null ? undefined : top.get(c.parentId);
+    if (parent) pathById.set(c.id, `${parent.slug}/${c.slug}`);
+  }
+  const known = new Set(pathById.values());
+  const byIsbn = new Map(products.filter((p) => p.isbn !== null).map((p) => [p.isbn as string, p]));
+
+  const categoriesAdded: ImportReport["categoriesAdded"] = [];
+  const added: ImportReport["added"] = [];
+  const changed: ImportReport["changed"] = [];
+  const changedIds = new Map<string, number>();
+  const basis: unknown[] = [];
+  for (const row of rows) {
+    const path = key(row.category, row.subcategory);
+    if (!known.has(path)) {
+      known.add(path);
+      categoriesAdded.push({ category: row.category, subcategory: row.subcategory });
+    }
+    const stored = byIsbn.get(row.isbn);
+    if (!stored) {
+      added.push({ row: row.row, isbn: row.isbn, title: row.title });
+      basis.push({ add: row });
+      continue;
+    }
+    const fields = IMPORT_FIELDS.filter((field) =>
+      field === "category" ? pathById.get(stored.categoryId) !== path : stored[field] !== row[field],
+    );
+    if (fields.length > 0) {
+      changed.push({ row: row.row, isbn: row.isbn, title: row.title, fields });
+      changedIds.set(row.isbn, stored.id);
+      // The stored version is part of the basis: a write between dry run and confirm makes the confirm stale.
+      basis.push({ change: row, id: stored.id, version: stored.version });
+    }
+  }
+  const inSheet = new Set(rows.map((r) => r.isbn));
+  const report: ImportReport = {
+    planHash: createHash("sha256").update(canonicalJson({ kind: "marketplace-import", categoriesAdded, basis })).digest("hex"),
+    counts: {
+      rows: rows.length + rejected.length,
+      added: added.length,
+      changed: changed.length,
+      unchanged: rows.length - added.length - changed.length,
+      rejected: rejected.length,
+      notInSheet: products.filter((p) => p.isbn !== null && !inSheet.has(p.isbn)).length,
+    },
+    affiliateIds: [...new Set(rows.map((r) => bookshopParts(r.affiliateUrl)?.affiliateId ?? ""))].sort(),
+    categoriesAdded,
+    added,
+    changed,
+    rejected,
+  };
+  return { report, rows, changedIds };
+}
+
+export type PublicProduct = {
+  id: number;
+  slug: string;
+  title: string;
+  author: string;
+  category: { slug: string; name: string };
+  subcategory: { slug: string; name: string };
+  retailer: string;
+  affiliateUrl: string;
+  isbn: string | null;
+  bookshop: { affiliateId: string; isbn: string } | null;
+  description: string;
+  imageMediaId: string | null;
+  featured: boolean;
+};
+export type AdminProduct = Omit<PublicProduct, "imageMediaId"> & {
+  imageMediaId: string | null;
+  /** False when the linked image is not published (withdrawn or still in review): the public read then shows no image. */
+  imageLive: boolean;
+  published: boolean;
+  version: number;
+  sourceRow: number | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ProductEdit = { version: number; published?: boolean | undefined; featured?: boolean | undefined; imageMediaId?: number | null | undefined };
+
+@Injectable()
+export class MarketplaceService {
+  constructor(private readonly database: DatabaseService) {}
+
+  private async planFrom(db: Reader, bytes: Uint8Array): Promise<Planned> {
+    let parsed: ReturnType<typeof parseBookshopSheet>;
+    try {
+      parsed = parseBookshopSheet(await readFirstSheet(bytes));
+    } catch (error) {
+      // File-level problems (not an xlsx, too big, no header row) are 400, as in the content import.
+      if (error instanceof SpreadsheetError) throw new ApiError(400, "invalid_request", error.message);
+      throw error;
+    }
+    const [categories, products] = await Promise.all([db.select().from(marketplaceCategories), db.select().from(marketplaceProducts)]);
+    return plan(parsed.rows, parsed.issues, categories, products);
+  }
+
+  async dryRunImport(bytes: Uint8Array): Promise<ImportReport & { dryRun: true }> {
+    return { dryRun: true, ...(await this.planFrom(this.database.db, bytes)).report };
+  }
+
+  /**
+   * Writes the plan. Anything to write needs `confirm` = the planHash of a dry run (missing: 422 import_invalid; stale: 409 plan_changed).
+   * One transaction under an advisory lock, so two imports serialise instead of colliding on the unique indexes.
+   */
+  async applyImport(bytes: Uint8Array, fileName: string, principal: string, confirm: string | undefined): Promise<ImportReport & { applied: boolean }> {
+    const early = await this.planFrom(this.database.db, bytes); // parse errors and a missing confirm fail before any lock
+    const refusal = this.refusal(early.report, confirm);
+    if (refusal) throw refusal;
+    if (early.report.counts.added + early.report.counts.changed === 0) return { applied: false, ...early.report };
+
+    const outcome = await this.database.withTransaction(async (tx): Promise<Outcome<ImportReport>> => {
+      await tx.execute(IMPORT_LOCK);
+      const planned = await this.planFrom(tx, bytes);
+      const late = this.refusal(planned.report, confirm);
+      if (late) return { ok: false, error: late };
+      const now = await databaseNow(tx);
+      const categoryIds = await this.ensureCategories(tx, planned.rows, principal, now);
+      const added = new Set(planned.report.added.map((a) => a.isbn));
+      for (const row of planned.rows) {
+        const values = {
+          title: row.title,
+          author: row.author,
+          categoryId: categoryIds.get(key(row.category, row.subcategory)) as number,
+          affiliateUrl: row.affiliateUrl,
+          description: row.description,
+          sourceRow: row.row,
+          updatedAt: now,
+          updatedBy: principal,
+        };
+        if (added.has(row.isbn)) {
+          await tx.insert(marketplaceProducts).values({
+            ...values,
+            slug: productSlug(row.title, row.isbn),
+            retailer: "bookshop",
+            isbn: row.isbn,
+            createdAt: now,
+            createdBy: principal,
+          });
+        } else {
+          const id = planned.changedIds.get(row.isbn);
+          if (id !== undefined) {
+            await tx.update(marketplaceProducts).set({ ...values, version: sql`${marketplaceProducts.version} + 1` }).where(eq(marketplaceProducts.id, id));
+          }
+        }
+      }
+      await tx.insert(adminAudit).values({
+        actor: principal,
+        action: "marketplace_import",
+        target: "bookshop",
+        detail: { fileName, planHash: planned.report.planHash, counts: planned.report.counts, categoriesAdded: planned.report.categoriesAdded.length },
+        createdAt: now,
+      });
+      return { ok: true, value: planned.report };
+    });
+    if (!outcome.ok) throw outcome.error;
+    return { applied: true, ...outcome.value };
+  }
+
+  private refusal(report: ImportReport, confirm: string | undefined): ApiError | undefined {
+    const writes = report.counts.added + report.counts.changed;
+    if (confirm === undefined) {
+      if (writes === 0) return undefined;
+      return new ApiError(
+        422,
+        "import_invalid",
+        `This import would add ${report.counts.added} and change ${report.counts.changed} product(s). Run it with ?dryRun=true first, review the report, then repeat it with ?confirm=<planHash> from that dry run. Nothing was imported.`,
+      );
+    }
+    if (confirm !== report.planHash) {
+      return new ApiError(409, "plan_changed", "The products or the sheet changed since the dry run, so the confirmed plan no longer applies. Run a new dry run and review it. Nothing was imported.");
+    }
+    return undefined;
+  }
+
+  /** Find or create every category and subcategory the rows use; new ones are appended in sheet order. Returns path -> subcategory id. */
+  private async ensureCategories(tx: Tx, rows: BookshopRow[], principal: string, now: Date): Promise<Map<string, number>> {
+    const all = await tx.select().from(marketplaceCategories);
+    const topBySlug = new Map(all.filter((c) => c.parentId === null).map((c) => [c.slug, c]));
+    const subByPath = new Map<string, number>();
+    for (const c of all) {
+      const parent = all.find((p) => p.id === c.parentId && p.parentId === null);
+      if (parent) subByPath.set(`${parent.slug}/${c.slug}`, c.id);
+    }
+    const nextOrder = (parentId: number | null) => Math.max(-1, ...all.filter((c) => c.parentId === parentId).map((c) => c.sortOrder)) + 1;
+    for (const row of rows) {
+      const path = key(row.category, row.subcategory);
+      if (subByPath.has(path)) continue;
+      let parent = topBySlug.get(slugify(row.category));
+      if (!parent) {
+        [parent] = await tx
+          .insert(marketplaceCategories)
+          .values({ parentId: null, slug: slugify(row.category), name: row.category, sortOrder: nextOrder(null), createdAt: now, createdBy: principal })
+          .returning();
+        all.push(parent as CategoryRow);
+        topBySlug.set((parent as CategoryRow).slug, parent as CategoryRow);
+      }
+      const parentId = (parent as CategoryRow).id;
+      const [sub] = await tx
+        .insert(marketplaceCategories)
+        .values({ parentId, slug: slugify(row.subcategory), name: row.subcategory, sortOrder: nextOrder(parentId), createdAt: now, createdBy: principal })
+        .returning();
+      all.push(sub as CategoryRow);
+      subByPath.set(path, (sub as CategoryRow).id);
+    }
+    return subByPath;
+  }
+
+  // ---- reads ----
+
+  private async categoryTree(onlyPublished: boolean) {
+    const categories = await this.database.db.select().from(marketplaceCategories).orderBy(asc(marketplaceCategories.sortOrder), asc(marketplaceCategories.id));
+    const counts = await this.database.db
+      .select({ categoryId: marketplaceProducts.categoryId, published: marketplaceProducts.published, n: count() })
+      .from(marketplaceProducts)
+      .groupBy(marketplaceProducts.categoryId, marketplaceProducts.published);
+    const tally = (id: number, published: boolean) => counts.filter((c) => c.categoryId === id && (!published || c.published)).reduce((n, c) => n + c.n, 0);
+    return categories
+      .filter((c) => c.parentId === null)
+      .map((top) => {
+        const subcategories = categories
+          .filter((c) => c.parentId === top.id)
+          .map((sub) => ({ id: sub.id, slug: sub.slug, name: sub.name, published: tally(sub.id, true), total: tally(sub.id, false) }))
+          .filter((sub) => !onlyPublished || sub.published > 0);
+        return {
+          id: top.id,
+          slug: top.slug,
+          name: top.name,
+          published: subcategories.reduce((n, s) => n + s.published, 0),
+          total: subcategories.reduce((n, s) => n + s.total, 0),
+          subcategories,
+        };
+      })
+      .filter((top) => !onlyPublished || top.published > 0);
+  }
+
+  async adminCategories() {
+    return { categories: await this.categoryTree(false) };
+  }
+
+  async publicCategories() {
+    const tree = await this.categoryTree(true);
+    return {
+      categories: tree.map((top) => ({
+        slug: top.slug,
+        name: top.name,
+        count: top.published,
+        subcategories: top.subcategories.map((s) => ({ slug: s.slug, name: s.name, count: s.published })),
+      })),
+    };
+  }
+
+  /** Products with their category names and whether their image is published. */
+  private productQuery() {
+    const parent = sql`parent`;
+    return this.database.db
+      .select({
+        product: marketplaceProducts,
+        subSlug: marketplaceCategories.slug,
+        subName: marketplaceCategories.name,
+        topSlug: sql<string>`${parent}.slug`,
+        topName: sql<string>`${parent}.name`,
+        imageLive: sql<boolean>`coalesce(${mediaItems.state} = 'published', false)`,
+      })
+      .from(marketplaceProducts)
+      .innerJoin(marketplaceCategories, eq(marketplaceCategories.id, marketplaceProducts.categoryId))
+      .innerJoin(sql`marketplace_categories AS parent`, sql`${parent}.id = ${marketplaceCategories.parentId}`)
+      .leftJoin(mediaItems, eq(mediaItems.id, marketplaceProducts.imageMediaId));
+  }
+
+  async publicProducts(category: string, subcategory: string | undefined, page: number, pageSize: number) {
+    const where = and(
+      eq(marketplaceProducts.published, true),
+      sql`parent.slug = ${category}`,
+      subcategory === undefined ? undefined : eq(marketplaceCategories.slug, subcategory),
+    );
+    const rows = await this.productQuery()
+      .where(where)
+      .orderBy(desc(marketplaceProducts.featured), asc(marketplaceProducts.title), asc(marketplaceProducts.id))
+      .limit(pageSize)
+      .offset((page - 1) * pageSize);
+    const [total] = await this.database.db
+      .select({ n: count() })
+      .from(marketplaceProducts)
+      .innerJoin(marketplaceCategories, eq(marketplaceCategories.id, marketplaceProducts.categoryId))
+      .innerJoin(sql`marketplace_categories AS parent`, sql`parent.id = ${marketplaceCategories.parentId}`)
+      .where(where);
+    return { products: rows.map(toPublic), page, pageSize, total: total?.n ?? 0 };
+  }
+
+  async publicProduct(idOrSlug: string): Promise<PublicProduct> {
+    const match = /^[1-9][0-9]{0,14}$/.test(idOrSlug) ? eq(marketplaceProducts.id, Number(idOrSlug)) : eq(marketplaceProducts.slug, idOrSlug);
+    const [row] = await this.productQuery().where(and(match, eq(marketplaceProducts.published, true)));
+    if (!row) throw new ApiError(404, "not_found", "No such product.");
+    return toPublic(row);
+  }
+
+  async adminProducts(categoryId: number | undefined, page: number, pageSize: number) {
+    const where = categoryId === undefined ? undefined : eq(marketplaceProducts.categoryId, categoryId);
+    const rows = await this.productQuery()
+      .where(where)
+      .orderBy(asc(sql`parent.sort_order`), asc(marketplaceCategories.sortOrder), asc(marketplaceProducts.title), asc(marketplaceProducts.id))
+      .limit(pageSize)
+      .offset((page - 1) * pageSize);
+    const [total] = await this.database.db.select({ n: count() }).from(marketplaceProducts).where(where);
+    return { products: rows.map(toAdmin), page, pageSize, total: total?.n ?? 0 };
+  }
+
+  // ---- staff edit ----
+
+  /**
+   * Publish/unpublish, feature, link or clear the override image. Title and description are the client's and change only by re-import (M5).
+   * The row is locked FOR UPDATE: unknown 404, stale version 409 version_conflict, an image that is not a published media item 422.
+   * A change that changes nothing writes nothing.
+   */
+  async edit(id: number, change: ProductEdit, principal: string): Promise<AdminProduct> {
+    const outcome = await this.database.withTransaction(async (tx): Promise<Outcome<boolean>> => {
+      const [stored] = await tx.select().from(marketplaceProducts).where(eq(marketplaceProducts.id, id)).for("update");
+      if (!stored) return { ok: false, error: new ApiError(404, "not_found", "No such product.") };
+      if (stored.version !== change.version) {
+        return { ok: false, error: new ApiError(409, "version_conflict", `The product is at version ${stored.version}, not ${change.version}. Reload it and apply the change again. Nothing was changed.`) };
+      }
+      if (change.imageMediaId !== undefined && change.imageMediaId !== null && change.imageMediaId !== stored.imageMediaId) {
+        const [media] = await tx.select({ state: mediaItems.state }).from(mediaItems).where(eq(mediaItems.id, change.imageMediaId));
+        if (media?.state !== "published") {
+          return { ok: false, error: new ApiError(422, "content_invalid", `med-${change.imageMediaId} is not a published image. Publish it in the media desk first. Nothing was changed.`) };
+        }
+      }
+      const diff: { field: string; from: unknown; to: unknown }[] = [];
+      for (const field of ["published", "featured", "imageMediaId"] as const) {
+        if (change[field] !== undefined && change[field] !== stored[field]) diff.push({ field, from: stored[field], to: change[field] });
+      }
+      if (diff.length === 0) return { ok: true, value: false };
+      const now = await databaseNow(tx);
+      await tx
+        .update(marketplaceProducts)
+        .set({ ...Object.fromEntries(diff.map((d) => [d.field, d.to])), version: stored.version + 1, updatedAt: now, updatedBy: principal })
+        .where(eq(marketplaceProducts.id, id));
+      await tx.insert(adminAudit).values({
+        actor: principal,
+        action: "marketplace_edit",
+        target: `mkt-${id}`,
+        detail: { productId: id, fromVersion: stored.version, version: stored.version + 1, diff },
+        createdAt: now,
+      });
+      return { ok: true, value: true };
+    });
+    if (!outcome.ok) throw outcome.error;
+    const [row] = await this.productQuery().where(eq(marketplaceProducts.id, id));
+    return toAdmin(row as ProductQueryRow);
+  }
+}
+
+type ProductQueryRow = { product: ProductRow; subSlug: string; subName: string; topSlug: string; topName: string; imageLive: boolean };
+
+function toPublic(row: ProductQueryRow): PublicProduct {
+  const p = row.product;
+  return {
+    id: p.id,
+    slug: p.slug,
+    title: p.title,
+    author: p.author,
+    category: { slug: row.topSlug, name: row.topName },
+    subcategory: { slug: row.subSlug, name: row.subName },
+    retailer: p.retailer,
+    affiliateUrl: p.affiliateUrl,
+    isbn: p.isbn,
+    bookshop: p.retailer === "bookshop" ? bookshopParts(p.affiliateUrl) : null,
+    description: p.description,
+    // A withdrawn or unreviewed image is never shown publicly, even while still linked.
+    imageMediaId: row.imageLive ? formatMediaId(p.imageMediaId) : null,
+    featured: p.featured,
+  };
+}
+
+function toAdmin(row: ProductQueryRow): AdminProduct {
+  const p = row.product;
+  return {
+    ...toPublic(row),
+    imageMediaId: formatMediaId(p.imageMediaId),
+    imageLive: row.imageLive,
+    published: p.published,
+    version: p.version,
+    sourceRow: p.sourceRow,
+    createdAt: p.createdAt.toISOString(),
+    updatedAt: p.updatedAt.toISOString(),
+  };
+}
