@@ -281,6 +281,25 @@ imported, would import, already imported (a re-run is safe) or refused with the 
 failure, 2 refused by arguments, settings or manifest, 3 entries refused and none imported, 4 partial success. Audit actor
 `operator:<os user>`. Never run `--yes` against the real store without the user's sign-off.
 
+### Importing the Marketplace Bookshop sheet
+
+The command-line twin of `POST /v1/admin/marketplace/imports` (plan [marketplace](docs/plans/marketplace.md)), for loading the client's
+sheet without an admin token:
+
+```
+npm run marketplace:import -- --file <xlsx>          # dry run: prints the report, writes nothing
+npm run marketplace:import -- --file <xlsx> --yes    # writes the products it just printed
+```
+
+It runs the server's own `MarketplaceService`: the same row checks (Bookshop link, ISBN-13 checksum, `data-sku`, plain text only;
+the sheet's `<script>` is never stored), upsert by ISBN, advisory lock and one `marketplace_import` audit row with the actor
+`operator:<os user>`. `--yes` applies exactly the plan it printed; if the products change in between, nothing is written. New
+products start unpublished; publish them in the Admin desk. A re-run with the same sheet writes nothing. Settings are checked
+by the server's config loader as for `roles:grant`, and the target database is printed first. Exit codes: 0 fine, 1 unexpected
+failure, 2 refused by arguments or settings, 3 refused by the sheet or the database. On Windows, a path with spaces may not
+survive `npm run` from Git Bash: use PowerShell, or `node scripts/marketplace-import.mjs` after `npm run build`. Never run
+`--yes` against a hosted database without the user's sign-off.
+
 ### Dev demo seed (scenario E4)
 
 An operator command that loads the client's content into a DEV backend (plan [demo-seed](docs/plans/demo-seed.md), section G). There is no
