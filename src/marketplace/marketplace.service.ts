@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { Injectable } from "@nestjs/common";
-import { and, asc, count, desc, eq, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
 import { ApiError } from "../common/errors.js";
 import { canonicalJson } from "../content/import-plan.js";
 import { formatMediaId } from "../content/item-media-id.js";
@@ -354,6 +354,59 @@ export class MarketplaceService {
       .offset((page - 1) * pageSize);
     const [total] = await this.database.db.select({ n: count() }).from(marketplaceProducts).where(where);
     return { products: rows.map(toAdmin), page, pageSize, total: total?.n ?? 0 };
+  }
+
+  // ---- bulk publish (operator command scripts/marketplace-publish.mjs) ----
+
+  /**
+   * Publish (or unpublish) every product of a category, optionally one subcategory, or of all categories when `category` is
+   * undefined. Only products not already in that state change: each gets version + 1 and its own `marketplace_edit` audit row, as a
+   * PATCH would. `apply: false` reports and writes nothing. An unknown slug is 404 `not_found`.
+   */
+  async bulkSetPublished(
+    filter: { category?: string | undefined; subcategory?: string | undefined },
+    published: boolean,
+    actor: string,
+    apply: boolean,
+  ): Promise<{ matched: number; changed: { id: number; title: string }[] }> {
+    return this.database.withTransaction(async (tx) => {
+      const categories = await tx.select().from(marketplaceCategories);
+      const tops = categories.filter((c) => c.parentId === null && (filter.category === undefined || c.slug === filter.category));
+      if (filter.category !== undefined && tops.length === 0) throw new ApiError(404, "not_found", `No category "${filter.category}".`);
+      const subs = categories.filter(
+        (c) => tops.some((t) => t.id === c.parentId) && (filter.subcategory === undefined || c.slug === filter.subcategory),
+      );
+      if (filter.subcategory !== undefined && subs.length === 0) {
+        throw new ApiError(404, "not_found", `No subcategory "${filter.subcategory}" under "${filter.category}".`);
+      }
+      const subIds = subs.map((c) => c.id);
+      if (subIds.length === 0) return { matched: 0, changed: [] };
+      const inScope = inArray(marketplaceProducts.categoryId, subIds);
+      const [matched] = await tx.select({ n: count() }).from(marketplaceProducts).where(inScope);
+      const rows = await tx
+        .select({ id: marketplaceProducts.id, title: marketplaceProducts.title, version: marketplaceProducts.version })
+        .from(marketplaceProducts)
+        .where(and(inScope, eq(marketplaceProducts.published, !published)))
+        .orderBy(asc(marketplaceProducts.id))
+        .for("update");
+      if (apply && rows.length > 0) {
+        const now = await databaseNow(tx);
+        await tx
+          .update(marketplaceProducts)
+          .set({ published, version: sql`${marketplaceProducts.version} + 1`, updatedAt: now, updatedBy: actor })
+          .where(inArray(marketplaceProducts.id, rows.map((r) => r.id)));
+        await tx.insert(adminAudit).values(
+          rows.map((r) => ({
+            actor,
+            action: "marketplace_edit" as const,
+            target: `mkt-${r.id}`,
+            detail: { productId: r.id, fromVersion: r.version, version: r.version + 1, diff: [{ field: "published", from: !published, to: published }] },
+            createdAt: now,
+          })),
+        );
+      }
+      return { matched: matched?.n ?? 0, changed: rows.map(({ id, title }) => ({ id, title })) };
+    });
   }
 
   // ---- staff edit ----

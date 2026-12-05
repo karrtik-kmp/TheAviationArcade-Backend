@@ -300,6 +300,23 @@ failure, 2 refused by arguments or settings, 3 refused by the sheet or the datab
 survive `npm run` from Git Bash: use PowerShell, or `node scripts/marketplace-import.mjs` after `npm run build`. Never run
 `--yes` against a hosted database without the user's sign-off.
 
+### Publishing Marketplace products in bulk
+
+Imported products start unpublished. To publish many at once (for example all of them on dev for the client's demo):
+
+```
+npm run marketplace:publish -- --all                                   # dry run: lists what would change, writes nothing
+npm run marketplace:publish -- --category books --subcategory kids --yes
+npm run marketplace:publish -- --category books --unpublish --yes       # take them down again
+```
+
+A scope is required (`--all`, or `--category` with an optional `--subcategory`, both slugs). Only products not already in the asked
+state change; each gets `version` + 1 and its own `marketplace_edit` audit row by `operator:<os user>`, as a `PATCH` would. Exit
+codes: 0 fine, 1 unexpected failure, 2 refused by arguments or settings, 3 unknown category or subcategory. On the hosted servers
+dev dependencies are pruned, so run `node --env-file=../envVar/.env scripts/marketplace-publish.mjs ...` as the app user, like
+`roles-grant.mjs` in `../server/README.md` (the same applies to `marketplace-import.mjs`). Never publish on live without the
+user's sign-off.
+
 ### Dev demo seed (scenario E4)
 
 An operator command that loads the client's content into a DEV backend (plan [demo-seed](docs/plans/demo-seed.md), section G). There is no

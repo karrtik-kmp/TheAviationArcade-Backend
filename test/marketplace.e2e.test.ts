@@ -8,6 +8,7 @@ import { AppModule } from "../src/app.module.js";
 import { configureApp } from "../src/app.setup.js";
 import { APP_CONFIG, loadConfig } from "../src/config/config.module.js";
 import { readFirstSheet, XLSX_MIME } from "../src/content/xlsx.js";
+import { MarketplaceService } from "../src/marketplace/marketplace.service.js";
 import { xlsx } from "./fixtures.js";
 import type { TestCell } from "./fixtures.js";
 import { frozenDelete } from "./frozen-cleanup.js";
@@ -201,6 +202,30 @@ describe("staff edits and public reads", () => {
     expect((await request(server).get(`/v1/public/marketplace/products/${hidden.id}`)).status).toBe(404);
     expect((await request(server).get("/v1/public/marketplace/products?subcategory=kids")).status).toBe(400);
     expect((await request(server).get("/v1/public/marketplace/products?category=books&page=0")).status).toBe(400);
+  });
+
+  it("bulk publish: dry run writes nothing, scope is honoured, only changed rows bump and audit, unknown slugs refuse", async () => {
+    await importSheet(SHEET);
+    const service = app.get(MarketplaceService);
+    const dry = await service.bulkSetPublished({ category: "books", subcategory: "coloring-books" }, true, STAFF, false);
+    expect(dry).toMatchObject({ matched: 5 });
+    expect(dry.changed).toHaveLength(5);
+    expect((await sql.query("SELECT count(*)::int AS n FROM marketplace_products WHERE published")).rows[0].n).toBe(0);
+
+    await service.bulkSetPublished({ category: "books", subcategory: "coloring-books" }, true, STAFF, true);
+    const all = await service.bulkSetPublished({}, true, STAFF, true);
+    expect(all).toMatchObject({ matched: 56 });
+    expect(all.changed).toHaveLength(51); // the 5 already published are left alone
+    const versions = (await sql.query("SELECT version, count(*)::int AS n FROM marketplace_products GROUP BY version")).rows;
+    expect(versions).toEqual([{ version: 2, n: 56 }]);
+    const audits = (await sql.query("SELECT count(*)::int AS n FROM admin_audit WHERE actor = $1 AND action = 'marketplace_edit'", [STAFF])).rows[0].n;
+    expect(audits).toBeGreaterThanOrEqual(56);
+    expect((await request(server).get("/v1/public/marketplace/categories")).body.categories[0].count).toBe(56);
+
+    const down = await service.bulkSetPublished({ category: "books", subcategory: "kids" }, false, STAFF, true);
+    expect(down.changed).toHaveLength(48);
+    await expect(service.bulkSetPublished({ category: "toys" }, true, STAFF, false)).rejects.toMatchObject({ status: 404 });
+    await expect(service.bulkSetPublished({ category: "books", subcategory: "nope" }, true, STAFF, false)).rejects.toMatchObject({ status: 404 });
   });
 
   it("an override image must be published, and a withdrawn one disappears from public reads", async () => {
