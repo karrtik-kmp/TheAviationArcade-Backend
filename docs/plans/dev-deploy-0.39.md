@@ -1,8 +1,13 @@
-# Plan: deploy Backend 0.39.0 to hosted dev (`dev.api.playairplanegames.com`), from 0.36.0
+# Plan: deploy Backend 0.39.0 to hosted dev (`dev.api.playairplanegames.com`)
 
-Status: **ready, waiting for the user's sign-off** (task T1 of `../../tasks/todo.md`, 2026-12-07). Dev runs 0.36.0 (`ff56752`); the
-0.37.0 runbook (`dev-deploy-0.37.md`) was never run, so this deploy covers 0.37, 0.38 and 0.39 at once. This session has no server
+Status: **ready, waiting for the user's sign-off** (task T1 of `../../tasks/todo.md`, 2026-12-07). This session has no server
 access: every server step is the user's, run as root from the `server/` scripts folder. Checks marked **(me)** are mine. Dev only.
+
+**Found 2026-12-07 (me), before any step:** dev's served spec already says `0.38.0`, and
+`GET /api/v1/public/marketplace/categories` lists 56 published books (Kids 48, Coloring Books 5, Middle Grade 2, Sticker Book 1).
+Nothing in the docs records that deploy; most likely a deploy from the `main` branch zip when `origin/main` was `f80000d` (0.38.0).
+So migrations 0035 and 0036, the import and the publish are probably already done, and 0.38.0 -> 0.39.0 is code only. The steps
+below still work from 0.36.0: step 2 tells which case it is, and steps 3-4 are dry runs that should report nothing to change.
 
 ## What this deploy brings
 
@@ -49,7 +54,8 @@ access: every server step is the user's, run as root from the `server/` scripts 
    sudo runuser -u aviation -- env NODE_EXTRA_CA_CERTS=/etc/aviation-arcade/pg-ca.crt \
      node --env-file=../envVar/.env scripts/marketplace-import.mjs --file test/fixtures/bookshop-aviation-2026-12-04.xlsx
    ```
-   Check the printed database is `airplane_games_dev` and the report says 56 to add, 0 rejected, affiliate id 3052. Then write it:
+   Check the printed database is `airplane_games_dev`. Expected now: 56 unchanged, 0 added, 0 rejected (already imported); then
+   stop here, there is nothing to write. Only if it says 56 to add, 0 rejected, affiliate id 3052, write it:
    ```bash
    sudo runuser -u aviation -- env NODE_EXTRA_CA_CERTS=/etc/aviation-arcade/pg-ca.crt \
      node --env-file=../envVar/.env scripts/marketplace-import.mjs --file test/fixtures/bookshop-aviation-2026-12-04.xlsx --yes
@@ -61,7 +67,8 @@ access: every server step is the user's, run as root from the `server/` scripts 
    sudo runuser -u aviation -- env NODE_EXTRA_CA_CERTS=/etc/aviation-arcade/pg-ca.crt \
      node --env-file=../envVar/.env scripts/marketplace-publish.mjs --all --yes
    ```
-   Expect 56 to change. A re-run of either command writes nothing.
+   Expected now: nothing to change (already published), so skip the `--yes` line. If it lists 56, run it. A re-run of either
+   command writes nothing.
 
 ## Public checks (me)
 
