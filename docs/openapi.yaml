@@ -1,10 +1,16 @@
 openapi: 3.1.0
 info:
   title: Airplane Games backend API
-  version: 0.38.0
+  version: 0.39.0
   description: |
     Contract for the Unity client. The code is the source of truth; `test/openapi.e2e.test.ts` fails when
     this file and the code drift (routes, error codes, enums, sample responses).
+
+    **Changelog 0.39.0 (Marketplace search).** Additive. `GET /v1/public/marketplace/products` takes an optional `q` (trimmed, at most
+    100 characters): every whitespace-separated word must appear, case-insensitively and literally (`%`, `_` and `\` are not wildcards),
+    in the title, author or description. Accents are not folded. `category` is now optional, so `?q=` alone searches every published
+    product, and no query at all lists every published product; `subcategory` still needs `category` (400 `invalid_request`). Order,
+    paging and `total` are unchanged and count the same filter.
 
     **Changelog 0.38.0 (Marketplace, docs/plans/marketplace.md; migration 0036).** Additive. New tag `marketplace`: the staff import of the
     client's Bookshop sheet (`POST /v1/admin/marketplace/imports`, dry run + confirm), `GET /v1/admin/marketplace/categories`,
@@ -4885,16 +4891,23 @@ paths:
     get:
       tags: [marketplace]
       operationId: getPublicMarketplaceProducts
-      summary: Published products of a category or subcategory, paged, anonymously
+      summary: Published products, optionally searched and narrowed to a category or subcategory, paged, anonymously
       description: |
         For guests on the public website (same rules as the categories route). Published products only, featured first, then by
-        title. `subcategory` needs `category` (subcategory slugs are unique only under their category). Unknown slugs give an empty
+        title, then id. `q` (0.39.0): every whitespace-separated word must appear, case-insensitively and literally, in the title,
+        author or description; a blank `q` is no filter; accents are not folded. Without `category` every published product is
+        searched. `subcategory` needs `category` (subcategory slugs are unique only under their category). Unknown slugs give an empty
         page. No prices: the Bookshop iframe shows its own.
       security: []
       parameters:
+        - name: q
+          in: query
+          required: false
+          description: Search words, trimmed, at most 100 characters.
+          schema: { type: string, maxLength: 100 }
         - name: category
           in: query
-          required: true
+          required: false
           schema: { type: string, pattern: "^[a-z0-9]+(-[a-z0-9]+)*$", maxLength: 80 }
         - name: subcategory
           in: query

@@ -17,12 +17,15 @@ import { MarketplaceService } from "./marketplace.service.js";
 const pageNumber = z.string().regex(/^[1-9][0-9]{0,3}$/).transform(Number);
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
-const publicListQuery = z.strictObject({
-  category: z.string().max(80).regex(SLUG),
-  subcategory: z.string().max(80).regex(SLUG).optional(),
-  page: pageNumber.optional().default(1),
-  pageSize: pageNumber.pipe(z.number().max(60)).optional().default(24),
-});
+const publicListQuery = z
+  .strictObject({
+    q: z.string().trim().max(100).optional(),
+    category: z.string().max(80).regex(SLUG).optional(),
+    subcategory: z.string().max(80).regex(SLUG).optional(),
+    page: pageNumber.optional().default(1),
+    pageSize: pageNumber.pipe(z.number().max(60)).optional().default(24),
+  })
+  .refine((v) => v.subcategory === undefined || v.category !== undefined);
 type PublicListQuery = z.infer<typeof publicListQuery>;
 
 const adminListQuery = z.strictObject({
@@ -123,9 +126,9 @@ export class MarketplacePublicController {
 
   @Get("products")
   async products(
-    @Query(new ZodValidationPipe(publicListQuery, "Expected ?category=<slug> with optional &subcategory=<slug>&page=<1..9999>&pageSize=<1..60>.")) query: PublicListQuery,
+    @Query(new ZodValidationPipe(publicListQuery, "Expected optional ?q=<text up to 100>&category=<slug>&subcategory=<slug, needs category>&page=<1..9999>&pageSize=<1..60>.")) query: PublicListQuery,
   ) {
-    return this.marketplace.publicProducts(query.category, query.subcategory, query.page, query.pageSize);
+    return this.marketplace.publicProducts(query.q, query.category, query.subcategory, query.page, query.pageSize);
   }
 
   @Get("products/:idOrSlug")

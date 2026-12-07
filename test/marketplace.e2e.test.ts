@@ -201,7 +201,42 @@ describe("staff edits and public reads", () => {
     const hidden = (await ids())[2]!;
     expect((await request(server).get(`/v1/public/marketplace/products/${hidden.id}`)).status).toBe(404);
     expect((await request(server).get("/v1/public/marketplace/products?subcategory=kids")).status).toBe(400);
+    expect((await request(server).get("/v1/public/marketplace/products?q=x&subcategory=kids")).status).toBe(400);
+    expect((await request(server).get(`/v1/public/marketplace/products?q=${"a".repeat(101)}`)).status).toBe(400);
     expect((await request(server).get("/v1/public/marketplace/products?category=books&page=0")).status).toBe(400);
+  });
+
+  it("search: every word must match title, author or description, literally, published only, category optional", async () => {
+    await importSheet(SHEET);
+    const [a, b, c, d] = await ids();
+    const set = (id: string, title: string, author: string, description: string) =>
+      sql.query("UPDATE marketplace_products SET title = $2, author = $3, description = $4 WHERE id = $1", [id, title, author, description]);
+    await set(a!.id, "Zyxjet Wings", "Ann Pilot", "A story about clouds.");
+    await set(b!.id, "Clouds Below", "Zyxjet Crew", "100% fun_for kids");
+    await set(c!.id, "Hangar Tales", "Bob", "The zyxjet hangar book.");
+    await set(d!.id, "Zyxjet Hidden", "Ann Pilot", "Never published.");
+    await app.get(MarketplaceService).bulkSetPublished({}, true, STAFF, true);
+    await sql.query("UPDATE marketplace_products SET published = false WHERE id = $1", [d!.id]);
+
+    const search = async (query: string) => {
+      const res = await request(server).get(`/v1/public/marketplace/products?${query}`);
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      return { total: res.body.total as number, ids: (res.body.products as { id: number }[]).map((p) => String(p.id)).sort() };
+    };
+    const zyx = await search("q=ZYXJET&pageSize=60"); // title, author, description; case-insensitive; the unpublished row never
+    expect(zyx).toEqual({ total: 3, ids: [a!.id, b!.id, c!.id].sort() });
+    expect(await search("q=%20zyxjet%20%20clouds%20")).toEqual({ total: 2, ids: [a!.id, b!.id].sort() }); // every word, any field
+    expect((await search("q=zyxjet%20hangar%20nomatchword")).total).toBe(0);
+    expect((await search("q=100%25")).ids).toEqual([b!.id]); // % is literal
+    expect((await search("q=fun_for")).ids).toEqual([b!.id]);
+    expect((await search("q=fun_fo_")).total).toBe(0); // _ is not a wildcard
+    expect((await search("q=%25")).total).toBe(1);
+    expect((await search("q=%5C")).total).toBe(0); // a lone backslash is literal, not an escape error
+    expect((await search("q=zyxjet&category=books&subcategory=nope")).total).toBe(0);
+    expect((await search("q=zyxjet&category=books")).total).toBe(3);
+    expect((await search("q=zyxjet&pageSize=1&page=2")).ids).toHaveLength(1);
+    expect((await search("")).total).toBe(55); // no query: every published product
+    expect((await search("q=%20%20")).total).toBe(55); // blank q is no filter
   });
 
   it("bulk publish: dry run writes nothing, scope is honoured, only changed rows bump and audit, unknown slugs refuse", async () => {

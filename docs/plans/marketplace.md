@@ -59,6 +59,8 @@ is the undo).
   ≥1 published product and their counts; sorted by sort_order.
 - `GET /v1/public/marketplace/products?category=<slug>&subcategory=<slug>&page=1&pageSize=24` (pageSize ≤ 60) — published only,
   featured first, then title, id. `{ products, page, pageSize, total }`. Unknown slugs → empty list (200).
+  0.39.0: optional `q` (≤ 100 chars, trimmed): every word must appear (ILIKE, literal, no accent folding) in title, author or
+  description; `category` optional (no query = every published product); `subcategory` still needs `category` (400).
 - `GET /v1/public/marketplace/products/:idOrSlug` — published only, else 404.
 - Product view: `{ id, slug, title, author, category:{slug,name}, subcategory:{slug,name}, retailer, affiliateUrl, isbn,
   bookshop: { affiliateId, isbn } | null, description, imageMediaId, featured }`. The website builds the iframe from `bookshop`

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { Injectable } from "@nestjs/common";
-import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { ApiError } from "../common/errors.js";
 import { canonicalJson } from "../content/import-plan.js";
 import { formatMediaId } from "../content/item-media-id.js";
@@ -318,11 +318,15 @@ export class MarketplaceService {
       .leftJoin(mediaItems, eq(mediaItems.id, marketplaceProducts.imageMediaId));
   }
 
-  async publicProducts(category: string, subcategory: string | undefined, page: number, pageSize: number) {
+  /** `q`: every whitespace-separated word must appear (case-insensitive, literal) in the title, author or description. */
+  async publicProducts(q: string | undefined, category: string | undefined, subcategory: string | undefined, page: number, pageSize: number) {
+    // shortcut: ILIKE scans every published row (56 today); add pg_trgm or unaccent if the catalogue grows to thousands.
+    const words = (q ?? "").split(/\s+/).filter(Boolean).map((w) => `%${w.replace(/[\\%_]/g, "\\$&")}%`);
     const where = and(
       eq(marketplaceProducts.published, true),
-      sql`parent.slug = ${category}`,
+      category === undefined ? undefined : sql`parent.slug = ${category}`,
       subcategory === undefined ? undefined : eq(marketplaceCategories.slug, subcategory),
+      ...words.map((w) => or(ilike(marketplaceProducts.title, w), ilike(marketplaceProducts.author, w), ilike(marketplaceProducts.description, w))),
     );
     const rows = await this.productQuery()
       .where(where)
