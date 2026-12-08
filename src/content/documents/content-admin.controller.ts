@@ -10,6 +10,7 @@ import { XLSX_MIME } from "../xlsx.js";
 import { SkipClientVersion } from "../../platform/client-version.js";
 import { ContentAdminService } from "./content-admin.service.js";
 import { EDIT_REQUESTS, publishRequest, versionOnlyRequest } from "./drafts.js";
+import { communityImportRequest } from "./community.js";
 import { exportSourceHost, faqImportRequest } from "./faq.js";
 import { isStoredDocumentName } from "./documents.js";
 import type { StoredDocumentName } from "./documents.js";
@@ -91,6 +92,25 @@ export class ContentAdminController {
     return this.admin.importFaq(principal, request.draftVersion, request.file);
   }
 
+  /** The published Aviation Community as one JSON file to carry to another host (docs/plans/aviation-community.md C8). 404 before the first publish. */
+  @SessionCookieAllowed()
+  @Get("aviation-community/export")
+  async exportCommunity(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const file = await this.admin.exportCommunity(exportSourceHost(req.hostname));
+    res.setHeader("Content-Disposition", `attachment; filename="aviation-community-v${file.sourceVersion}.json"`);
+    res.setHeader("Cache-Control", "no-store");
+    return file;
+  }
+
+  /** Replaces the Aviation Community DRAFT with an export file. 3 MB JSON on this route only (src/app.setup.ts, after the admin role is checked). */
+  @SessionCookieAllowed()
+  @Post("aviation-community/import")
+  @HttpCode(200)
+  async importCommunity(@Principal() principal: string, @Body() body: unknown) {
+    const request = parse(communityImportRequest, body, "Expected { draftVersion, file: <the export> }.");
+    return this.admin.importCommunity(principal, request.draftVersion, request.file);
+  }
+
   /** Every document: the version in force, the draft revision and whether a publish would change anything. */
   @SessionCookieAllowed()
   @Get()
@@ -113,7 +133,7 @@ export class ContentAdminController {
     const request = parse(
       EDIT_REQUESTS[name] as { safeParse(value: unknown): { success: true; data: { draftVersion: number } } | { success: false } },
       body,
-      `Expected { draftVersion, ${name === "field-awards" ? "awards" : name === "clipper-cards" ? "names" : name === "faq" ? "operations" : "entries"}: [...] } as documented.`,
+      `Expected { draftVersion, ${name === "field-awards" ? "awards" : name === "clipper-cards" ? "names" : name === "faq" || name === "aviation-community" ? "operations" : "entries"}: [...] } as documented.`,
     );
     return this.admin.edit(name, principal, request.draftVersion, request);
   }

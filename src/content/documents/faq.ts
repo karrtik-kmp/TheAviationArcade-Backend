@@ -36,7 +36,7 @@ function textProblem(value: string, max: number, allowNewline: boolean): string 
 }
 
 /** Request text: CRLF and lone CR become LF, the ends are trimmed, then the text rule. */
-const requestText = (max: number, allowNewline: boolean) =>
+export const requestText = (max: number, allowNewline: boolean) =>
   z
     .string()
     .max(max * 4) // a cheap bound before the code-point count
@@ -49,7 +49,7 @@ const requestText = (max: number, allowNewline: boolean) =>
     });
 
 /** Stored text: must already be in normal form (a stored CR or untrimmed text is a bad row). */
-const storedText = (max: number, allowNewline: boolean) =>
+export const storedText = (max: number, allowNewline: boolean) =>
   z.string().superRefine((value, ctx) => {
     const problem = textProblem(value, max, allowNewline) ?? (value !== value.trim() ? "must be trimmed" : undefined);
     if (problem) ctx.addIssue({ code: "custom", message: problem });
@@ -96,7 +96,7 @@ function checkUnique(categories: readonly FaqCategory[]): void {
   }
 }
 
-function issues(error: z.ZodError): string {
+export function issues(error: z.ZodError): string {
   return error.issues
     .slice(0, 5)
     .map((i) => `${i.path.join(".") || "$"}: ${i.message}`)

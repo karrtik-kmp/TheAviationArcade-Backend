@@ -196,6 +196,7 @@ describe("the body readers take the cap too", () => {
     const uid = await member("json-long", "admin");
     const faq = await request(server).post("/v1/admin/content/documents/faq/import").set(cookie(uid, FIVE_DAYS)).send({});
     const coverage = await request(server).post("/v1/admin/content/identifier/trip-coverage").set(cookie(uid, FIVE_DAYS)).send({});
-    expect([faq.status, coverage.status]).toEqual([401, 401]);
+    const community = await request(server).post("/v1/admin/content/documents/aviation-community/import").set(cookie(uid, FIVE_DAYS)).send({});
+    expect([faq.status, coverage.status, community.status]).toEqual([401, 401, 401]);
   });
 });

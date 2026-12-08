@@ -46,6 +46,18 @@ import {
 import type { Reader } from "./document-store.js";
 import { CONTENT_DOCUMENT_NAMES, DocumentValidationError, buildClipperCardsBody, validateDocument } from "./documents.js";
 import {
+  CommunityOperationError,
+  CommunityValidationError,
+  EMPTY_COMMUNITY_WORKING,
+  applyCommunityOperations,
+  buildCommunityExport,
+  describeCommunityChanges,
+  parseCommunityExport,
+  parseCommunityWorking,
+  sameCommunity,
+} from "./community.js";
+import type { CommunityChange, CommunityExport, CommunityOperation, CommunityWorking } from "./community.js";
+import {
   EMPTY_FAQ_WORKING,
   FaqOperationError,
   FaqValidationError,
@@ -71,7 +83,7 @@ export type DraftView = {
   /** Total number of differences between the document in force and what a publish would write. */
   changeCount: number;
   /** The first `MAX_LISTED_CHANGES` of them. */
-  changes: Array<Change | FaqChange>;
+  changes: Array<Change | FaqChange | CommunityChange>;
 };
 
 export type DraftDetail = DraftView & { body: Record<string, unknown> };
@@ -140,6 +152,12 @@ function faqWorkingOf(body: unknown): FaqWorking {
   return rest;
 }
 
+/** An aviation-community body or draft as the working body (no version). */
+function communityWorkingOf(body: unknown): CommunityWorking {
+  const { version: _version, ...rest } = body as CommunityWorking & { version?: number };
+  return rest;
+}
+
 @Injectable()
 export class ContentAdminService {
   private readonly logger = new Logger("ContentAdmin");
@@ -173,6 +191,7 @@ export class ContentAdminService {
   /** Merges validated edits into the overlay as the next draft revision. `request` has passed EDIT_REQUESTS[name]. */
   async edit(name: StoredDocumentName, principal: string, expected: number, request: unknown): Promise<DraftView> {
     if (name === "faq") return this.editFaq(principal, expected, (request as { operations: FaqOperation[] }).operations);
+    if (name === "aviation-community") return this.editCommunity(principal, expected, (request as { operations: CommunityOperation[] }).operations);
     return this.transaction(async (tx) => {
       await lockDraft(tx, name);
       const { edits, draftVersion } = await this.loadEdits(tx, name);
@@ -210,6 +229,65 @@ export class ContentAdminService {
       this.assertValid("faq", preview);
       const saved = await saveDraft(tx, "faq", draftVersion, merged, principal);
       return this.toView("faq", saved, merged, preview);
+    });
+  }
+
+  /** The Aviation Community edit (plan C4/C5): the same shape as editFaq over the community working body. */
+  private async editCommunity(principal: string, expected: number, operations: readonly CommunityOperation[]): Promise<DraftView> {
+    return this.transaction(async (tx) => {
+      await lockDraft(tx, "aviation-community");
+      const { edits, draftVersion } = await this.loadEdits(tx, "aviation-community");
+      if (draftVersion !== expected) throw new ApiError(409, "version_conflict", `${SAVE_CONFLICT} Current draft version: ${draftVersion}.`);
+      const current = await this.preview(tx, "aviation-community", edits);
+      let working: CommunityWorking;
+      try {
+        working = applyCommunityOperations(communityWorkingOf(current.body), operations);
+      } catch (error) {
+        if (error instanceof CommunityOperationError) throw new ApiError(422, "content_invalid", `The Aviation Community edit was refused. ${error.message}.`);
+        throw error;
+      }
+      const merged = withHistory({ ...edits, community: working }, principal, "edit", draftVersion + 1, new Date());
+      const preview = await this.preview(tx, "aviation-community", merged);
+      this.assertValid("aviation-community", preview);
+      const saved = await saveDraft(tx, "aviation-community", draftVersion, merged, principal);
+      return this.toView("aviation-community", saved, merged, preview);
+    });
+  }
+
+  /** The PUBLISHED Aviation Community as an export file (C8); 404 before the first publish. */
+  async exportCommunity(sourceHost: string): Promise<CommunityExport> {
+    const found = await documentInForce(this.database.db, "aviation-community");
+    if (!found) throw new ApiError(404, "not_found", "The Aviation Community has not been published yet.");
+    return buildCommunityExport({ sourceHost, sourceVersion: found.value.version, publishedAt: found.meta.createdAt.toISOString(), entries: found.value.entries });
+  }
+
+  /** Replaces the whole Aviation Community DRAFT with an export file (C8), never the version in force. Same rules as importFaq. */
+  async importCommunity(principal: string, expected: number, file: unknown): Promise<DraftView> {
+    let parsed: CommunityExport;
+    try {
+      parsed = parseCommunityExport(file);
+    } catch (error) {
+      if (error instanceof CommunityValidationError) throw new ApiError(422, "content_invalid", error.message);
+      throw error;
+    }
+    return this.transaction(async (tx) => {
+      await lockDraft(tx, "aviation-community");
+      const { edits, draftVersion } = await this.loadEdits(tx, "aviation-community");
+      if (draftVersion !== expected) throw new ApiError(409, "version_conflict", `${SAVE_CONFLICT} Current draft version: ${draftVersion}.`);
+      const working: CommunityWorking = { format: "aviation-community.v1", entries: parsed.entries };
+      const merged = withHistory({ ...edits, community: working }, principal, "import", draftVersion + 1, new Date(), parsed.sha256);
+      const preview = await this.preview(tx, "aviation-community", merged);
+      this.assertValid("aviation-community", preview);
+      const saved = await saveDraft(tx, "aviation-community", draftVersion, merged, principal);
+      await tx.insert(adminAudit).values({
+        actor: principal,
+        action: "content_import",
+        target: "aviation-community",
+        detail: { document: "aviation-community", sourceHost: parsed.sourceHost, sourceVersion: parsed.sourceVersion, sha256: parsed.sha256, draftVersion: saved },
+        createdAt: new Date(),
+      });
+      this.logger.log(`${principal} imported an Aviation Community export (${parsed.sha256.slice(0, 12)} from ${parsed.sourceHost} v${parsed.sourceVersion}) into the draft`);
+      return this.toView("aviation-community", saved, merged, preview);
     });
   }
 
@@ -287,6 +365,9 @@ export class ContentAdminService {
       }
       if (name === "faq" && faqEntryCount(preview.body as unknown as FaqWorking) === 0) {
         throw new ApiError(409, "nothing_to_publish", "The FAQ has no entries; add at least one before publishing.");
+      }
+      if (name === "aviation-community" && (preview.body as unknown as CommunityWorking).entries.length === 0) {
+        throw new ApiError(409, "nothing_to_publish", "The Aviation Community has no entries; add at least one before publishing.");
       }
       if (!preview.changed) throw new ApiError(409, "nothing_to_publish", "The draft equals the version in force; nothing to publish.");
       this.assertValid(name, preview);
@@ -516,8 +597,9 @@ export class ContentAdminService {
   }
 
   /** What a publish would change, per document kind. */
-  private changesOf(name: StoredDocumentName, preview: Preview, edits: DraftEdits): Array<Change | FaqChange> {
+  private changesOf(name: StoredDocumentName, preview: Preview, edits: DraftEdits): Array<Change | FaqChange | CommunityChange> {
     if (name === "faq") return describeFaqChanges(faqWorkingOf(preview.published ?? EMPTY_FAQ_WORKING), faqWorkingOf(preview.body));
+    if (name === "aviation-community") return describeCommunityChanges(communityWorkingOf(preview.published ?? EMPTY_COMMUNITY_WORKING), communityWorkingOf(preview.body));
     return describeChanges(name, preview.published, preview.body, edits);
   }
 
@@ -528,9 +610,10 @@ export class ContentAdminService {
     try {
       const edits = parseStoredEdits(name, row.edits);
       if (name === "faq" && edits.faq) parseFaqWorking(edits.faq);
+      if (name === "aviation-community" && edits.community) parseCommunityWorking(edits.community);
       return { edits, draftVersion: row.version };
     } catch (error) {
-      if (!(error instanceof z.ZodError || error instanceof FaqValidationError)) throw error;
+      if (!(error instanceof z.ZodError || error instanceof FaqValidationError || error instanceof CommunityValidationError)) throw error;
       this.logger.error(
         `the stored ${name} draft does not validate and is refused: ${error instanceof z.ZodError ? error.issues.slice(0, 3).map((i) => i.message).join("; ") : error.message}`,
       );
@@ -543,7 +626,7 @@ export class ContentAdminService {
     const inForce = await documentInForce(db, name);
     const publishedRow = inForce ? await findDocument(db, name, inForce.meta.version) : undefined;
     const published = publishedRow ? (publishedRow.body as Record<string, unknown>) : undefined;
-    if (!published && name !== "clipper-cards" && name !== "faq") {
+    if (!published && name !== "clipper-cards" && name !== "faq" && name !== "aviation-community") {
       throw new ApiError(503, "service_unavailable", "Content is not ready yet. Retry shortly.", { "Retry-After": "5" });
     }
     const next = await nextDocumentVersion(db, name);
@@ -561,6 +644,13 @@ export class ContentAdminService {
         const derived = await this.derivedCards(db, next);
         sealable = derived.sealable;
         body = applyCardNames(derived.body, published, edits);
+        break;
+      }
+      case "aviation-community": {
+        const base = published ? communityWorkingOf(published) : EMPTY_COMMUNITY_WORKING;
+        const working = edits.community ?? base;
+        body = { ...working };
+        changed = !sameCommunity(working, base);
         break;
       }
       case "faq": {

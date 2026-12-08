@@ -35,7 +35,7 @@ const refusedAt = (fn: () => unknown): number => {
 
 describe("document names (F1)", () => {
   it("faq is a stored (site) document and not a game document", () => {
-    expect([...STORED_DOCUMENT_NAMES].sort()).toEqual(["aircraft-tags", "clipper-cards", "faq", "field-awards"]);
+    expect([...STORED_DOCUMENT_NAMES].sort()).toEqual(["aircraft-tags", "aviation-community", "clipper-cards", "faq", "field-awards"]);
     expect(CONTENT_DOCUMENT_NAMES as readonly string[]).not.toContain("faq");
     expect(isStoredDocumentName("faq")).toBe(true);
     expect(isDocumentName("faq")).toBe(false);

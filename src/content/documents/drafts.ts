@@ -5,6 +5,8 @@ import type { AircraftTag } from "../../rules/aircraft-tags.js";
 import { FIELD_AWARD_IDS } from "../../rules/field-awards.js";
 import { canonicalJson } from "./canonical.js";
 import { MAX_TARGET } from "./documents.js";
+import { communityEditRequest, communityWorkingSchema } from "./community.js";
+import type { CommunityWorking } from "./community.js";
 import { faqEditRequest, faqWorkingSchema } from "./faq.js";
 import type { FaqWorking } from "./faq.js";
 
@@ -18,6 +20,7 @@ import type { FaqWorking } from "./faq.js";
  *   clipper-cards:  edits.names[cardKey] = name                                   (membership is derived from the content)
  *   aircraft-tags:  edits.tags[cardKey] = tag list (the whole list)
  *   faq (site document): edits.faq = the WHOLE working body without its version (free structure, docs/plans/faq-cms.md F4)
+ *   aviation-community (site document): edits.community = the WHOLE working body without its version (docs/plans/aviation-community.md C5)
  */
 
 /** A request carries at most this many edits (the global JSON limit is 16 KB). */
@@ -87,6 +90,7 @@ export const EDIT_REQUESTS = {
   "clipper-cards": clipperCardsEditRequest,
   "aircraft-tags": aircraftTagsEditRequest,
   faq: faqEditRequest,
+  "aviation-community": communityEditRequest,
 } as const;
 
 export const versionOnlyRequest = z.strictObject({ draftVersion });
@@ -123,6 +127,7 @@ export const STORED_EDITS = {
   "clipper-cards": z.strictObject({ names: z.record(cardKey, text(500)).optional(), history }),
   "aircraft-tags": z.strictObject({ tags: z.record(cardKey, z.array(z.enum(AIRCRAFT_TAGS)).refine(distinct)).optional(), ackClientTagRemoval: z.record(cardKey, z.literal(true)).optional(), history }),
   faq: z.strictObject({ faq: faqWorkingSchema.optional(), history }),
+  "aviation-community": z.strictObject({ community: communityWorkingSchema.optional(), history }),
 } as const;
 
 export type DraftEdits = {
@@ -133,6 +138,8 @@ export type DraftEdits = {
   ackClientTagRemoval?: Record<string, true>;
   /** faq: the working body (no version). Absent = the draft equals the document in force (or the empty base). */
   faq?: FaqWorking;
+  /** aviation-community: the working body (no version). Absent = the draft equals the document in force (or the empty base). */
+  community?: CommunityWorking;
   history?: HistoryEntry[];
 };
 

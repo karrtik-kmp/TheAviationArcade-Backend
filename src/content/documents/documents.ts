@@ -12,6 +12,7 @@ import { CARD_MODULES, cardKeySource } from "../../rules/clipper-cards.js";
 import { FIELD_AWARD_CATALOG, FIELD_AWARD_CATALOG_SOURCE } from "../../rules/field-award-catalog.js";
 import { FIELD_AWARD_IDS, FIELD_AWARD_METRICS } from "../../rules/field-awards.js";
 import type { FieldAwardDefinition, FieldAwardMetric } from "../../rules/field-awards.js";
+import { COMMUNITY_FORMAT, CommunityValidationError, parseCommunity } from "./community.js";
 import { FAQ_FORMAT, FaqValidationError, parseFaq } from "./faq.js";
 
 /**
@@ -28,6 +29,7 @@ export const DOCUMENT_FORMAT: Readonly<Record<StoredDocumentName, string>> = {
   "clipper-cards": "clipper-cards.v1",
   "aircraft-tags": "aircraft-tags.v1",
   faq: FAQ_FORMAT,
+  "aviation-community": COMMUNITY_FORMAT,
 };
 
 /** A GAME document name (manifest, `GET /v1/content/documents/:name/:version`). The FAQ is a site document: false for it (docs/plans/faq-cms.md F1). */
@@ -281,6 +283,14 @@ export function validateDocument(name: StoredDocumentName, body: unknown, expect
         parseFaq(body, expectedVersion);
       } catch (error) {
         if (error instanceof FaqValidationError) throw new DocumentValidationError(error.message);
+        throw error;
+      }
+      return;
+    case "aviation-community":
+      try {
+        parseCommunity(body, expectedVersion);
+      } catch (error) {
+        if (error instanceof CommunityValidationError) throw new DocumentValidationError(error.message);
         throw error;
       }
       return;

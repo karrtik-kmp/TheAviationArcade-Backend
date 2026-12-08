@@ -17,6 +17,7 @@ import { MODULE_IDS } from "../src/rules/modules.js";
 import { RANKS } from "../src/rules/ranks.js";
 import { XLSX_MIME } from "../src/content/xlsx.js";
 import { mirrorSnapshot } from "../src/ugs/mirror-policy.js";
+import { communityContentSha256 } from "../src/content/documents/community.js";
 import { faqContentSha256 } from "../src/content/documents/faq.js";
 import { resetDocumentMemo } from "../src/content/documents/document-store.js";
 import { frozenDelete } from "./frozen-cleanup.js";
@@ -1345,6 +1346,127 @@ describe("openapi contract: the FAQ site document (0.33.0)", () => {
           : await request(server).post(`${FAQ}/import`).set(staff).send(body as object);
       expect(res.status === 400, `server ${label} -> ${res.status} ${JSON.stringify(res.body).slice(0, 160)}`).toBe(!ok);
       await sql.query("DELETE FROM content_drafts WHERE name = 'faq'");
+    }
+  });
+});
+
+describe("openapi contract: the Aviation Community site document (0.45.0)", () => {
+  const ajv = new Ajv2020({ strict: false, validateFormats: false, allErrors: true });
+  ajv.addSchema({ $id: "spec", components: spec.components });
+  const validator = (schemaName: string) => ajv.compile({ $ref: `spec#/components/schemas/${schemaName}` });
+  const check = (schemaName: string, value: unknown) => {
+    const validate = validator(schemaName);
+    expect(validate(value), `${schemaName} ${JSON.stringify(validate.errors)}`).toBe(true);
+  };
+  const staff = { Authorization: `Bearer ${emulatorToken("staff")}` };
+  const AC = "/v1/admin/content/documents/aviation-community";
+
+  async function clean() {
+    await sql.query("DELETE FROM content_drafts WHERE name = 'aviation-community'");
+    await frozenDelete(sql, "admin_audit", "action IN ('content_publish', 'content_import') AND target = 'aviation-community'");
+    const client = await sql.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("ALTER TABLE content_documents DISABLE TRIGGER content_documents_immutable");
+      await client.query("DELETE FROM content_documents WHERE name = 'aviation-community'");
+      await client.query("ALTER TABLE content_documents ENABLE TRIGGER content_documents_immutable");
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+    resetDocumentMemo();
+  }
+
+  beforeAll(clean);
+  afterAll(clean);
+
+  const entry = { id: "e", category: "simulators", name: "N", description: "D", links: [{ label: "L", url: "https://example.com/" }], featured: true };
+  const upsert = { op: "upsertEntry", ...entry };
+
+  it("real AviationCommunityPublic, Export, ContentDraft, ContentDraftDetail and ContentPublishResult responses validate", async () => {
+    const empty = await request(server).get(`${AC}/draft`).set(staff);
+    expect(empty.status).toBe(200);
+    check("ContentDraftDetail", empty.body);
+
+    const edit = { draftVersion: 0, operations: [upsert, { op: "upsertEntry", ...entry, id: "f", featured: false }, { op: "moveEntry", id: "f", position: 0 }, { op: "removeEntry", id: "f" }] };
+    check("AviationCommunityEditRequest", edit);
+    const edited = await request(server).patch(`${AC}/draft`).set(staff).send(edit);
+    expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+    check("ContentDraft", edited.body);
+    check("ContentDraftDetail", (await request(server).get(`${AC}/draft`).set(staff)).body);
+
+    const published = await request(server).post(`${AC}/publish`).set(staff).send({ draftVersion: edited.body.draftVersion });
+    expect(published.status, JSON.stringify(published.body)).toBe(201);
+    check("ContentPublishResult", published.body);
+
+    for (const query of ["", "?featured=true"]) {
+      const pub = await request(server).get(`/v1/public/aviation-community${query}`);
+      expect(pub.status).toBe(200);
+      check("AviationCommunityPublic", pub.body);
+    }
+    const exported = await request(server).get(`${AC}/export`).set(staff);
+    expect(exported.status).toBe(200);
+    check("AviationCommunityExport", exported.body);
+    check("AviationCommunityImportRequest", { draftVersion: 0, file: exported.body });
+    const current = (await request(server).get(`${AC}/draft`).set(staff)).body.draftVersion;
+    const imported = await request(server).post(`${AC}/import`).set(staff).send({ draftVersion: current, file: exported.body });
+    expect(imported.status, JSON.stringify(imported.body)).toBe(200);
+    check("ContentDraft", imported.body);
+  });
+
+  it("the response schemas are strict", () => {
+    const base = { format: "aviation-community.v1", version: 1, publishedAt: "2026-12-08T10:00:00.000Z", entries: [] as unknown[] };
+    expect(validator("AviationCommunityPublic")({ ...base, extra: 1 })).toBe(false);
+    expect(validator("AviationCommunityPublic")({ ...base, version: 0 })).toBe(false);
+    expect(validator("AviationCommunityPublic")({ ...base, entries: [{ ...entry, category: "forums" }] })).toBe(false);
+    expect(validator("AviationCommunityPublic")({ ...base, entries: [{ ...entry, links: [{ label: "L", url: "http://example.com/" }] }] })).toBe(false);
+    expect(validator("AviationCommunityExport")({ kind: "faq-export", format: "aviation-community.v1", sourceHost: "h", sourceVersion: 1, publishedAt: "x", sha256: "0".repeat(64), entries: [] })).toBe(false);
+  });
+
+  it("request schemas accept and reject the same bodies as the server", async () => {
+    const file = (entries: unknown[]) => ({
+      kind: "aviation-community-export",
+      format: "aviation-community.v1",
+      sourceHost: "dev.example.com",
+      sourceVersion: 1,
+      publishedAt: "2026-12-08T10:00:00.000Z",
+      sha256: communityContentSha256(entries as never),
+      entries,
+    });
+    const ops = (...operations: unknown[]) => ({ draftVersion: 0, operations });
+    const cases: { schema: string; body: unknown; ok: boolean }[] = [
+      { schema: "AviationCommunityEditRequest", body: ops(upsert), ok: true },
+      { schema: "AviationCommunityEditRequest", body: ops({ op: "removeEntry", id: "e" }), ok: true },
+      { schema: "AviationCommunityEditRequest", body: ops({ op: "moveEntry", id: "e", position: 199 }), ok: true },
+      { schema: "AviationCommunityEditRequest", body: ops({ op: "moveEntry", id: "e", position: 200 }), ok: false },
+      { schema: "AviationCommunityEditRequest", body: ops({ op: "moveEntry", id: "e", position: -1 }), ok: false },
+      { schema: "AviationCommunityEditRequest", body: ops(), ok: false },
+      { schema: "AviationCommunityEditRequest", body: ops(...Array(26).fill({ op: "removeEntry", id: "e" })), ok: false },
+      { schema: "AviationCommunityEditRequest", body: ops(...Array(25).fill({ op: "removeEntry", id: "e" })), ok: true },
+      { schema: "AviationCommunityEditRequest", body: ops({ ...upsert, category: "forums" }), ok: false },
+      { schema: "AviationCommunityEditRequest", body: ops({ ...upsert, links: Array(6).fill(entry.links[0]) }), ok: false },
+      { schema: "AviationCommunityEditRequest", body: ops({ ...upsert, links: [{ label: "L", url: "http://example.com/" }] }), ok: false },
+      { schema: "AviationCommunityEditRequest", body: ops({ ...upsert, extra: 1 }), ok: false },
+      { schema: "AviationCommunityEditRequest", body: ops({ ...upsert, id: "Bad Id" }), ok: false },
+      { schema: "AviationCommunityEditRequest", body: ops({ ...upsert, name: "x".repeat(121) }), ok: false },
+      { schema: "AviationCommunityEditRequest", body: { operations: [upsert] }, ok: false },
+      { schema: "AviationCommunityImportRequest", body: { draftVersion: 0, file: file([entry]) }, ok: true },
+      { schema: "AviationCommunityImportRequest", body: { draftVersion: 0, file: file([]) }, ok: true },
+      { schema: "AviationCommunityImportRequest", body: { file: file([entry]) }, ok: false },
+      { schema: "AviationCommunityImportRequest", body: { draftVersion: 0, file: file([entry]), extra: 1 }, ok: false },
+    ];
+    for (const { schema, body, ok } of cases) {
+      const label = `${schema} ${JSON.stringify(body).slice(0, 120)}`;
+      expect(validator(schema)(body), label).toBe(ok);
+      const res =
+        schema === "AviationCommunityEditRequest"
+          ? await request(server).patch(`${AC}/draft`).set(staff).send(body as object)
+          : await request(server).post(`${AC}/import`).set(staff).send(body as object);
+      expect(res.status === 400, `server ${label} -> ${res.status} ${JSON.stringify(res.body).slice(0, 160)}`).toBe(!ok);
+      await sql.query("DELETE FROM content_drafts WHERE name = 'aviation-community'");
     }
   });
 });

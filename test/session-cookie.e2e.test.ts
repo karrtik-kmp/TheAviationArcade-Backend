@@ -245,7 +245,8 @@ describe("a session cookie is refused everywhere else, with no lookup", () => {
     await seedRole(sql, demoPrincipal(uid), "admin");
     const coverage = await request(main).post("/v1/admin/content/aircraft-identifier/trip-coverage").set(cookie(uid)).send({});
     const faq = await request(main).post("/v1/admin/content/documents/faq/import").set(cookie(uid)).send({});
-    expect([coverage.status, faq.status]).toEqual([401, 401]);
+    const community = await request(main).post("/v1/admin/content/documents/aviation-community/import").set(cookie(uid)).send({});
+    expect([coverage.status, faq.status, community.status]).toEqual([401, 401, 401]);
   });
 });
 

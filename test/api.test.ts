@@ -690,12 +690,13 @@ describe("authorization header and global guard", () => {
     // 0.42.0 adds the admin economy read (401 without a token).
     // 0.43.0 adds the two staff grant routes, rank and Pass (both 401 without a token).
     // 0.44.0 adds the public contact form POST (the probe sends no body: 422 contact_invalid, after the limiter).
-    expect(routes.length).toBe(92);
+    // 0.45.0 adds the public Aviation Community read (404 until the first publish) and its admin export and import (both 401 without a token).
+    expect(routes.length).toBe(95);
     for (const { method, path } of routes) {
       const concrete = path.replace(":roundId", randomUUID()).replace(":tripId", randomUUID()).replace(":module", "aircraft-identifier-military").replace(":name", "field-awards").replace(":version", "1").replace(":principal", "firebase:demo-airplane-games:x").replace(":role", "admin");
       const response = await send(method, concrete, {});
       // The guest media read is public; without ?ids it answers 400 (validation), never 401. The Plane of the Day read is public and needs no query: 200. The FAQ read is public and 404 until the first publish (the FAQ suite leaves none behind).
-      const expected = path.startsWith("/v1/health") ? 200 : path === "/v1/public/media" ? 400 : path === "/v1/public/plane-of-the-day" ? 200 : path === "/v1/public/plane-of-the-day/archive" ? 200 : path === "/v1/public/plane-of-the-day/:id" ? 400 : path === "/v1/public/faq" ? 404 : path === "/v1/public/marketplace/categories" ? 200 : path === "/v1/public/marketplace/products" ? 200 : path === "/v1/public/marketplace/products/:idOrSlug" ? 404 : path.startsWith("/v1/internal/") ? 404 : path === "/v1/public/contact" ? 422 : 401;
+      const expected = path.startsWith("/v1/health") ? 200 : path === "/v1/public/media" ? 400 : path === "/v1/public/plane-of-the-day" ? 200 : path === "/v1/public/plane-of-the-day/archive" ? 200 : path === "/v1/public/plane-of-the-day/:id" ? 400 : path === "/v1/public/faq" || path === "/v1/public/aviation-community" ? 404 : path === "/v1/public/marketplace/categories" ? 200 : path === "/v1/public/marketplace/products" ? 200 : path === "/v1/public/marketplace/products/:idOrSlug" ? 404 : path.startsWith("/v1/internal/") ? 404 : path === "/v1/public/contact" ? 422 : 401;
       expect(response.status, `${method} ${path}`).toBe(expected);
     }
   });

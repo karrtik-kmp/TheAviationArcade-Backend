@@ -1,10 +1,26 @@
 openapi: 3.1.0
 info:
   title: Airplane Games backend API
-  version: 0.44.0
+  version: 0.45.0
   description: |
     Contract for the Unity client. The code is the source of truth; `test/openapi.e2e.test.ts` fails when
     this file and the code drift (routes, error codes, enums, sample responses).
+
+    **Changelog 0.45.0 (Aviation Community site document; docs/plans/aviation-community.md; migration 0040; T26).** Additive. A second
+    SITE document named `aviation-community` (format `aviation-community.v1`) beside `faq`: a flat, ordered list of entries
+    `{ id, category, name, description, links: [{ label, url }], featured }`, edited by staff on the existing draft routes and published as
+    immutable versions. It is never in the manifest, `catalogVersion` or the Logbook `ETag`, and `GET /v1/content/documents/aviation-community/{version}`
+    is 404. `StoredDocumentName` gains `aviation-community`. `PATCH /v1/admin/content/documents/aviation-community/draft` takes
+    `AviationCommunityEditRequest` (`{ draftVersion, operations }`, 1 to 25 operations in order, all or nothing: `upsertEntry`, `removeEntry`,
+    `moveEntry`); the change kinds are the existing `entry-added`, `entry-edited` (`field` category, name, description, links or featured),
+    `entry-moved` (`field` position) and `entry-removed`. Publishing a draft with no entries is 409 `nothing_to_publish`. New public route
+    `GET /v1/public/aviation-community` (no token, `ETag`, 304, `Cache-Control: no-cache`; 404 `not_found` before the first publish), with
+    the optional `?featured=true` filter (list order kept; its own `ETag`; any other query is 400 `invalid_request`). New admin routes
+    `GET .../aviation-community/export` and `POST .../aviation-community/import` (3 MB JSON on that route only, as for the FAQ). New schemas
+    `AviationCommunityCategory`, `AviationCommunityLink`, `AviationCommunityEntry`, `AviationCommunityDocument`, `AviationCommunityOperation`,
+    `AviationCommunityEditRequest`, `AviationCommunityPublic`, `AviationCommunityExport` and `AviationCommunityImportRequest`. No new error
+    codes. Migration 0040 only widens the two document-name CHECKs. A strict parser of the shared `name` of the staff draft responses must
+    accept `aviation-community` from this version.
 
     **Changelog 0.44.0 (website contact form; docs/plans/contact-form.md; migration 0039; T23).** Additive. New public route
     `POST /v1/public/contact` (no token, exempt from the client version gate, `Cache-Control: no-store`) and schemas `ContactRequest`,
@@ -561,7 +577,7 @@ info:
     - Every route except `/v1/health`, `/v1/health/ready` and the guest media read `GET /v1/public/media` needs
       `Authorization: Bearer <Firebase ID token>`.
       The manifest and the documents need a signed-in player like every other route (any player, no staff rule).
-    - Bodies are JSON only, at most 16 KB (exceptions for staff: the xlsx import, 5 MB, Trip coverage, 160 KB, and the FAQ import `POST /v1/admin/content/documents/faq/import`, 3 MB). Unknown fields are rejected (400 `invalid_request`).
+    - Bodies are JSON only, at most 16 KB (exceptions for staff: the xlsx import, 5 MB, Trip coverage, 160 KB, and the FAQ and Aviation Community imports `POST /v1/admin/content/documents/{faq,aviation-community}/import`, 3 MB). Unknown fields are rejected (400 `invalid_request`).
     - Every response carries `X-Request-Id`. `/v1` responses other than `/v1/health` are `Cache-Control: no-store`.
     - Errors share one body, `Error`. Switch on `error.code`, never on `message`.
     - A path or method not listed here is 404 `not_found`.
@@ -3574,6 +3590,90 @@ paths:
         "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
 
+  /v1/admin/content/documents/aviation-community/export:
+    get:
+      tags: [admin]
+      operationId: exportAviationCommunity
+      summary: Download the published Aviation Community as a file (dev to live copy)
+      description: |
+        Admin only. The PUBLISHED Aviation Community (never the draft) as one JSON file, to be imported into the draft of another host
+        (`POST .../aviation-community/import`). `sha256` is the digest of the canonical bytes of `{ format, entries }` only (no `version`).
+        `sourceHost` is informational only. Answers with `Content-Disposition: attachment; filename="aviation-community-v<sourceVersion>.json"`.
+        404 `not_found` before the first publish.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      responses:
+        "200":
+          description: The export file.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+            Content-Disposition:
+              description: 'Always `attachment; filename="aviation-community-v<sourceVersion>.json"`.'
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AviationCommunityExport" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: "`not_found`: no Aviation Community version has been published yet, so there is nothing to export."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [not_found]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/content/documents/aviation-community/import:
+    post:
+      tags: [admin]
+      operationId: importAviationCommunity
+      summary: Replace the Aviation Community draft with an export file
+      description: |
+        Admin only. The same dev to live copy as the FAQ import: the file REPLACES the whole draft (never the version in force); review
+        it with `GET .../aviation-community/draft`, then publish with the normal publish route. Same draft lock and `draftVersion` fence
+        (stale: 409 `version_conflict`). The draft history gains an `import` entry and one `content_import` audit row is written
+        (detail `document: "aviation-community"`, `sourceHost`, `sourceVersion`, `sha256`, `draftVersion`).
+
+        **Body limit: this route accepts JSON up to 3 MB** (200 entries at the largest valid size are about 2 MB); every other JSON route
+        keeps 16 KB. Over 3 MB is 413.
+
+        Strict: a frame that is not `{ draftVersion, file }` with `file` an object is 400 `invalid_request`. Anything wrong INSIDE `file`
+        is 422 `content_invalid`: a `kind` other than `aviation-community-export`, a `format` other than `aviation-community.v1`, a
+        `sha256` that does not match the digest computed from `entries`, or entries that fail the rules on `AviationCommunityDocument`.
+        Nothing is written on any refusal.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AviationCommunityImportRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      responses:
+        "200":
+          description: The draft after the import (without `body`; read the draft for the preview), as `PATCH` returns it.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ContentDraft" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/VersionConflict" }
+        "413": { $ref: "#/components/responses/BodyRejected" }
+        "415": { $ref: "#/components/responses/BodyRejected" }
+        "422": { $ref: "#/components/responses/InvalidDraft" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
   /v1/admin/content/documents/{name}/draft:
     get:
       tags: [admin]
@@ -3643,6 +3743,11 @@ paths:
           `invalid_request`. Every accepted request is saved and returns the next `draftVersion`, even when the result equals the current
           draft (as for the game documents): always use the returned `draftVersion`. Send one PATCH per
           user action; on 409 read the draft again and redo the edit.
+        - `aviation-community` (`AviationCommunityEditRequest`): `operations`, 1 to 25, applied in order and all or nothing; the result
+          must be a valid `AviationCommunityDocument`. `upsertEntry` appends a new entry or replaces the whole entry of that id (a
+          `category` change is allowed); `removeEntry` removes it; `moveEntry` puts it at the 0-based `position` of the whole resulting list.
+          An unknown id, a position out of range or the 201st entry is 422 `content_invalid` naming the index of the failing operation; a
+          shape, text-rule or URL error is 400 `invalid_request`. Always use the returned `draftVersion`.
       parameters:
         - $ref: "#/components/parameters/ContentDocumentNamePath"
       requestBody:
@@ -3650,11 +3755,13 @@ paths:
         content:
           application/json:
             schema:
-              oneOf:
+              # anyOf: a lone `removeEntry` is a valid body for both the FAQ and the Aviation Community.
+              anyOf:
                 - { $ref: "#/components/schemas/FieldAwardsDraftEdit" }
                 - { $ref: "#/components/schemas/ClipperCardsDraftEdit" }
                 - { $ref: "#/components/schemas/AircraftTagsDraftEdit" }
                 - { $ref: "#/components/schemas/FaqEditRequest" }
+                - { $ref: "#/components/schemas/AviationCommunityEditRequest" }
       security:
         - firebaseBearer: []
         - firebaseSessionCookie: []
@@ -5281,6 +5388,58 @@ paths:
         "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
 
+  /v1/public/aviation-community:
+    get:
+      tags: [content]
+      operationId: getPublicAviationCommunity
+      summary: Read the published Aviation Community directory, anonymously
+      description: |
+        For guests on the public website. No token is needed and an `Authorization` header, valid or not, is ignored. Not version gated.
+        Returns the `aviation-community.v1` version in force: entries in editorial order, plain text (render as text, never as HTML; link
+        only the `links[].url`, which are https). `?featured=true` returns only the entries staff marked `featured`, in the same order
+        (possibly an empty list). The only accepted query is `featured=true`; any other value, a repeated key, `featured[x]` or another key
+        is 400 `invalid_request`.
+
+        Caching: `ETag` is the quoted sha256 of the stored canonical bytes of this version for the full list, and the same digest with
+        `-featured` appended inside the quotes for the filtered list, so a tag of one never matches the other. `Cache-Control: no-cache`:
+        send the tag back as `If-None-Match`; unchanged is 304 with no body. Before the first publish the route is 404 `not_found`. Errors
+        carry `Cache-Control: no-store`. Rate limit and caching advice as for `GET /v1/public/faq`.
+      security: []
+      parameters:
+        - name: featured
+          in: query
+          required: false
+          schema: { type: string, enum: ["true"] }
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: The Aviation Community version in force.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoCache" }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AviationCommunityPublic" }
+        "304":
+          description: Matches `If-None-Match`. No body.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoCache" }
+            ETag: { $ref: "#/components/headers/ETag" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404":
+          description: "`not_found`: no Aviation Community version has been published yet."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [not_found]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
   /v1/public/contact:
     post:
       tags: [contact]
@@ -5847,7 +6006,7 @@ components:
       name: name
       in: path
       required: true
-      description: A staff-editable document name (the game documents and the site document `faq`). Any other name is 404 `not_found`.
+      description: A staff-editable document name (the game documents and the site documents `faq` and `aviation-community`). Any other name is 404 `not_found`.
       schema: { $ref: "#/components/schemas/StoredDocumentName" }
 
     AccountPrincipal:
@@ -6955,7 +7114,8 @@ components:
         `field` is title, criteria, target or hidden), `card-added`, `card-removed`, `card-renamed`, `card-items` (the content
         items on a Card moved) or `tags` (a Card's tag list; `from` and `to` are sorted tag lists). FAQ (0.33.0): `category-added`,
         `category-renamed` (`field` title), `category-moved`, `category-removed`, `entry-added`, `entry-edited` (`field` question or
-        answer), `entry-moved` (`field` category or position), `entry-removed`; `key` is the category or entry id.
+        answer), `entry-moved` (`field` category or position), `entry-removed`; `key` is the category or entry id. Aviation Community
+        (0.45.0) reuses `entry-added`, `entry-edited` (`field` category, name, description, links or featured), `entry-moved` (`field` position) and `entry-removed`.
       properties:
         kind: { type: string, enum: [award, card-added, card-removed, card-renamed, card-items, tags, category-added, category-renamed, category-moved, category-removed, entry-added, entry-edited, entry-moved, entry-removed] }
         key: { type: string, description: "The award id, or the Card key." }
@@ -6974,7 +7134,7 @@ components:
       properties:
         name: { $ref: "#/components/schemas/StoredDocumentName" }
         publishedVersion:
-          description: The version players are served. Null only for `clipper-cards` before its first seal, and for `faq` before its first publish.
+          description: The version players are served. Null only for `clipper-cards` before its first seal, and for `faq` and `aviation-community` before their first publish.
           oneOf:
             - { type: integer, minimum: 1 }
             - { type: "null" }
@@ -7001,7 +7161,7 @@ components:
       properties:
         name: { $ref: "#/components/schemas/StoredDocumentName" }
         publishedVersion:
-          description: The version players are served. Null only for `clipper-cards` before its first seal, and for `faq` before its first publish.
+          description: The version players are served. Null only for `clipper-cards` before its first seal, and for `faq` and `aviation-community` before their first publish.
           oneOf:
             - { type: integer, minimum: 1 }
             - { type: "null" }
@@ -7012,7 +7172,7 @@ components:
           description: |
             The pending overlay. `field-awards`: `{ awards: { <id>: { title?, criteria?, target?, hidden? } } }`; `clipper-cards`:
             `{ names: { <cardKey>: name } }`; `aircraft-tags`: `{ tags: { <cardKey>: [tag] } }`; `faq`: `{ faq: { format, categories }, history }`,
-            the whole working body (without `version`). Empty when there is no draft.
+            the whole working body (without `version`); `aviation-community`: `{ community: { format, entries }, history }`, likewise. Empty when there is no draft.
         changeCount: { type: integer, minimum: 0 }
         changes:
           type: array
@@ -7026,6 +7186,7 @@ components:
             - { $ref: "#/components/schemas/ClipperCardCatalogDocument" }
             - { $ref: "#/components/schemas/AircraftTagDocument" }
             - { $ref: "#/components/schemas/FaqDocument" }
+            - { $ref: "#/components/schemas/AviationCommunityDocument" }
     ContentDraftList:
       type: object
       additionalProperties: false
@@ -8315,10 +8476,10 @@ components:
       enum: [field-awards, clipper-cards, aircraft-tags]
     StoredDocumentName:
       description: |
-        A document staff can edit and publish: the three game documents (`ContentDocumentName`) and the site document `faq`. Only
-        the staff routes use it. `faq` is never in the manifest and never served by `GET /v1/content/documents/{name}/{version}`.
+        A document staff can edit and publish: the three game documents (`ContentDocumentName`) and the site documents `faq` and `aviation-community`. Only
+        the staff routes use it. A site document is never in the manifest and never served by `GET /v1/content/documents/{name}/{version}`.
       type: string
-      enum: [field-awards, clipper-cards, aircraft-tags, faq]
+      enum: [field-awards, clipper-cards, aircraft-tags, faq, aviation-community]
     FaqId:
       type: string
       pattern: "^[a-z0-9-]{1,64}$"
@@ -8677,6 +8838,130 @@ components:
           minItems: 1
           maxItems: 25
           items: { $ref: "#/components/schemas/FaqOperation" }
+    AviationCommunityCategory:
+      description: The client's seven categories. The Admin and the website show the client's own labels.
+      type: string
+      enum: [plane-spotting, simulators, mobile-games, travel-forums, aviation-events, travel-sites, airplane-information]
+    AviationCommunityLink:
+      type: object
+      additionalProperties: false
+      required: [label, url]
+      properties:
+        label: { type: string, minLength: 1, maxLength: 60, description: "1 to 60 code points, one line." }
+        url: { type: string, maxLength: 500, pattern: "^https://", description: "https only (http is refused), normalised, at most 500 characters." }
+    AviationCommunityEntry:
+      type: object
+      additionalProperties: false
+      required: [id, category, name, description, links, featured]
+      properties:
+        id: { type: string, pattern: "^[a-z0-9-]{1,64}$" }
+        category: { $ref: "#/components/schemas/AviationCommunityCategory" }
+        name: { type: string, minLength: 1, maxLength: 120, description: "1 to 120 code points, one line." }
+        description: { type: string, minLength: 1, maxLength: 1000, description: "1 to 1000 code points; a newline is allowed. Plain text: no HTML and no Markdown." }
+        links:
+          type: array
+          maxItems: 5
+          items: { $ref: "#/components/schemas/AviationCommunityLink" }
+        featured: { type: boolean, description: "Set by staff. No cap; the website shows the first N in list order." }
+    AviationCommunityDocument:
+      description: |
+        The `aviation-community.v1` document (a site document). The server checks it on every read and write. Entry ids are unique; at most
+        200 entries. Array order is the editorial order. The text rule is the FAQ's (`FaqDocument`): CRLF and a lone CR become LF, trimmed,
+        no U+0000 or unpaired surrogate, no control character other than newline, no U+2028/U+2029 or bidi control; a newline is allowed
+        only in `description`. Before the first publish the base is `{ format: "aviation-community.v1", version: 0, entries: [] }`.
+      type: object
+      additionalProperties: false
+      required: [format, version, entries]
+      properties:
+        format: { type: string, const: aviation-community.v1 }
+        version: { type: integer, minimum: 0, description: "0 = the empty base before the first publish; 1 and up = a published version." }
+        entries:
+          type: array
+          maxItems: 200
+          items: { $ref: "#/components/schemas/AviationCommunityEntry" }
+    AviationCommunityPublic:
+      description: The Aviation Community version in force, as served by `GET /v1/public/aviation-community`. Plain text only; render it as text, never as HTML.
+      type: object
+      additionalProperties: false
+      required: [format, version, publishedAt, entries]
+      properties:
+        format: { type: string, const: aviation-community.v1 }
+        version: { type: integer, minimum: 1 }
+        publishedAt: { type: string, format: date-time, description: When this version was published. }
+        entries:
+          type: array
+          maxItems: 200
+          items: { $ref: "#/components/schemas/AviationCommunityEntry" }
+    AviationCommunityExport:
+      description: |
+        The file `GET /v1/admin/content/documents/aviation-community/export` returns and `POST .../aviation-community/import` takes back.
+        `sha256` is over the canonical JSON bytes of `{ format, entries }`; the importer recomputes it and refuses a mismatch.
+      type: object
+      additionalProperties: false
+      required: [kind, format, sourceHost, sourceVersion, publishedAt, sha256, entries]
+      properties:
+        kind: { type: string, const: aviation-community-export }
+        format: { type: string, const: aviation-community.v1 }
+        sourceHost: { type: string, description: "The host that served the export. Informational only; never trusted." }
+        sourceVersion: { type: integer, minimum: 1 }
+        publishedAt: { type: string, format: date-time }
+        sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+        entries:
+          type: array
+          maxItems: 200
+          items: { $ref: "#/components/schemas/AviationCommunityEntry" }
+    AviationCommunityImportRequest:
+      description: The `POST /v1/admin/content/documents/aviation-community/import` body. Up to 3 MB on this route only.
+      type: object
+      additionalProperties: false
+      required: [draftVersion, file]
+      properties:
+        draftVersion: { type: integer, minimum: 0, maximum: 2000000000, description: "The draft revision you read (0 = no draft yet)." }
+        file: { $ref: "#/components/schemas/AviationCommunityExport" }
+    AviationCommunityOperation:
+      description: One edit step, chosen by `op`. All strict. See `PATCH /v1/admin/content/documents/{name}/draft` for the semantics and errors.
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [op, id, category, name, description, links, featured]
+          properties:
+            op: { type: string, const: upsertEntry }
+            id: { type: string, pattern: "^[a-z0-9-]{1,64}$" }
+            category: { $ref: "#/components/schemas/AviationCommunityCategory" }
+            name: { type: string, minLength: 1, maxLength: 120 }
+            description: { type: string, minLength: 1, maxLength: 1000 }
+            links:
+              type: array
+              maxItems: 5
+              items: { $ref: "#/components/schemas/AviationCommunityLink" }
+            featured: { type: boolean }
+        - type: object
+          additionalProperties: false
+          required: [op, id]
+          properties:
+            op: { type: string, const: removeEntry }
+            id: { type: string, pattern: "^[a-z0-9-]{1,64}$" }
+        - type: object
+          additionalProperties: false
+          required: [op, id, position]
+          properties:
+            op: { type: string, const: moveEntry }
+            id: { type: string, pattern: "^[a-z0-9-]{1,64}$" }
+            position: { type: integer, minimum: 0, maximum: 199, description: "0-based index into the whole resulting list; past its end is 422." }
+    AviationCommunityEditRequest:
+      description: |
+        The `PATCH /v1/admin/content/documents/aviation-community/draft` body. The operations are applied in order against the working
+        body and the result is validated as an `AviationCommunityDocument`; any failure writes nothing.
+      type: object
+      additionalProperties: false
+      required: [draftVersion, operations]
+      properties:
+        draftVersion: { type: integer, minimum: 0, maximum: 2000000000, description: "The draft revision you read (0 = no draft yet)." }
+        operations:
+          type: array
+          minItems: 1
+          maxItems: 25
+          items: { $ref: "#/components/schemas/AviationCommunityOperation" }
     ManifestModule:
       type: object
       additionalProperties: false

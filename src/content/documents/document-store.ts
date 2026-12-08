@@ -7,6 +7,7 @@ import { SEED_COMMERCIAL_CARD_KEYS } from "../../rules/aircraft-tags.js";
 import { militaryCardKey } from "../../rules/clipper-cards.js";
 import { compareIds } from "../content-modules.js";
 import { canonicalBytes, sha256Hex } from "./canonical.js";
+import { parseCommunity } from "./community.js";
 import { parseFaq } from "./faq.js";
 import {
   DOCUMENT_FORMAT,
@@ -63,6 +64,7 @@ export type ParsedDocuments = {
   "aircraft-tags": ReturnType<typeof parseAircraftTags>;
   "clipper-cards": ReturnType<typeof parseClipperCards>;
   faq: ReturnType<typeof parseFaq>;
+  "aviation-community": ReturnType<typeof parseCommunity>;
 };
 
 // Rows are immutable (trigger + single writer), so a verdict for (name, version, sha256) never changes: it is computed once
@@ -91,6 +93,8 @@ function verify<N extends StoredDocumentName>(row: ContentDocumentRow): ParsedDo
       return parseClipperCards(row.body, row.version) as ParsedDocuments[N];
     case "faq":
       return parseFaq(row.body, row.version) as ParsedDocuments[N];
+    case "aviation-community":
+      return parseCommunity(row.body, row.version) as ParsedDocuments[N];
   }
 }
 

@@ -51,7 +51,7 @@ In an empty module the importer numbers Military rows as Unity does, so a fresh 
 | 8 | Liveries: an entitlement bought with Miles (kept) plus Pass-granted (removed on lapse) | Not started (waits on Josh, Q3 for the price) | Atlantic, Pacific, Continental; Chartroom is the default and always free. Needs a catalog kind or entitlement table, a Miles ledger spend kind (a spend, not a bought-Miles pack) and the Pass grant that lapses with `first_class_until`. Unity item 4 |
 | 9 | Matching-kind importer for the ATC Match and Call Sign Match masters. Call Sign: 5 pairs. ATC: 5 / 10 / 15 pairs by rank, shown a page of 5 at a time (OI-34 reversed 2026-12-02; the sizes were already agreed with the client) | Not started | The ATC master is built from 5-pair rounds, so the plan must define how a 10- or 15-pair board is built from it (for example 2 or 3 rounds of the player's rank, no repeated airport on a board), and send that rule to Unity before building. Client files `ATC_Match_Master_V2.xlsx` (6,000 rounds) and `Call_Sign_Match_Master.xlsx` (3,750 rounds); a `DEAL_POLICY` entry (none today: `DealNotSupportedError`) for 5 pairs. Rows MG-MOD-05, 06 |
 | 10 | Plane of the Day: archive = entries past their date (B9); optional "airport where taken" field (B10, OI-29); optional public photographer name-link set by the photographer (B10, OI-28); staff edit only the entry's credit text (B8, OI-26); gate the Instagram handle on display consent | **Done (local) 2026-12-08, API 0.41.0 / migration 0037; not deployed, plan [plane-of-the-day-gallery](plans/plane-of-the-day-gallery.md)** | A paged archive route (SH-14, WB-GAL-01) with search by aircraft, airport and the photographer's name-link; schema change for the airport and name-link fields (submission and Admin); the public `instagram` is staff-typed today and not gated by `instagramDisplayConsent` (NFR-07, WB-HOM-05). The Admin desk edits the credit text only. The plan adds the optional airport field, the photographer's public name-link, the credit-only staff lock, the past-date archive and the consent-gated handle (migration 0037, API 0.41.0). |
-| 11 | "Aviation Community" as a site-only CMS document, like `faq` (B11). **D1 (2026-12-02):** each entry carries a staff-set `featured` flag in the document shape | Not started (content waits on Josh, Q17) | A second site-only document name outside the game manifest, staff PATCH, publish, public read and dev to live export / import, following 6.9 (migration to widen the name CHECKs, as 0032 did) |
+| 11 | "Aviation Community" as a site-only CMS document, like `faq` (B11). **D1 (2026-12-02):** each entry carries a staff-set `featured` flag in the document shape | **Done (local) 2026-12-08, API 0.45.0 / migration 0040; not deployed.** Plan [aviation-community](plans/aviation-community.md). Ships empty; content waits on Josh (Q17). | A second site-only document name outside the game manifest, staff PATCH, publish, public read and dev to live export / import, following 6.9 (migration to widen the name CHECKs, as 0032 did) |
 | 12 | Plane of the Day gallery public reads for the website (website request, 12-01; none is in the contract yet): an archive read with paging; search by aircraft, by the airport where taken, and by the photographer's name-link; a by-id read for the detail page | **Done (local) 2026-12-08, API 0.41.0 / migration 0037; not deployed, plan [plane-of-the-day-gallery](plans/plane-of-the-day-gallery.md)** | Belongs with items 10 (fields, archive meaning) above. Today the public read caps at 100 features with no cursor and has no by-id route (WB-GAL-01, 03, 04, 05, 07, 08, 09; SH-14). Needs a contract change (`x-planned` first), search over the new airport and name-link fields. The plan adds the archive read (keyset paging, search by aircraft, airport and photographer name) and the by-id read, with contract 0.41.0 and `pg_trgm`. |
 | U6 | Awards rulings the Unity brief assigns to the backend (J3, J7, J9, J10, J11) | Not started | J3 Military cards count toward the card awards; J7 turboprops out of Quad-Engine Royalty (the criteria text lists the A400M); J9 Plane of the Day does not count toward day streaks; J10 Coast to Coast / Globe Trotter count Miles from completed Trips; J11 Study mode earns nothing. J3 and J10 already have ASSUMPTION tests: turn them into rulings and fix the J7 tag and text via a `field-awards` / `aircraft-tags` publish. Design doc open questions J1-J11 in [design/trips-awards-logbook.md](design/trips-awards-logbook.md) |
 | U8 | Leaderboards (later): Status Points, per rank, Callsign shown (OI-16) | Decided, still later (Phase 7) | Callsigns are stored (6.10); the metric is now decided. Not part of launch work |
@@ -800,6 +800,7 @@ are history.
 - 2026-12-08 (user, plan [plane-of-the-day-gallery](plans/plane-of-the-day-gallery.md)): R1 archive search is "contains" on `pg_trgm` (migration 0037 creates the extension). R2 the photographer's public name-link is a public name plus URL, set only by the photographer; an admin may only clear it. R3 "credit text" (B8) is the staff-only `data.credit`; the public credit stays the licence credit. R4 the airport is an ICAO or IATA code only, `^[A-Z]{3,4}$`, upper-cased on input.
 - 2026-12-08 (user, plan [staff-grants](plans/staff-grants.md)): G1 a rank grant credits Status Points up to the target rank's threshold (rank stays derived; Unity and `src/rules/` untouched). G2 a Pass grant takes an absolute `endsAt`, which must be after now and after a future `first_class_until`, so a grant never shortens a paid window and a replay cannot stack. G3 there is no maximum horizon on `endsAt`. G4 guests may get rank grants but not Pass grants: a guest Pass target is 409 `grant_target_guest`.
 - 2026-12-08 (user, plan [contact-form](plans/contact-form.md)): C1 the honeypot is an optional `website` field that must be absent or empty; a filled one answers 202 `queued` and writes nothing (the website form hides it). C2 an invalid body is 422 `contact_invalid` with `fields[]` (field names only, never values); malformed JSON stays 400 and an oversize body 413, both `invalid_request`. C3 limits are 5 per IP per hour and 200 global per hour (`CONTACT_PER_IP_PER_HOUR`, `CONTACT_GLOBAL_PER_HOUR`), on top of the public tier. Mailer `nodemailer` 10.6.1, pinned exactly, with no `@types/nodemailer` (ships its own types).
+- 2026-12-08 Aviation Community (T26): category ids are the client's seven (CQ-3, SRS 5.7); no cap on `featured`; links https only (user rulings A1-A3).
 
 ## Open questions for Josh
 
@@ -812,6 +813,29 @@ Open (staff grants, plan [staff-grants](plans/staff-grants.md)): does a staff St
 Open (staff grants, plan [staff-grants](plans/staff-grants.md) B11): should a granted rank show the rank-up screen in the game?
 
 ## Verification log
+
+- 2026-12-08 (local, Aviation Community T26, plan [aviation-community](plans/aviation-community.md), API 0.45.0, migration 0040).
+  The implementer ran:
+  - `npm run typecheck`: clean.
+  - `npm test`: 66 files, 1645/1645. This ran before a final typecheck fix in an e2e file.
+  - `npm run build`: clean.
+  - `npm run db:generate`, second run: "No schema changes".
+  - `npm run contracts:write`: `contracts/` unchanged.
+  - `npm run test:e2e`: 88 files, 1815/1815.
+
+  Plan gate: backend-expert (approve with changes G1-G8; plain branches, not an adapter table). Code-reviewer: ship. Its two missing
+  header asserts were added, and `community.e2e` was re-run at 29/29. Accepted: the move reporting matches the FAQ's.
+
+- 2026-12-08 (**hosted dev deploy of API 0.44.0, user ran it; checks from outside only**). Closes Final scope T1. Reported by the
+  design-docs session, not re-run from here:
+  - `docs/openapi.yaml` reports 0.44.0;
+  - the Plane of the Day archive answers 200, which suggests 0037 (pg_trgm) applied;
+  - `/v1/admin/economy` and the grant POST answer 401;
+  - an empty `POST /v1/public/contact` answers 422 `contact_invalid`;
+  - the marketplace lists the books.
+
+  Not checked: any signed-in route, and whether migrations 0037-0039 applied cleanly (not read from the server's migration table). T4 (the
+  Military Trip check on dev) waits on a token from the user.
 
 - 2026-12-08 (local, contact form T23 / W3 D2, plan [contact-form](plans/contact-form.md), API 0.44.0, migration 0039, nodemailer
   10.6.1): `npm run typecheck` clean; `npm test` 1632/1632; `npm run contracts:write` left `contracts/` unchanged; `npm run db:generate`

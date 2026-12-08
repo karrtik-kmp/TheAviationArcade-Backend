@@ -351,6 +351,16 @@ Plan `docs/plans/faq-cms.md`; client request (Josh, 2026-11-26): an FAQ he can a
   reader caches 60 s with one request in flight and serves stale on error, so the FAQ costs about one request a minute. Keep
   `RATE_LIMIT_PUBLIC_PER_MIN` at 60 and size it at hosting together with the guest media read; `TRUST_PROXY` must equal the proxy hop count.
 
+## Site documents: Aviation Community (T26, API 0.45.0, migration 0040, 2026-12-08)
+
+Plan `docs/plans/aviation-community.md`; a second site-only document beside the FAQ, copied from it. It ships empty: the content waits on Josh (Q17).
+
+- **Name and format.** `aviation-community` (format `aviation-community.v1`) is in `SITE_DOCUMENT_NAMES` only: outside the manifest, `catalogVersion` and the Logbook ETag. The game route for it is 404.
+- **Body.** A flat, ordered list of `{ id, category, name, description, links, featured }`, at most 200 entries. `category` is one of the client's seven (CQ-3, SRS 5.7); `links` are 0 to 5 `{ label, url }` with https URLs only; `featured` is a required boolean with no cap. Text follows the FAQ rule.
+- **Editing.** Admin only. `PATCH .../aviation-community/draft` takes 1 to 25 operations (`upsertEntry`, `removeEntry`, `moveEntry`), all or nothing under the draft lock and `draftVersion` fence. Publish needs at least one entry.
+- **Dev to live copy.** `GET .../aviation-community/export` and `POST .../aviation-community/import` (admin only) work as for the FAQ, with `kind: "aviation-community-export"`; the import alone has the 3 MB body limit.
+- **Public read.** `GET /v1/public/aviation-community[?featured=true]`: anonymous, `Cache-Control: no-cache`, ETag and 304 as for the FAQ. `featured=true` keeps list order and has its own ETag; 404 before the first publish.
+
 ## Editorial desks and Plane of the Day (W1, API 0.23.0, built 2026-11-05)
 
 Plan `docs/plans/website-content.md`. The website's Aircraft Identifier and Plane of the Day desks keep their records in
