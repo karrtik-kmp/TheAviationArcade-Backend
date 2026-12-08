@@ -821,7 +821,7 @@ Open: Backend `CLAUDE.md`, the root `CLAUDE.md` and `website/AGENTS.md` still li
     `admin_export` row with a different payload a row error (`CLIENT_CONTENT_ONLY`); unit tests in `test/import-plan.test.ts` and
     `test/content-item-edit.test.ts`; e2e export round-trips in `content`, `airport-spotter` and `identifier-content` now edit the
     Level and pin the refusal of an answer cell. typecheck clean; `npm test` 62 / 1572 passed; `npm run test:e2e` 77 / 1637 passed;
-    `contracts:write` (build) OK, `contracts/` unchanged. Still allowed: new ids in an export (staff-typed rows with no client sheet behind them).
+    `contracts:write` (build) OK, `contracts/` unchanged. Still allowed: new ids in an export (staff-typed rows with no client sheet behind them); kept on purpose (user ruling 2026-12-08).
 
 - 2026-12-02 (local, brief 4b; plan [military-reimport-11-24](plans/military-reimport-11-24.md); user rulings the same day):
   - A Military client-sheet row with answers but no `file` is left out with a warning (Unity number in the text, no `id`).
