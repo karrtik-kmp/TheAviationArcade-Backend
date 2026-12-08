@@ -7,6 +7,7 @@ import { ApiError } from "../../common/errors.js";
 import { DatabaseService, ExpectedRollback } from "../../database/database.module.js";
 import type { Database, Tx } from "../../database/database.module.js";
 import { databaseNow } from "../../database/clock.js";
+import { rootCause } from "../../database/database-errors.js";
 import { MEDIA_PUBLISHABLE_RIGHTS, MEDIA_V2_LICENCE_NAME, MEDIA_V2_STATEMENT } from "../../db/enums.js";
 import type { MediaPublishableRights, MediaReviewDecision } from "../../db/enums.js";
 import { adminAudit, mediaItems, mediaSubmissions, mediaUploadKeys, mediaVersions } from "../../db/schema.js";
@@ -35,6 +36,10 @@ export type MediaEdit = {
   title?: string | null | undefined;
   fullName?: string | null | undefined;
   instagram?: { handle: string | null; displayConsent: boolean } | undefined;
+  /** An ICAO/IATA code, or null to clear. */
+  airport?: string | null | undefined;
+  /** The photographer's public name and link, or null to clear both. Only the owner may set it. */
+  publicLink?: { name: string; url: string } | null | undefined;
 };
 
 /** An image that passed `MediaService.checkImage`. */
@@ -524,16 +529,28 @@ export class MediaService {
       merged.title = title;
       if (title !== draft.title) changes.title = { from: draft.title, to: title };
 
-      const before = { fullName: stored?.fullName ?? null, handle: stored?.instagramHandle ?? null, consent: stored?.instagramDisplayConsent ?? false };
+      const before = {
+        fullName: stored?.fullName ?? null,
+        handle: stored?.instagramHandle ?? null,
+        consent: stored?.instagramDisplayConsent ?? false,
+        airport: stored?.airport ?? null,
+        publicName: stored?.publicName ?? null,
+        publicLink: stored?.publicLink ?? null,
+      };
       const after = {
         fullName: wanted.fullName === undefined ? before.fullName : wanted.fullName,
         handle: wanted.instagram === undefined ? before.handle : wanted.instagram.handle,
         consent: wanted.instagram === undefined ? before.consent : wanted.instagram.displayConsent,
+        airport: wanted.airport === undefined ? before.airport : wanted.airport,
+        publicName: wanted.publicLink === undefined ? before.publicName : (wanted.publicLink?.name ?? null),
+        publicLink: wanted.publicLink === undefined ? before.publicLink : (wanted.publicLink?.url ?? null),
       };
       const fullNameChanged = after.fullName !== before.fullName;
       const handleChanged = after.handle !== before.handle;
       const consentChanged = after.consent !== before.consent;
-      const submissionChanged = fullNameChanged || handleChanged || consentChanged;
+      const airportChanged = after.airport !== before.airport;
+      const publicLinkChanged = after.publicName !== before.publicName || after.publicLink !== before.publicLink;
+      const submissionChanged = fullNameChanged || handleChanged || consentChanged || airportChanged || publicLinkChanged;
 
       if (!isAdmin && changes.creditRequired) {
         return { ok: false, error: new ApiError(403, "forbidden", "Only an admin can change creditRequired. Nothing was changed.") };
@@ -549,6 +566,10 @@ export class MediaService {
           error: new ApiError(403, "forbidden", "Only the photographer who owns this item can set the submission's name or Instagram fields; an admin can only remove them. Nothing was changed."),
         };
       }
+      // The name-link is the photographer's own: another admin may only clear it.
+      if (publicLinkChanged && after.publicLink !== null && item.owner !== principal) {
+        return { ok: false, error: new ApiError(403, "forbidden", "Only the photographer who owns this item can set its public name and link; an admin can only remove them. Nothing was changed.") };
+      }
       // R5: a declined item blocks its non-admin owner, except an edit that only REMOVES private fields (erasure stays possible).
       if (declinedBlocks(item, principal, isAdmin)) {
         const removalOnly =
@@ -556,7 +577,9 @@ export class MediaService {
           submissionChanged &&
           !(fullNameChanged && after.fullName !== null) &&
           !(handleChanged && after.handle !== null) &&
-          !(consentChanged && after.consent);
+          !(consentChanged && after.consent) &&
+          !(airportChanged && after.airport !== null) &&
+          !(publicLinkChanged && after.publicLink !== null);
         if (!removalOnly) return { ok: false, error: mediaDeclined() };
       }
       if (draft.rightsStatement === MEDIA_V2_STATEMENT) {
@@ -607,7 +630,7 @@ export class MediaService {
         }
       }
       const storedAfter = submissionChanged
-        ? await this.upsertSubmission(tx, mediaId, { fullName: after.fullName, instagramHandle: after.handle, instagramDisplayConsent: after.consent }, principal, now)
+        ? await this.upsertSubmission(tx, mediaId, { fullName: after.fullName, instagramHandle: after.handle, instagramDisplayConsent: after.consent, airport: after.airport, publicName: after.publicName, publicLink: after.publicLink }, principal, now)
         : stored;
       const cleared = ownerClears(item, principal);
       const updatedItem = await this.bump(tx, item, principal, now, { ...patch, ...(cleared ? NO_REVIEW : {}) });
@@ -623,7 +646,7 @@ export class MediaService {
           revision: updatedItem.revision,
           changes,
           // Never the name or the handle themselves (the audit log is append-only): flags and the consent switch only.
-          ...(submissionChanged ? { submission: { fullNameChanged, instagramChanged: handleChanged || consentChanged, consentFrom: before.consent, consentTo: after.consent } } : {}),
+          ...(submissionChanged ? { submission: { fullNameChanged, instagramChanged: handleChanged || consentChanged, consentFrom: before.consent, consentTo: after.consent, airportChanged, publicLinkChanged } } : {}),
           note,
           ...clearedNote(cleared),
         },
@@ -909,6 +932,8 @@ export class MediaService {
           submission: {
             fullNameChanged: (before?.fullName ?? null) !== submission.fullName,
             instagramChanged: (before?.instagramHandle ?? null) !== submission.instagramHandle || (before?.instagramDisplayConsent ?? false) !== submission.instagramDisplayConsent,
+            airportChanged: (before?.airport ?? null) !== (submission.airport ?? null),
+            publicLinkChanged: (before?.publicName ?? null) !== (submission.publicName ?? null) || (before?.publicLink ?? null) !== (submission.publicLink ?? null),
           },
           ...clearedNote(cleared),
         },
@@ -994,16 +1019,42 @@ export class MediaService {
   private async upsertSubmission(
     tx: Tx,
     mediaId: number,
-    values: { fullName: string | null; instagramHandle: string | null; instagramDisplayConsent: boolean },
+    values: {
+      fullName: string | null;
+      instagramHandle: string | null;
+      instagramDisplayConsent: boolean;
+      airport?: string | null | undefined;
+      publicName?: string | null | undefined;
+      publicLink?: string | null | undefined;
+    },
     principal: string,
     now: Date,
   ): Promise<MediaSubmissionRow> {
-    const set = { fullName: values.fullName, instagramHandle: values.instagramHandle, instagramDisplayConsent: values.instagramDisplayConsent, updatedAt: now, updatedBy: principal };
-    const [row] = await tx
-      .insert(mediaSubmissions)
-      .values({ mediaId, ...set })
-      .onConflictDoUpdate({ target: mediaSubmissions.mediaId, set })
-      .returning();
+    // A row is always written whole (A2): an omitted gallery field is cleared. Both link columns go in one statement.
+    const set = {
+      fullName: values.fullName,
+      instagramHandle: values.instagramHandle,
+      instagramDisplayConsent: values.instagramDisplayConsent,
+      airport: values.airport ?? null,
+      publicName: values.publicName ?? null,
+      publicLink: values.publicLink ?? null,
+      updatedAt: now,
+      updatedBy: principal,
+    };
+    let row: MediaSubmissionRow | undefined;
+    try {
+      [row] = await tx
+        .insert(mediaSubmissions)
+        .values({ mediaId, ...set })
+        .onConflictDoUpdate({ target: mediaSubmissions.mediaId, set })
+        .returning();
+    } catch (error) {
+      // The request schemas already refuse these; a CHECK that still fires is the caller's data, not a server fault.
+      if ((rootCause(error) as { code?: unknown } | null)?.code === "23514") {
+        throw new ApiError(400, "invalid_request", "The submission's airport, public name or link was refused. Nothing was changed.");
+      }
+      throw error;
+    }
     if (!row) throw new Error("Media submission was not stored.");
     return row;
   }

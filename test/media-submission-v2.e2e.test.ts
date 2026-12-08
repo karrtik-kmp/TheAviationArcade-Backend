@@ -70,7 +70,7 @@ type Item = {
   draftVersion: number;
   publishedVersion: number | null;
   draft: Record<string, any>;
-  submission: { fullName: string | null; instagramHandle: string | null; instagramDisplayConsent: boolean } | null;
+  submission: { fullName: string | null; instagramHandle: string | null; instagramDisplayConsent: boolean; airport: string | null; publicName: string | null; publicLink: string | null } | null;
   owner?: string;
 };
 
@@ -188,7 +188,7 @@ describe("v2 upload (POST /v1/admin/media)", () => {
       rights: { statement: V2 },
     });
     expect(item.draft.rights.statedAt).toEqual(expect.any(String));
-    expect(item.submission).toEqual({ fullName: NAME, instagramHandle: "zoe.flies", instagramDisplayConsent: true });
+    expect(item.submission).toEqual({ fullName: NAME, instagramHandle: "zoe.flies", instagramDisplayConsent: true, airport: null, publicName: null, publicLink: null });
     expect(Object.keys(item.draft.rights).sort()).toEqual(["statedAt", "statement"]); // no agreementVersion
 
     const row = await sql.query("SELECT * FROM media_versions WHERE media_id = $1", [idOf(item.id)]);
@@ -204,7 +204,7 @@ describe("v2 upload (POST /v1/admin/media)", () => {
     const photographer = await actor("photographer");
     const minimal = await upload(photographer, freshPng(), { submission: SUB_MIN });
     expect(minimal.status).toBe(201);
-    expect(minimal.body.submission).toEqual({ fullName: "Pat Plain", instagramHandle: null, instagramDisplayConsent: false });
+    expect(minimal.body.submission).toEqual({ fullName: "Pat Plain", instagramHandle: null, instagramDisplayConsent: false, airport: null, publicName: null, publicLink: null });
     const at = await upload(photographer, freshPng(), { submission: { ...SUB_MIN, instagramHandle: " @pat.flies " } });
     expect(at.body.submission.instagramHandle).toBe("pat.flies");
     const none = await upload(photographer, freshPng(), { submission: { ...SUB_MIN, instagramHandle: "@" } });
@@ -385,7 +385,7 @@ describe("version uploads and the D6 guard", () => {
     const second = await addVersion(photographer, item.id, first.body.revision, freshPng(), { submission: next });
     expect(second.status).toBe(201);
     expect(second.body.draft.version).toBe(3);
-    expect(second.body.submission).toEqual({ fullName: "Replaced Name", instagramHandle: null, instagramDisplayConsent: false }); // fully replaced
+    expect(second.body.submission).toEqual({ fullName: "Replaced Name", instagramHandle: null, instagramDisplayConsent: false, airport: null, publicName: null, publicLink: null }); // fully replaced
     expect(await versionsOf(item.id)).toBe(3);
     expect(await versionJson(item.id, 1)).toMatchObject({ rights_statement: "v1_own", title: null });
   });
@@ -488,7 +488,7 @@ describe("PUT /v1/admin/media/{id}/rights with the v2 statement", () => {
       rights: { statement: V2 },
       licence: { credit: SUB.credit, licenceName: MEDIA_V2_LICENCE_NAME, licenceUrl: null, sourceUrl: "https://example.com/src", attributionText: "Attr", creditRequired: true },
     });
-    expect(res.body.submission).toEqual({ fullName: NAME, instagramHandle: "zoe.flies", instagramDisplayConsent: true });
+    expect(res.body.submission).toEqual({ fullName: NAME, instagramHandle: "zoe.flies", instagramDisplayConsent: true, airport: null, publicName: null, publicLink: null });
     expect(await versionJson(item.id, 1)).toEqual(before); // byte-identical, updated_at included
     const v1 = await versionJson(item.id, 1);
     const v2 = await versionJson(item.id, 2);
@@ -519,7 +519,7 @@ describe("PUT /v1/admin/media/{id}/rights with the v2 statement", () => {
         licenceUrl: { from: "https://creativecommons.org/licenses/by/4.0/", to: null },
         title: { from: null, to: SUB.title },
       },
-      submission: { fullNameChanged: true, instagramChanged: true },
+      submission: { fullNameChanged: true, instagramChanged: true, airportChanged: false, publicLinkChanged: false },
     });
     expect(new Date(audit.rows[0].detail.previousStatedAt).toISOString()).toBe(new Date(stated.rights_stated_at).toISOString());
     const text = JSON.stringify(audit.rows[0].detail);
@@ -748,7 +748,7 @@ describe("PATCH with v2 drafts, title and the submission fields", () => {
     const item = await v1Item(photographer);
     const set = await patch(photographer, item.id, { revision: item.revision, fullName: "Pat Plain", instagram: { handle: "@pat", displayConsent: true } });
     expect(set.status).toBe(200);
-    expect(set.body.submission).toEqual({ fullName: "Pat Plain", instagramHandle: "pat", instagramDisplayConsent: true });
+    expect(set.body.submission).toEqual({ fullName: "Pat Plain", instagramHandle: "pat", instagramDisplayConsent: true, airport: null, publicName: null, publicLink: null });
     expect(set.body.draftVersion).toBe(item.draftVersion); // submission-only: no version
     expect(set.body.revision).toBe(item.revision + 1);
     expect(await versionsOf(item.id)).toBe(1);
@@ -769,7 +769,7 @@ describe("PATCH with v2 drafts, title and the submission fields", () => {
     }
     const cleared = await patch(photographer, item.id, { revision: set.body.revision, fullName: null, instagram: { handle: null, displayConsent: false } });
     expect(cleared.status).toBe(200);
-    expect(cleared.body.submission).toEqual({ fullName: null, instagramHandle: null, instagramDisplayConsent: false });
+    expect(cleared.body.submission).toEqual({ fullName: null, instagramHandle: null, instagramDisplayConsent: false, airport: null, publicName: null, publicLink: null });
     expect(await submissionRow(item.id)).toMatchObject({ full_name: null, instagram_handle: null, instagram_display_consent: false });
   });
 
@@ -806,7 +806,7 @@ describe("PATCH with v2 drafts, title and the submission fields", () => {
     expect(clearHandle.body.submission.instagramHandle).toBeNull();
     const clearName = await patch(admin, made.body.id, { revision: clearHandle.body.revision, fullName: null });
     expect(clearName.status).toBe(200);
-    expect(clearName.body.submission).toEqual({ fullName: null, instagramHandle: null, instagramDisplayConsent: false });
+    expect(clearName.body.submission).toEqual({ fullName: null, instagramHandle: null, instagramDisplayConsent: false, airport: null, publicName: null, publicLink: null });
     expect(await versionsOf(made.body.id)).toBe(1);
   });
 
@@ -827,7 +827,7 @@ describe("PATCH with v2 drafts, title and the submission fields", () => {
     // a name or handle of a PUBLISHED v2 item can be cleared
     const cleared = await patch(photographer, made.body.id, { revision: res.body.revision, fullName: null, instagram: { handle: null, displayConsent: false } });
     expect(cleared.status).toBe(200);
-    expect(cleared.body.submission).toEqual({ fullName: null, instagramHandle: null, instagramDisplayConsent: false });
+    expect(cleared.body.submission).toEqual({ fullName: null, instagramHandle: null, instagramDisplayConsent: false, airport: null, publicName: null, publicLink: null });
     expect(await versionsOf(made.body.id)).toBe(1);
   });
 
@@ -929,7 +929,7 @@ describe("staff views and privacy", () => {
     const admin = await actor("admin");
     const v2 = await upload(photographer, freshPng());
     const v1 = await uploadV1(photographer);
-    const expected = { fullName: NAME, instagramHandle: "zoe.flies", instagramDisplayConsent: true };
+    const expected = { fullName: NAME, instagramHandle: "zoe.flies", instagramDisplayConsent: true, airport: null, publicName: null, publicLink: null };
     for (const viewer of [photographer, admin]) {
       const listed = await listAll(viewer);
       const find = (id: string) => listed.find((i) => i.id === id) as Item;

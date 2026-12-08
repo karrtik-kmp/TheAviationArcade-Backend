@@ -36,7 +36,14 @@ export type MediaVersionView = {
 };
 
 /** The private submission fields of an item (staff views only; null on the item when it has no media_submissions row). */
-export type MediaSubmissionView = { fullName: string | null; instagramHandle: string | null; instagramDisplayConsent: boolean };
+export type MediaSubmissionView = {
+  fullName: string | null;
+  instagramHandle: string | null;
+  instagramDisplayConsent: boolean;
+  airport: string | null;
+  publicName: string | null;
+  publicLink: string | null;
+};
 
 /**
  * The staff review decision on an item (docs/plans/media-review-feedback.md R6): `version` is the draft version it was made on, which
@@ -99,7 +106,16 @@ export function toVersionView(row: MediaVersionRow, includeOwner = false): Media
 
 /** `owner` (the uploader's principal) is shown to admin callers only. */
 export function toSubmissionView(row: MediaSubmissionRow | null | undefined): MediaSubmissionView | null {
-  return row ? { fullName: row.fullName, instagramHandle: row.instagramHandle, instagramDisplayConsent: row.instagramDisplayConsent } : null;
+  return row
+    ? {
+        fullName: row.fullName,
+        instagramHandle: row.instagramHandle,
+        instagramDisplayConsent: row.instagramDisplayConsent,
+        airport: row.airport,
+        publicName: row.publicName,
+        publicLink: row.publicLink,
+      }
+    : null;
 }
 
 /** The item's review decision, or null. All five columns are set together (the all-or-none CHECK). */

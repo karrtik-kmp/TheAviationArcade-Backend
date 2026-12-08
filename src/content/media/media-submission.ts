@@ -33,13 +33,43 @@ export const instagramHandle = z.string().transform((raw, ctx): string | null =>
   return handle;
 });
 
-/** What a v2 submission holds once validated and normalised (D2). */
+/** An http(s) link: at most 2048 characters (of the normalised href), no whitespace or control characters, no userinfo, a host. Stores `url.href`. */
+export const safeHttpUrl = z.string().transform((raw, ctx): string => {
+  const bad = () => {
+    ctx.addIssue({ code: "custom", message: "invalid url" });
+    return z.NEVER;
+  };
+  if (!wellFormed(raw) || /[\s\p{Cc}]/u.test(raw)) return bad();
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return bad();
+  }
+  if ((url.protocol !== "http:" && url.protocol !== "https:") || url.username !== "" || url.password !== "" || url.host === "" || url.href.length > 2048) return bad();
+  return url.href;
+});
+
+/** An ICAO or IATA code: trimmed, three or four ASCII letters, upper-cased. */
+export const airportCode = z
+  .string()
+  .transform((s) => s.trim())
+  .pipe(z.string().regex(/^[A-Za-z]{3,4}$/))
+  .transform((s) => s.toUpperCase());
+
+/**
+ * What a v2 submission holds once validated and normalised (D2). The gallery fields are absent (not null) when unset, so the
+ * digest of a pre-0.41 submission is unchanged; `publicName` and `publicLink` come together.
+ */
 export type Submission = {
   fullName: string;
   title: string;
   credit: string;
   instagramHandle: string | null;
   instagramDisplayConsent: boolean;
+  airport?: string;
+  publicName?: string;
+  publicLink?: string;
 };
 
 /** The submission object: the X-Submission payload and the `submission` of a v2 `PUT .../rights` body. */
@@ -50,6 +80,9 @@ export const submissionSchema = z
     credit: text(1, 200),
     instagramHandle: instagramHandle.nullish(),
     instagramDisplayConsent: z.boolean().optional(),
+    airport: airportCode.nullish(),
+    publicName: text(1, 100).nullish(),
+    publicLink: safeHttpUrl.nullish(),
   })
   .transform((value, ctx): Submission => {
     const handle = value.instagramHandle ?? null;
@@ -58,14 +91,27 @@ export const submissionSchema = z
       ctx.addIssue({ code: "custom", message: "consent needs a handle" });
       return z.NEVER;
     }
-    return { fullName: value.fullName, title: value.title, credit: value.credit, instagramHandle: handle, instagramDisplayConsent: consent };
+    const { publicName, publicLink } = value;
+    if ((publicName == null) !== (publicLink == null)) {
+      ctx.addIssue({ code: "custom", message: "public name and link come together" });
+      return z.NEVER;
+    }
+    return {
+      fullName: value.fullName,
+      title: value.title,
+      credit: value.credit,
+      instagramHandle: handle,
+      instagramDisplayConsent: consent,
+      ...(value.airport ? { airport: value.airport } : {}),
+      ...(publicName != null && publicLink != null ? { publicName, publicLink } : {}),
+    };
   });
 
 const badHeader = () =>
   new ApiError(
     400,
     "invalid_request",
-    "Expected an X-Submission header: base64url (no padding) of UTF-8 JSON { fullName, title, credit, instagramHandle?, instagramDisplayConsent? }, at most 6144 characters, text without control characters and nothing else.",
+    "Expected an X-Submission header: base64url (no padding) of UTF-8 JSON { fullName, title, credit, instagramHandle?, instagramDisplayConsent?, airport?, publicName?, publicLink? } (publicName and publicLink together), at most 6144 characters, text without control characters and nothing else.",
   );
 
 /**
@@ -105,6 +151,9 @@ export function submissionDigest(s: Submission): string {
     credit: s.credit,
     instagramHandle: s.instagramHandle,
     instagramDisplayConsent: s.instagramDisplayConsent,
+    // Only when set, so the digest of a pre-0.41 submission (and its stored upload key) stays the same.
+    ...(s.airport ? { airport: s.airport } : {}),
+    ...(s.publicName !== undefined && s.publicLink !== undefined ? { publicName: s.publicName, publicLink: s.publicLink } : {}),
   };
   return createHash("sha256").update(JSON.stringify(ordered)).digest("hex");
 }

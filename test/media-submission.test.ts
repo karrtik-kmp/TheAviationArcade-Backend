@@ -1,7 +1,7 @@
 // Pure unit test (no database).
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../src/common/errors.js";
-import { decodeSubmissionHeader, submissionDigest, SUBMISSION_HEADER_MAX } from "../src/content/media/media-submission.js";
+import { airportCode, decodeSubmissionHeader, safeHttpUrl, submissionDigest, SUBMISSION_HEADER_MAX } from "../src/content/media/media-submission.js";
 
 // Photo submission v2 (docs/plans/photo-submission-v2.md D2, D10): the X-Submission decoder and the normalised digest.
 
@@ -153,6 +153,16 @@ describe("submissionDigest", () => {
     );
   });
 
+  it("keeps the golden digest of a literal pre-0.41 submission and adds the gallery keys only when set", () => {
+    // Hash computed from the code before the gallery fields existed (0.40.0).
+    const pre = { fullName: "Zoë Ångström", title: "Sunrise over LAX", credit: "Z. Ångström", instagramHandle: "zoe.flies", instagramDisplayConsent: true };
+    expect(submissionDigest(pre)).toBe("f02d1dc98943a4f6c97a15125cf061ef7e4567319ddf80a6af91fdba8d063385");
+    expect(submissionDigest(decodeSubmissionHeader(enc(pre)))).toBe("f02d1dc98943a4f6c97a15125cf061ef7e4567319ddf80a6af91fdba8d063385");
+    const withAirport = submissionDigest({ ...pre, airport: "KLAX" });
+    const withLink = submissionDigest({ ...pre, publicName: "Zoe", publicLink: "https://example.com/" });
+    expect(new Set([submissionDigest(pre), withAirport, withLink]).size).toBe(3);
+  });
+
   it("is the same whatever order the client wrote its keys or however it spelled the handle", () => {
     const a = decodeSubmissionHeader(enc({ fullName: "N", title: "T", credit: "C", instagramHandle: "@pat", instagramDisplayConsent: true }));
     const b = decodeSubmissionHeader(enc({ instagramDisplayConsent: true, credit: " C ", instagramHandle: "pat", title: "T", fullName: "N" }));
@@ -168,5 +178,53 @@ describe("submissionDigest", () => {
     for (const change of [{ fullName: "X" }, { title: "X" }, { credit: "X" }, { instagramHandle: "x" }, { instagramDisplayConsent: false }]) {
       expect(submissionDigest({ ...FULL, ...change })).not.toBe(base);
     }
+  });
+});
+
+describe("gallery fields", () => {
+  const parse = (v: unknown) => safeHttpUrl.safeParse(v);
+
+  it("safeHttpUrl stores the normalised href for http and https", () => {
+    expect(parse("https://Example.com").data).toBe("https://example.com/");
+    expect(parse("http://example.com/a?b=1#c").data).toBe("http://example.com/a?b=1#c");
+    expect(parse("https://example.com/" + "a".repeat(2048 - "https://example.com/".length)).success).toBe(true);
+  });
+
+  it.each([
+    "javascript:alert(1)",
+    "data:text/html,x",
+    "ftp://example.com/",
+    "//example.com/",
+    "https://user@example.com/",
+    "https://user:pw@example.com/",
+    "https://exa mple.com/",
+    " https://example.com/",
+    "https://example.com/\u0001",
+    "https://example.com/\n",
+    "https://",
+    "http://:80/",
+    "https://example.com/" + "a".repeat(2049 - "https://example.com/".length),
+    "",
+    "not a url",
+  ])("safeHttpUrl refuses %j", (value) => {
+    expect(parse(value).success).toBe(false);
+  });
+
+  it("airportCode trims and upper-cases, and refuses what is not three or four letters", () => {
+    expect(airportCode.parse(" klax ")).toBe("KLAX");
+    expect(airportCode.parse("lax")).toBe("LAX");
+    for (const bad of ["KLA1", "K", "KL", "KLAXX", "", "  ", "K LA", "ÄÖÜ"]) expect(airportCode.safeParse(bad).success, bad).toBe(false);
+  });
+
+  it("decodes the gallery fields and refuses a name without a link (or the reverse)", () => {
+    const ok = decodeSubmissionHeader(enc({ ...BASE, airport: "klax", publicName: " Zoe ", publicLink: "https://Example.com" }));
+    expect(ok).toMatchObject({ airport: "KLAX", publicName: "Zoe", publicLink: "https://example.com/" });
+    expect(Object.keys(decodeSubmissionHeader(enc(BASE)))).not.toContain("airport");
+    expect(Object.keys(decodeSubmissionHeader(enc({ ...BASE, airport: null, publicName: null, publicLink: null })))).not.toContain("publicName");
+    expect(refused(enc({ ...BASE, publicName: "Zoe" })).status).toBe(400);
+    expect(refused(enc({ ...BASE, publicLink: "https://example.com/" })).status).toBe(400);
+    expect(refused(enc({ ...BASE, publicName: "Zoe", publicLink: "javascript:1" })).status).toBe(400);
+    expect(refused(enc({ ...BASE, publicName: "x".repeat(101), publicLink: "https://example.com/" })).status).toBe(400);
+    expect(refused(enc({ ...BASE, airport: "KLA1" })).status).toBe(400);
   });
 });
