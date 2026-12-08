@@ -1,10 +1,38 @@
 openapi: 3.1.0
 info:
   title: Airplane Games backend API
-  version: 0.40.0
+  version: 0.41.0
   description: |
     Contract for the Unity client. The code is the source of truth; `test/openapi.e2e.test.ts` fails when
     this file and the code drift (routes, error codes, enums, sample responses).
+
+    **Changelog 0.41.0 (Plane of the Day gallery; docs/plans/plane-of-the-day-gallery.md; migration 0037).** Additive in shape, with one
+    VALUE change the website and the Admin must read. **New routes (anonymous, rate limited per IP, `ETag` and 304):**
+    `GET /v1/public/plane-of-the-day/archive` (the entries dated strictly before the viewer's day, newest first, keyset paging, search
+    by `aircraft`, `photographer` and `airport`) and `GET /v1/public/plane-of-the-day/{id}` (one entry; 404 for anything not public yet).
+    New schema `PlaneOfTheDayArchive`; the existing `GET /v1/public/plane-of-the-day` is unchanged except for the `PublicFeature` keys.
+    **`PublicFeature` gains two REQUIRED keys:** `airport` (an ICAO or IATA code or null) and `photographerLink` (`{ name, url }` or
+    null; new schema `PhotographerLink`). Render `photographerLink` with `rel="nofollow noopener noreferrer ugc"`. **Value change:**
+    `photographer` is now the photographer's public name (the `publicName` of their submission) and `instagram` is `@handle` only while
+    the photographer's display consent is true; both are `""` otherwise. The staff-typed `data.photographer` and `data.instagram` are no
+    longer served at all. **Parser widening:** the website and the Admin must accept the two new keys on `PublicFeature`, the new keys
+    on `MediaItem.submission` and the new request fields below before they re-vendor this contract (the schemas stay strict).
+    **Media submission fields (photographer-owned, public once published):** `X-Submission` and the `submission` of
+    `PUT /v1/admin/media/{mediaId}/rights` gain optional `airport` (an ICAO or IATA code, trimmed and upper-cased, `^[A-Z]{3,4}$`),
+    `publicName` (1 to 100 characters) and `publicLink` (an `http` or `https` URL, at most 2048 characters, no userinfo or whitespace;
+    the normalised href is stored). `publicName` and `publicLink` come together: one without the other is 400. Upload, new version and
+    `PUT .../rights` replace the whole submission, so an omitted gallery field is cleared. A replay of an `Idempotency-Key` with
+    changed gallery fields is 422 `idempotency_key_reused` (the digest includes them only when set, so an old key replays as before).
+    `PATCH /v1/admin/media/{mediaId}` gains `airport` (code or null) and `publicLink` (`{ name, url }` or null, which clears both).
+    The owner may set or clear either; a non-owner admin may set or clear `airport` (a fact about the photo) but may only CLEAR
+    `publicLink` (setting it is 403 `forbidden`). The audit row carries the flags `airportChanged` and `publicLinkChanged`, never the
+    values. `MediaItem.submission` gains `airport`, `publicName` and `publicLink` (flat; always present, null when unset).
+    **Staff desk:** the editorial `PUT` for `plane-of-the-day` is 422 `content_invalid` when `data.photographer` or `data.instagram` is
+    a non-blank value that differs from the stored one (staff may clear them, never set them); a new entry stores both blank.
+    **Caching:** the two new routes answer `Cache-Control: public, max-age=60, stale-while-revalidate=300` with a strong `ETag`; their
+    image links are signed with the time floored to the hour, so a body is stable within the hour and a signed link lasts at least 23
+    hours: a cached response may be reused for its whole `max-age` and revalidated. Errors stay `no-store`. Migration 0037 adds the
+    `pg_trgm` extension (search is "contains", case-insensitive) and three columns on `media_submissions`.
 
     **Changelog 0.40.0 (client answers are not staff-editable; ruling 12-01 B4 / OI-10).** **BREAKING for
     `PATCH /v1/admin/content/{module}/items/{id}` (staff only; the Admin must stop sending answer edits):** a `data` that differs from
@@ -3781,7 +3809,10 @@ paths:
         place, in the private submission, not on a version. Permission is decided on actual changes against the stored value, so sending
         stored values back is a 200 no-op. The item's owner may set any of them. An admin who is NOT the owner may only REMOVE: `fullName`
         to null, `handle` to null, `displayConsent` to false (acting on a privacy or agreement section 8 request); any other change is 403
-        `forbidden`, nothing written. A PATCH that changes only submission fields (`fullName`, `instagram`) makes no new file version,
+        `forbidden`, nothing written. **Gallery fields (0.41.0):** `airport` (code or null) may be set or cleared by the owner or any
+        admin; `publicLink` (`{ name, url }` or null) may be set only by the owner, and a non-owner admin may only send null (else 403
+        `forbidden`). `publicLink: null` clears name and link together. The audit row flags `airportChanged` and `publicLinkChanged`,
+        never the values. A stored value sent back is a 200 no-op. A PATCH that changes only submission fields (`fullName`, `instagram`) makes no new file version,
         leaves `draftVersion` alone and is not `pending`; the item's `revision` still moves, and the change shows in `MediaItem.submission`
         at once, also for a published item. Mixed with licence, description or title changes, the version rule above applies to
         those. On a draft that holds the v2 statement: a CHANGE to `licence.licenceName` or `licence.licenceUrl` is 422 `content_invalid`
@@ -5059,8 +5090,9 @@ paths:
         from 10:00 UTC (a viewer in `Pacific/Kiritimati`), never earlier and never the day after.
 
         **Public fields only.** Never returned: the staff-typed credit, answers, distractors, difficulty, source, status, version,
-        the photo's owner, description or rights. **The one public credit is `image.licence.credit`.** There is no by-id route: find
-        the id in `features` and use `image.url`.
+        the photo's owner, description or rights. **The one public credit is `image.licence.credit`.** One entry by id is
+        `GET /v1/public/plane-of-the-day/{id}`; older entries are in `GET /v1/public/plane-of-the-day/archive`. `photographer`,
+        `photographerLink`, `airport` and `instagram` come from the photographer's submission, never from staff text (0.41.0).
 
         Rate limit: the per-IP public tier (`RATE_LIMIT_PUBLIC_PER_MIN`), 429 with `Retry-After`. The website calls this from its
         server, so every guest shares that one budget: cache the answer on the server, refresh ahead of the earliest image
@@ -5086,6 +5118,125 @@ paths:
             X-Request-Id: { $ref: "#/components/headers/XRequestId" }
             Cache-Control: { $ref: "#/components/headers/NoStore" }
           x-error-codes: [invalid_request]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/public/plane-of-the-day/archive:
+    get:
+      tags: [editorial]
+      operationId: getPublicPlaneOfTheDayArchive
+      summary: Page through earlier Plane of the Day features, anonymously, with search
+      description: |
+        For guests on the public website (0.41.0). No token is needed and an `Authorization` header, valid or not, is ignored. Not
+        version gated. Returns the Plane of the Day items that pass the same filter as `GET /v1/public/plane-of-the-day` (status
+        `scheduled` or `published`, photo published, not owned by the shared demo account, licence credit present) and are dated
+        **strictly before** the viewer's day: today's feature is never in the archive. Order: `date_key` descending, then id descending
+        (the existing read also breaks ties by most recent update; this one does not, so a page never moves when an entry is edited).
+
+        **Paging.** `limit` is 1 to 48 (default 24). `nextCursor` is an opaque string to pass back as `cursor` for the next page, or
+        `null` on the last page. Do not build or edit one: anything this API did not issue (bad encoding, bad shape, over 100
+        characters) is 400. The day bound is applied again on every page.
+
+        **Search** (all optional, combined with AND). `aircraft` and `photographer` are "contains", case-insensitive, 3 to 80 characters
+        after trimming, no control characters, at least 3 letters or digits; `%`, `_` and `\` match themselves. `aircraft` matches the
+        aircraft text of the entry, `photographer` the photographer's public name. `airport` is an exact code match, `^[A-Z]{3,4}$` after
+        trimming and upper-casing (`klax` is `KLAX`). No match is 200 with `features: []` and `nextCursor: null`.
+
+        **The viewer's day** is `day`, from `timeZone` exactly as on `GET /v1/public/plane-of-the-day` (IANA name, default `UTC`;
+        offsets are 400). Every key may appear once; an unknown or repeated key is 400.
+
+        **Caching.** `Cache-Control: public, max-age=60, stale-while-revalidate=300` and a strong `ETag` (sha256 of the body); send it
+        back as `If-None-Match` for 304. Image links are signed with the time floored to the hour, so a body does not change within the
+        hour and a link lasts at least 23 hours. Errors are `no-store`. Rate limit: the per-IP public tier (`RATE_LIMIT_PUBLIC_PER_MIN`),
+        429 with `Retry-After`; cache on the website's server and keep serving the cached page on 429.
+      security: []
+      parameters:
+        - { name: timeZone, in: query, required: false, schema: { type: string, minLength: 1, maxLength: 64, default: UTC, example: Europe/London } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 48, default: 24 }, description: Page size. }
+        - { name: cursor, in: query, required: false, schema: { type: string, minLength: 1, maxLength: 100, pattern: "^[A-Za-z0-9_-]+$" }, description: A `nextCursor` from an earlier page; nothing else. }
+        - { name: aircraft, in: query, required: false, schema: { type: string, minLength: 3, maxLength: 80 }, description: Contains, case-insensitive. }
+        - { name: photographer, in: query, required: false, schema: { type: string, minLength: 3, maxLength: 80 }, description: Contains the photographer's public name, case-insensitive. }
+        - { name: airport, in: query, required: false, schema: { type: string, pattern: "^[A-Za-z]{3,4}$" }, description: An ICAO or IATA code, exact; case is ignored. }
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: The viewer's day and one page of earlier features.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/GalleryCache" }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlaneOfTheDayArchive" }
+        "304":
+          description: Matches `If-None-Match`. No body.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/GalleryCache" }
+            ETag: { $ref: "#/components/headers/ETag" }
+        "400":
+          description: An unknown or repeated query key, a `limit`, search text, `airport` or `cursor` that breaks its rule, or a `timeZone` that is not an IANA zone name.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [invalid_request]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/public/plane-of-the-day/{id}:
+    get:
+      tags: [editorial]
+      operationId: getPublicPlaneOfTheDayById
+      summary: Read one Plane of the Day feature, anonymously
+      description: |
+        For guests on the public website (0.41.0). Anonymous, not version gated, an `Authorization` header is ignored. `id` is the
+        `PublicFeature.id` (`^ed-[1-9][0-9]{0,14}$`); any other text is 400. The entry must pass the same filter as the list and be
+        dated on or before the viewer's day (**today's entry is included**); otherwise it is 404 `not_found`, so a future entry never
+        leaks and is indistinguishable from an id that does not exist. `timeZone` works as on `GET /v1/public/plane-of-the-day`; it is
+        the only query key (an unknown or repeated key is 400). Caching, `ETag`, 304 and rate limit are those of
+        `GET /v1/public/plane-of-the-day/archive`.
+      security: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, pattern: "^ed-[1-9][0-9]{0,14}$" }, example: ed-12 }
+        - { name: timeZone, in: query, required: false, schema: { type: string, minLength: 1, maxLength: 64, default: UTC, example: Europe/London } }
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: The feature.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/GalleryCache" }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PublicFeature" }
+        "304":
+          description: Matches `If-None-Match`. No body.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/GalleryCache" }
+            ETag: { $ref: "#/components/headers/ETag" }
+        "400":
+          description: A malformed `id`, an unknown or repeated query key, or a `timeZone` that is not an IANA zone name.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [invalid_request]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: "`not_found`: no such public entry (unknown, not public, withdrawn photo, demo-owned, no credit, or dated after the viewer's day)."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [not_found]
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -5178,6 +5329,10 @@ paths:
         Any status may move to any other. Several `plane-of-the-day` items may share a date. A `scheduled` or `published` save is
         re-validated even when nothing changed, so it is 422 if the photo has since been withdrawn or lost its credit; move the item
         to `draft` or `archived` instead.
+
+        **`photographer` and `instagram` (0.41.0).** The public values come from the photographer's submission, so for
+        `plane-of-the-day` staff may only CLEAR these two `data` fields: a non-blank value that differs from the stored one is 422
+        `content_invalid` ("set by the photographer"). Sending the stored value back or a blank is accepted. A new entry stores both blank.
 
         A save that changes nothing (same status, `dateKey` and trimmed data) is 200 `changed: false`: no version bump and no audit
         row. Otherwise the version goes up by one and one `editorial_save` audit row records the changed field names (never the
@@ -5492,7 +5647,8 @@ components:
         The photographer's submission fields for a v2 upload. NOT `required: true` at the parameter level because it depends on the
         statement: it is required with `X-Rights-Statement: v2_agreement_2026-12-01` (400 `invalid_request` when missing) and refused
         with a v1 statement (400). Value: base64url (RFC 4648 section 5, alphabet `A-Z a-z 0-9 - _`, NO padding, canonical encoding)
-        of the UTF-8 JSON `{ "fullName", "title", "credit", "instagramHandle"?, "instagramDisplayConsent"? }`, written with non-ASCII
+        of the UTF-8 JSON `{ "fullName", "title", "credit", "instagramHandle"?, "instagramDisplayConsent"?, "airport"?, "publicName"?, "publicLink"? }`
+        (`publicName` and `publicLink` together or not at all), written with non-ASCII
         characters unescaped (the `JSON.stringify` default). Field rules are those of `MediaSubmission`. In JavaScript:
         `Buffer.from(JSON.stringify(obj), "utf8").toString("base64url")`. It rides a header because the body is the raw image and a
         query string would put names in access logs. `description` is not part of it: `PATCH` it after the upload.
@@ -5538,6 +5694,9 @@ components:
     WWWAuthenticate:
       description: Always `Bearer`.
       schema: { type: string, const: Bearer }
+    GalleryCache:
+      description: The Plane of the Day archive and by-id reads (0.41.0). Always `public, max-age=60, stale-while-revalidate=300`.
+      schema: { type: string, const: "public, max-age=60, stale-while-revalidate=300" }
     NoCache:
       description: Content manifest. Always `no-cache`; revalidate with `If-None-Match`.
       schema: { type: string, const: no-cache }
@@ -8375,6 +8534,20 @@ components:
           type: boolean
           default: false
           description: Optional. The photographer authorises Airplane Games to publicly display and link the handle. `true` without a handle is 400.
+        airport:
+          type: [string, "null"]
+          pattern: '^\s*[A-Za-z]{3,4}\s*$'
+          description: Optional (0.41.0). An ICAO or IATA code, trimmed and upper-cased, then `^[A-Z]{3,4}$`; `null` or absent means none. Public once the photo is a Plane of the Day.
+        publicName:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 100
+          description: Optional (0.41.0). The name shown as the photographer; sent together with `publicLink`.
+        publicLink:
+          type: [string, "null"]
+          maxLength: 2048
+          pattern: '^https?://[^\s]+$'
+          description: Optional (0.41.0). An `http` or `https` URL without userinfo or whitespace (the normalised href is stored); sent together with `publicName`, else 400.
     MediaRightsRequest:
       description: |
         A union discriminated by `statement`. `submission` is required with v2 and refused (400) with v1.
@@ -8478,11 +8651,14 @@ components:
           oneOf:
             - type: object
               additionalProperties: false
-              required: [fullName, instagramHandle, instagramDisplayConsent]
+              required: [fullName, instagramHandle, instagramDisplayConsent, airport, publicName, publicLink]
               properties:
                 fullName: { type: [string, "null"], minLength: 1, maxLength: 200 }
                 instagramHandle: { type: [string, "null"], pattern: "^[A-Za-z0-9._]{1,30}$" }
                 instagramDisplayConsent: { type: boolean, description: Authorisation to display and link the handle publicly; never true without a handle. }
+                airport: { type: [string, "null"], pattern: "^[A-Z]{3,4}$", description: Public ICAO or IATA code (0.41.0). }
+                publicName: { type: [string, "null"], minLength: 1, maxLength: 100, description: Public photographer name (0.41.0); null together with `publicLink`. }
+                publicLink: { type: [string, "null"], maxLength: 2048, description: Public photographer link (0.41.0), an http or https URL; null together with `publicName`. }
             - type: "null"
         review:
           description: |
@@ -8575,11 +8751,13 @@ components:
         - required: [title]
         - required: [fullName]
         - required: [instagram]
+        - required: [airport]
+        - required: [publicLink]
       description: |
-        Edits the DRAFT version's licence, description and title, and the item's private submission (`fullName`, `instagram`); the published version and its credit stay live until an admin publishes.
-        At least one of `licence`, `description`, `title`, `fullName` and `instagram` is required: `{ revision }` alone and `{ revision, note }` are 400. When the draft equals the published version the edit
+        Edits the DRAFT version's licence, description and title, and the item's private submission (`fullName`, `instagram`, `airport`, `publicLink`); the published version and its credit stay live until an admin publishes.
+        At least one of `licence`, `description`, `title`, `fullName`, `instagram`, `airport` and `publicLink` is required: `{ revision }` alone and `{ revision, note }` are 400. When the draft equals the published version the edit
         creates a new draft version (same file, version + 1); otherwise it edits the draft in place, except that a draft which was live once (an item now withdrawn) gets
-        version + 1 as well. Changes to `fullName` and `instagram` alone make no version. `note` goes to the audit row only (never put a name or handle in it).
+        version + 1 as well. Changes to `fullName`, `instagram`, `airport` and `publicLink` alone make no version. `note` goes to the audit row only (never put a name or handle in it).
         Permission and v2 rules are described on the route: a non-owner admin may only remove `fullName`, the handle and the consent.
       properties:
         revision: { type: integer, minimum: 1, maximum: 2147483647 }
@@ -8604,6 +8782,20 @@ components:
           properties:
             handle: { type: [string, "null"], description: "Trimmed, one leading `@` stripped, then `^[A-Za-z0-9._]{1,30}$`; `\"\"` and `@` mean null." }
             displayConsent: { type: boolean }
+        airport:
+          type: [string, "null"]
+          pattern: '^\s*[A-Za-z]{3,4}\s*$'
+          description: "An ICAO or IATA code (0.41.0), trimmed and upper-cased, `^[A-Z]{3,4}$`; `null` clears it. The owner or an admin may set or clear it. Stored on the item in place (no version); a bad code is 400."
+        publicLink:
+          type:
+            - object
+            - "null"
+          additionalProperties: false
+          required: [name, url]
+          description: "The photographer's public name and link (0.41.0), stored on the item in place (no version). `null` clears both. Only the OWNER may set or change it; a non-owner admin may only send null (else 403 `forbidden`). A bad URL or name is 400."
+          properties:
+            name: { type: string, minLength: 1, maxLength: 100 }
+            url: { type: string, maxLength: 2048, pattern: '^https?://[^\s]+$', description: An `http` or `https` URL without userinfo or whitespace. }
         note: { type: string, minLength: 1, maxLength: 500 }
     ContentItemMediaRequest:
       type: object
@@ -8729,16 +8921,40 @@ components:
       description: |
         One Plane of the Day feature as a guest sees it. Only these fields exist: no staff-typed credit (the one public credit is
         `image.licence.credit`), answer, distractor, difficulty, source, status, version, owner or rights.
-      required: [id, date, title, aircraft, photographer, instagram, description, image]
+      required: [id, date, title, aircraft, airport, photographer, photographerLink, instagram, description, image]
       properties:
         id: { type: string, pattern: "^ed-[1-9][0-9]{0,14}$" }
         date: { type: string, pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" }
         title: { type: string }
         aircraft: { type: string }
-        photographer: { type: string }
-        instagram: { type: string, description: "Empty, a handle or an https link." }
+        airport: { type: [string, "null"], pattern: "^[A-Z]{3,4}$", description: "The photographer's ICAO or IATA code (0.41.0); null when none was given." }
+        photographer: { type: string, maxLength: 100, description: "The photographer's public name from their submission (0.41.0); `\"\"` when none. Never staff text." }
+        photographerLink:
+          description: "The photographer's public name and link (0.41.0), or null when none. Render with `rel=\"nofollow noopener noreferrer ugc\"`."
+          oneOf:
+            - { $ref: "#/components/schemas/PhotographerLink" }
+            - { type: "null" }
+        instagram: { type: string, description: "`@handle` while the photographer's display consent is true, else `\"\"` (0.41.0). Never staff text." }
         description: { type: string }
         image: { $ref: "#/components/schemas/ImageRef" }
+    PhotographerLink:
+      type: object
+      additionalProperties: false
+      required: [name, url]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        url: { type: string, maxLength: 2048, pattern: '^https?://[^\s]+$', description: An `http` or `https` URL, normalised. }
+    PlaneOfTheDayArchive:
+      type: object
+      additionalProperties: false
+      required: [day, features, nextCursor]
+      properties:
+        day: { type: string, pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", description: "The viewer's calendar day, computed by the server. Every feature is dated strictly before it." }
+        features:
+          type: array
+          maxItems: 48
+          items: { $ref: "#/components/schemas/PublicFeature" }
+        nextCursor: { type: [string, "null"], maxLength: 100, pattern: "^[A-Za-z0-9_-]+$", description: Pass back as `cursor` for the next page; null on the last page. }
     PlaneOfTheDay:
       type: object
       additionalProperties: false

@@ -55,8 +55,8 @@ export function goodData(over: Partial<EditorialData> = {}): EditorialData {
   return {
     title: "Sunrise departure",
     aircraft: "Boeing 787-9",
-    photographer: "A. Pilot",
-    instagram: "@a.pilot",
+    photographer: "",
+    instagram: "",
     credit: "STAFF-TYPED-CREDIT",
     description: "A factual description of the photo that is long enough.",
     correctAnswer: "Boeing 787",
@@ -154,6 +154,7 @@ export class Fixtures {
   async cleanup(): Promise<void> {
     const owned = "(SELECT id FROM media_items WHERE owner = ANY($1))";
     await this.sql.query(`DELETE FROM editorial_items WHERE created_by = ANY($1) OR media_id IN ${owned}`, [this.principals]);
+    await this.sql.query(`DELETE FROM media_submissions WHERE media_id IN ${owned}`, [this.principals]);
     await this.sql.query(`DELETE FROM media_upload_keys WHERE media_id IN ${owned}`, [this.principals]);
     await frozenDelete(this.sql, "media_versions", `media_id IN ${owned}`, [this.principals]);
     await this.sql.query("DELETE FROM media_items WHERE owner = ANY($1)", [this.principals]);

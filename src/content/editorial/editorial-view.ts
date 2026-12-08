@@ -36,22 +36,27 @@ export function toEditorialView(row: EditorialItemRow): EditorialItemView {
 
 /**
  * The API `PublicFeature`. Every field is named here, so nothing else can leak: no staff-typed `credit` (the one public
- * attribution is `image.licence.credit`, frozen on the published media version), no answer, distractor, difficulty, source,
- * status, version, owner or rights.
+ * attribution is `image.licence.credit`, frozen on the published media version), no staff-typed `photographer` or `instagram`
+ * (both come from the photographer's submission, D5), no answer, distractor, difficulty, source, status, version, owner or rights.
  */
 export type PublicFeatureView = {
   id: string;
   date: string;
   title: string;
   aircraft: string;
+  airport: string | null;
   photographer: string;
+  photographerLink: { name: string; url: string } | null;
   instagram: string;
   description: string;
   image: ImageRefView;
 };
 
-/** `version` is the media's PUBLISHED version row (the caller has already checked it is published and has a credit). */
-export function toPublicFeature(row: EditorialItemRow, version: MediaVersionRow, cdn: CdnConfig | undefined, now: Date): PublicFeatureView {
+/** The public part of the item's media_submissions row (all null with no row); `instagram` is already consent-gated by SQL. */
+export type PublicSubmission = { airport: string | null; publicName: string | null; publicLink: string | null; instagram: string | null };
+
+/** `version` is the media's PUBLISHED version row (the caller has already checked it is published and has a credit). `signNow` is for signing only. */
+export function toPublicFeature(row: EditorialItemRow, version: MediaVersionRow, submission: PublicSubmission | null, cdn: CdnConfig | undefined, signNow: Date): PublicFeatureView {
   const data = row.data as EditorialData;
   if (row.dateKey === null) throw new Error("A public feature needs a date.");
   return {
@@ -59,9 +64,11 @@ export function toPublicFeature(row: EditorialItemRow, version: MediaVersionRow,
     date: row.dateKey,
     title: data.title,
     aircraft: data.aircraft,
-    photographer: data.photographer,
-    instagram: data.instagram,
+    airport: submission?.airport ?? null,
+    photographer: submission?.publicName ?? "",
+    photographerLink: submission?.publicName && submission.publicLink ? { name: submission.publicName, url: submission.publicLink } : null,
+    instagram: submission?.instagram ?? "",
     description: data.description,
-    image: toImageRef(row.mediaId, version, cdn, now),
+    image: toImageRef(row.mediaId, version, cdn, signNow),
   };
 }

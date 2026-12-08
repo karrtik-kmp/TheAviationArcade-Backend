@@ -769,8 +769,8 @@ describe("Plane of the Day", () => {
     expect(row.data).toEqual({
       title: "Beneath the Heartbeat",
       aircraft: "Boeing 737",
-      photographer: "Josh M",
-      instagram: "https://www.instagram.com/iamjoshmark/",
+      photographer: "",
+      instagram: "",
       credit: "@iamjoshmark",
       description: "Framed from directly beneath the glide path, a Boeing 737.",
       correctAnswer: "",
@@ -894,7 +894,7 @@ describe.skipIf(!haveReal)("the client's real files", () => {
     expect(lines(third, "entry", "waiting")).toHaveLength(4);
     expect(await count("editorial_items")).toBe(1);
     const data = (await sql.query("SELECT data FROM editorial_items")).rows[0].data;
-    expect(data).toMatchObject({ title: "Beneath the Heartbeat", aircraft: "Boeing 737", photographer: "Josh M", credit: "@iamjoshmark", instagram: "https://www.instagram.com/iamjoshmark/" });
+    expect(data).toMatchObject({ title: "Beneath the Heartbeat", aircraft: "Boeing 737", photographer: "", credit: "@iamjoshmark", instagram: "" });
   }, 180_000);
 
   it("with DEV_DEMO_WAIVER the four Military photos with no photographer in the sheet (rows 17, 26, 28, 29) need no credit and publish; the other 62 are unchanged", async () => {

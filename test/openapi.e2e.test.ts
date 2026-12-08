@@ -27,6 +27,8 @@ import { fakeReference } from "../src/purchases/fake-store-verifier.js";
 import { emulatorToken } from "./tokens.js";
 import { clearCodeSearchItems, insertCodeSearchItems, loadSampleRecords } from "./code-search-rows.js";
 import { factsFor, newKey, openBody } from "./trip-helpers.js";
+import { Fixtures, boot, goodData } from "./editorial-helpers.js";
+import type { Booted } from "./editorial-helpers.js";
 
 // docs/openapi.yaml is the client contract. These tests fail when it and the code drift.
 
@@ -1194,5 +1196,203 @@ describe("openapi contract: the FAQ site document (0.33.0)", () => {
       expect(res.status === 400, `server ${label} -> ${res.status} ${JSON.stringify(res.body).slice(0, 160)}`).toBe(!ok);
       await sql.query("DELETE FROM content_drafts WHERE name = 'faq'");
     }
+  });
+});
+
+describe("openapi contract: the Plane of the Day gallery (0.41.0)", () => {
+  const ajv = new Ajv2020({ strict: false, validateFormats: false, allErrors: true });
+  ajv.addSchema({ $id: "spec", components: spec.components });
+  const validator = (schemaName: string) => ajv.compile({ $ref: `spec#/components/schemas/${schemaName}` });
+  const check = (schemaName: string, value: unknown) => {
+    const validate = validator(schemaName);
+    expect(validate(value), `${schemaName} ${JSON.stringify(validate.errors)}`).toBe(true);
+  };
+  const GALLERY_CACHE = "public, max-age=60, stale-while-revalidate=300";
+  const ARCHIVE = "/v1/public/plane-of-the-day/archive";
+  const BY_ID = "/v1/public/plane-of-the-day";
+  const DESK = "/v1/admin/editorial/plane-of-the-day/items";
+  const TAG = `Spec${randomUUID().slice(0, 6)}`;
+
+  let booted: Booted;
+  let limited: Booted;
+  let gsql: pg.Pool;
+  let fx: Fixtures;
+  let pastId = "";
+  let futureId = "";
+  let mediaId = "";
+
+  async function entry(media: { id: string }, date: string, aircraft: string): Promise<string> {
+    const made = await request(booted.server).post(DESK).set(fx.admin.auth).send({ mediaId: media.id });
+    expect(made.status).toBe(201);
+    const saved = await request(booted.server).put(`${DESK}/${made.body.item.id}`).set(fx.admin.auth).send({ version: 1, status: "published", data: goodData({ aircraft }), dateKey: date });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    return made.body.item.id;
+  }
+
+  beforeAll(async () => {
+    gsql = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+    booted = await boot();
+    limited = await boot({ rateLimitStore: "memory", rateLimitPublicPerMin: 2, rateLimitAuthPerMin: 1000 });
+    fx = new Fixtures(gsql, () => booted.server);
+    await fx.init();
+    const past = await fx.publishedMedia("Spec Credit");
+    const future = await fx.publishedMedia("Spec Credit");
+    mediaId = past.id;
+    // The owner sets the gallery fields through the real PATCH, so the submission row is the one production writes.
+    const set = await request(booted.server).patch(`/v1/admin/media/${past.id}`).set(fx.owner.auth).send({
+      revision: past.revision,
+      airport: "klax",
+      instagram: { handle: "spec_pilot", displayConsent: true },
+      publicLink: { name: "Spec Pilot", url: "https://example.com/spec" },
+    });
+    expect(set.status, JSON.stringify(set.body)).toBe(200);
+    pastId = await entry(past, "2020-02-01", `Boeing ${TAG} 747`);
+    futureId = await entry(future, "2031-04-01", `${TAG} Future`);
+  });
+
+  afterAll(async () => {
+    await fx.cleanup();
+    await gsql.end();
+    await booted.app.close();
+    await limited.app.close();
+  });
+
+  it("the archive: 200, 304 and the empty page validate, with the documented headers", async () => {
+    const res = await request(booted.server).get(`${ARCHIVE}?aircraft=${TAG}&limit=48`);
+    expect(res.status).toBe(200);
+    check("PlaneOfTheDayArchive", res.body);
+    expect(res.body.features.map((f: { id: string }) => f.id)).toEqual([pastId]);
+    expect(res.body.features[0]).toMatchObject({ airport: "KLAX", photographer: "Spec Pilot", photographerLink: { name: "Spec Pilot", url: "https://example.com/spec" }, instagram: "@spec_pilot" });
+    expect(res.headers["cache-control"]).toBe(spec.components.headers.GalleryCache.schema.const);
+    expect(res.headers["cache-control"]).toBe(GALLERY_CACHE);
+    expect(res.headers.etag).toMatch(new RegExp(spec.components.headers.ETag.schema.pattern));
+    expect(res.headers["x-request-id"]).toBeTruthy();
+    const again = await request(booted.server).get(`${ARCHIVE}?aircraft=${TAG}&limit=48`).set("If-None-Match", res.headers.etag as string);
+    expect(again.status).toBe(304);
+    expect(again.headers.etag).toBe(res.headers.etag);
+    expect(again.headers["cache-control"]).toBe(GALLERY_CACHE);
+    const none = await request(booted.server).get(`${ARCHIVE}?aircraft=${TAG}nomatch`);
+    expect(none.status).toBe(200);
+    expect(none.body).toMatchObject({ features: [], nextCursor: null });
+    check("PlaneOfTheDayArchive", none.body);
+  });
+
+  it("the archive pages: a real nextCursor validates against the schema", async () => {
+    const res = await request(booted.server).get(`${ARCHIVE}?limit=1`);
+    expect(res.status).toBe(200);
+    check("PlaneOfTheDayArchive", res.body);
+    if (res.body.nextCursor !== null) {
+      const next = await request(booted.server).get(`${ARCHIVE}?limit=1&cursor=${res.body.nextCursor}`);
+      expect(next.status).toBe(200);
+      check("PlaneOfTheDayArchive", next.body);
+    }
+  });
+
+  it("by id: 200 and 304 validate; a future entry, an unknown id and a malformed id are 404, 404 and 400 Error bodies", async () => {
+    const res = await request(booted.server).get(`${BY_ID}/${pastId}`);
+    expect(res.status).toBe(200);
+    check("PublicFeature", res.body);
+    expect(res.headers["cache-control"]).toBe(GALLERY_CACHE);
+    expect((await request(booted.server).get(`${BY_ID}/${pastId}`).set("If-None-Match", res.headers.etag as string)).status).toBe(304);
+    for (const [id, status, code] of [[futureId, 404, "not_found"], ["ed-999999999", 404, "not_found"], ["ed-0", 400, "invalid_request"], ["archived", 400, "invalid_request"]] as const) {
+      const bad = await request(booted.server).get(`${BY_ID}/${id}`);
+      expect(bad.status, id).toBe(status);
+      expect(bad.body.error.code).toBe(code);
+      expect(bad.headers["cache-control"]).toBe("no-store");
+      check("Error", bad.body);
+    }
+  });
+
+  it("the existing read carries the new PublicFeature keys", async () => {
+    const res = await request(booted.server).get(BY_ID);
+    expect(res.status).toBe(200);
+    check("PlaneOfTheDay", res.body);
+    expect(res.headers["cache-control"]).toBe("no-store");
+  });
+
+  it("archive 400s (limit, search, airport, cursor, unknown and repeated keys, zone) and 429 are Error bodies", async () => {
+    for (const query of ["?limit=0", "?limit=49", "?aircraft=ab", "?airport=KLA1", "?cursor=bad", "?extra=1", "?limit=1&limit=2", "?timeZone=%2B02"]) {
+      const res = await request(booted.server).get(`${ARCHIVE}${query}`);
+      expect(res.status, query).toBe(400);
+      expect(res.body.error.code).toBe("invalid_request");
+      expect(res.headers["cache-control"]).toBe("no-store");
+      check("Error", res.body);
+    }
+    const statuses: number[] = [];
+    let last: request.Response | undefined;
+    for (let i = 0; i < 4; i++) {
+      last = await request(limited.server).get(ARCHIVE);
+      statuses.push(last.status);
+    }
+    expect(statuses).toContain(429);
+    expect(last?.headers["retry-after"]).toMatch(/^[0-9]+$/);
+    check("Error", last?.body);
+  });
+
+  it("MediaItem.submission carries the flat gallery keys and validates", async () => {
+    const detail = await request(booted.server).get(`/v1/admin/media/${mediaId}`).set(fx.owner.auth);
+    expect(detail.status).toBe(200);
+    check("MediaItem", detail.body.item);
+    expect(detail.body.item.submission).toMatchObject({ airport: "KLAX", publicName: "Spec Pilot", publicLink: "https://example.com/spec" });
+  });
+
+  it("the editorial PUT refuses a differing photographer or instagram with content_invalid", async () => {
+    const stored = await request(booted.server).get(`${DESK}`).set(fx.admin.auth);
+    const item = stored.body.items.find((i: { id: string }) => i.id === pastId);
+    for (const field of ["photographer", "instagram"]) {
+      const res = await request(booted.server).put(`${DESK}/${pastId}`).set(fx.admin.auth).send({ version: item.version, status: "published", dateKey: item.dateKey, data: { ...item.data, [field]: "Staff Typed" } });
+      expect(res.status, field).toBe(422);
+      expect(res.body.error.code).toBe("content_invalid");
+      check("EditorialInvalid", res.body);
+    }
+  });
+
+  it("request schemas accept and reject the same PATCH bodies as the server", async () => {
+    const fresh = await fx.publishedMedia("Spec Body");
+    const cases: { body: Record<string, unknown>; ok: boolean }[] = [
+      { body: { airport: "EGLL" }, ok: true },
+      { body: { airport: null }, ok: true },
+      { body: { publicLink: { name: "A", url: "https://example.com/a" } }, ok: true },
+      { body: { publicLink: null }, ok: true },
+      { body: { publicLink: { name: "A", url: "https://example.com/a", extra: 1 } }, ok: false },
+      { body: { publicLink: { name: "A" } }, ok: false },
+      { body: { publicLink: { name: "A", url: "javascript:alert(1)" } }, ok: false },
+      { body: { airport: "KLA1" }, ok: false },
+      { body: { airport: "K" }, ok: false },
+      { body: { note: "only a note" }, ok: false },
+    ];
+    for (const { body, ok } of cases) {
+      const full = { revision: fresh.revision, ...body };
+      expect(validator("MediaEditRequest")(full), JSON.stringify(body)).toBe(ok);
+      const res = await request(booted.server).patch(`/v1/admin/media/${fresh.id}`).set(fx.owner.auth).send(full);
+      expect(res.status === 400, `server ${JSON.stringify(body)} -> ${res.status}`).toBe(!ok);
+    }
+  });
+
+  it("the submission schema accepts and rejects the documented shapes", () => {
+    const base = { fullName: "A B", title: "T", credit: "C" };
+    expect(validator("MediaSubmission")({ ...base, airport: "KLAX", publicName: "N", publicLink: "https://example.com" })).toBe(true);
+    expect(validator("MediaSubmission")({ ...base, airport: null, publicName: null, publicLink: null })).toBe(true);
+    expect(validator("MediaSubmission")({ ...base, publicName: "x".repeat(101) })).toBe(false);
+    expect(validator("MediaSubmission")({ ...base, extra: 1 })).toBe(false);
+  });
+
+  it("the response schemas are strict and require the new PublicFeature keys", () => {
+    const feature = {
+      id: "ed-1", date: "2026-12-01", title: "T", aircraft: "A", airport: null, photographer: "", photographerLink: null, instagram: "", description: "D",
+      image: { mediaId: "med-1", version: 1, sha256: "a".repeat(64), width: 1, height: 1, contentType: "image/jpeg", url: null, expiresAt: null, reason: "cdn_not_configured", licence: { credit: "C", licenceName: "L", licenceUrl: null, sourceUrl: null, attributionText: null, creditRequired: true } },
+    };
+    const { airport: _a, ...noAirport } = feature;
+    const { photographerLink: _p, ...noLink } = feature;
+    expect(validator("PublicFeature")({ ...feature, photographerLink: { name: "N", url: "https://example.com" }, airport: "KLAX" })).toBe(true);
+    expect(validator("PublicFeature")(noAirport)).toBe(false);
+    expect(validator("PublicFeature")(noLink)).toBe(false);
+    expect(validator("PublicFeature")({ ...feature, extra: 1 })).toBe(false);
+    expect(validator("PublicFeature")({ ...feature, photographerLink: { name: "N" } })).toBe(false);
+    expect(validator("PublicFeature")({ ...feature, airport: "kl" })).toBe(false);
+    expect(validator("PlaneOfTheDayArchive")({ day: "2026-12-08", features: [], nextCursor: null })).toBe(true);
+    expect(validator("PlaneOfTheDayArchive")({ day: "2026-12-08", features: [] })).toBe(false);
+    expect(validator("PlaneOfTheDayArchive")({ day: "2026-12-08", features: Array(49).fill(feature), nextCursor: null })).toBe(false);
+    expect(validator("PlaneOfTheDayArchive")({ day: "2026-12-08", features: [], nextCursor: null, extra: 1 })).toBe(false);
   });
 });

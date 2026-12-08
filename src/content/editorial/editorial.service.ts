@@ -1,5 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { and, desc, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { isDemoPrincipal } from "../../accounts/account-principal.js";
 import { ApiError } from "../../common/errors.js";
 import { APP_CONFIG } from "../../config/config.module.js";
@@ -8,7 +9,7 @@ import { databaseNow } from "../../database/clock.js";
 import { DatabaseService } from "../../database/database.module.js";
 import type { Tx } from "../../database/database.module.js";
 import type { EditorialKind, EditorialStatus } from "../../db/enums.js";
-import { adminAudit, editorialItems, mediaItems, mediaVersions } from "../../db/schema.js";
+import { adminAudit, editorialItems, mediaItems, mediaSubmissions, mediaVersions } from "../../db/schema.js";
 import { canonicalJson } from "../import-plan.js";
 import { mediaIdOf } from "../media/media-view.js";
 import {
@@ -22,6 +23,8 @@ import {
   relyOnFactualSourceWaiver,
 } from "./editorial-rules.js";
 import type { EditorialData } from "./editorial-rules.js";
+import { ARCHIVE_DEFAULT_LIMIT, afterCursor, decodeCursor, encodeCursor, instagramSql, publicFilter } from "./editorial-archive.js";
+import type { ArchiveQuery } from "./editorial-archive.js";
 import { toEditorialView, toPublicFeature } from "./editorial-view.js";
 import type { EditorialItemView, PublicFeatureView } from "./editorial-view.js";
 import { parseTimeZone, viewerDay } from "./local-day.js";
@@ -31,6 +34,8 @@ export const PUBLIC_FEATURE_LIMIT = 100;
 
 export type EditorialSave = { version: number; status: EditorialStatus; data: unknown; dateKey: string | null };
 export type EditorialChange = { changed: boolean; item: EditorialItemView };
+
+export type PublicArchive = { day: string; features: PublicFeatureView[]; nextCursor: string | null };
 
 type Outcome<T> = { ok: true; value: T } | { ok: false; error: ApiError };
 
@@ -75,6 +80,8 @@ export class EditorialService {
     const outcome = await this.database.withTransaction(async (tx): Promise<Outcome<EditorialItemView>> => {
       try {
         const shape = data === undefined ? { data: blankEditorialData(), errors: [] as string[] } : normaliseEditorialData(data);
+        // D6: the photographer sets these; a new entry always stores blanks.
+        if (shape.data !== null) shape.data = { ...shape.data, photographer: "", instagram: "" };
         const problems = await this.mediaProblems(tx, mediaId, false);
         const errors = [...problems, ...shape.errors];
         if (errors.length > 0 || shape.data === null) return { ok: false, error: invalid(errors) };
@@ -120,6 +127,12 @@ export class EditorialService {
         const shape = normaliseEditorialData(change.data);
         let factualSourceWaived = false;
         const errors = [...shape.errors, ...dateKeyErrors(kind, change.dateKey)];
+        // D6: staff may clear photographer and instagram but never set or change them.
+        if (shape.data !== null) {
+          for (const field of ["photographer", "instagram"] as const) {
+            if (shape.data[field] !== "" && shape.data[field] !== (stored.data as EditorialData)[field]) errors.push(`data.${field} is set by the photographer; staff can only clear it.`);
+          }
+        }
         if (shape.data !== null) {
           const waiver = { waiveEmptyFactualSource: this.config.devDemoWaiver === "dev-demo" };
           errors.push(...publishErrors(kind, change.status, shape.data, change.dateKey, waiver));
@@ -183,29 +196,61 @@ export class EditorialService {
    * day is computed here from ONE database instant (never a client clock) and clamped to the furthest-ahead zone's date.
    */
   async planeOfTheDay(timeZone: string | undefined): Promise<{ day: string; features: PublicFeatureView[] }> {
+    const { now, day } = await this.clock(timeZone);
+    const where = publicFilter({ demo: this.config.demoPrincipal, day, bound: "onOrBefore" });
+    const rows = await this.publicRows(where).orderBy(desc(editorialItems.dateKey), desc(editorialItems.updatedAt), desc(editorialItems.id)).limit(PUBLIC_FEATURE_LIMIT);
+    return { day, features: rows.map((r) => toPublicFeature(r.item, r.version, r.submission, this.config.cdn, now)) };
+  }
+
+  /** The entries dated strictly before the viewer's day, newest first, in keyset pages of `(date_key desc, id desc)`. Links are signed at the hour. */
+  async archive(query: ArchiveQuery): Promise<PublicArchive> {
+    const cursor = query.cursor === undefined ? undefined : decodeCursor(query.cursor);
+    if (query.cursor !== undefined && cursor === undefined) throw new ApiError(400, "invalid_request", "cursor is not one this API issued.");
+    const { day, signNow } = await this.clock(query.timeZone);
+    const limit = query.limit ?? ARCHIVE_DEFAULT_LIMIT;
+    const filter = publicFilter({ demo: this.config.demoPrincipal, day, bound: "before", search: query });
+    const rows = await this.publicRows(cursor === undefined ? filter : and(filter, afterCursor(cursor)) as SQL)
+      .orderBy(desc(editorialItems.dateKey), desc(editorialItems.id))
+      .limit(limit + 1);
+    const page = rows.slice(0, limit);
+    const last = page[page.length - 1];
+    const more = rows.length > limit && last !== undefined && last.item.dateKey !== null;
+    return {
+      day,
+      features: page.map((r) => toPublicFeature(r.item, r.version, r.submission, this.config.cdn, signNow)),
+      nextCursor: more ? encodeCursor(last.item.dateKey as string, last.item.id) : null,
+    };
+  }
+
+  /** One entry that passes the public filter and is dated on or before the viewer's day (today's included); else 404. */
+  async byId(id: number, timeZone: string | undefined): Promise<PublicFeatureView> {
+    const { day, signNow } = await this.clock(timeZone);
+    const where = and(publicFilter({ demo: this.config.demoPrincipal, day, bound: "onOrBefore" }), eq(editorialItems.id, id)) as SQL;
+    const [row] = await this.publicRows(where).limit(1);
+    if (!row) throw notFound();
+    return toPublicFeature(row.item, row.version, row.submission, this.config.cdn, signNow);
+  }
+
+  /** One database instant and the viewer's day from it. `signNow` is the instant floored to the hour: for signing only (A12). */
+  private async clock(timeZone: string | undefined): Promise<{ now: Date; day: string; signNow: Date }> {
     const zone = parseTimeZone(timeZone ?? "UTC");
     if (zone === undefined) throw new ApiError(400, "invalid_request", "timeZone must be an IANA time zone name such as Europe/London, not an offset.");
     const now = await databaseNow(this.database.db);
-    const day = viewerDay(zone, now);
-    const demo = this.config.demoPrincipal;
-    const rows = await this.database.db
-      .select({ item: editorialItems, version: mediaVersions })
+    return { now, day: viewerDay(zone, now), signNow: new Date(Math.floor(now.getTime() / 3_600_000) * 3_600_000) };
+  }
+
+  private publicRows(where: SQL) {
+    return this.database.db
+      .select({
+        item: editorialItems,
+        version: mediaVersions,
+        submission: { airport: mediaSubmissions.airport, publicName: mediaSubmissions.publicName, publicLink: mediaSubmissions.publicLink, instagram: instagramSql },
+      })
       .from(editorialItems)
       .innerJoin(mediaItems, eq(mediaItems.id, editorialItems.mediaId))
       .innerJoin(mediaVersions, and(eq(mediaVersions.mediaId, mediaItems.id), eq(mediaVersions.version, mediaItems.publishedVersion)))
-      .where(
-        and(
-          eq(editorialItems.kind, "plane-of-the-day"),
-          inArray(editorialItems.status, ["scheduled", "published"]),
-          lte(editorialItems.dateKey, day),
-          eq(mediaItems.state, "published"),
-          demo === undefined ? undefined : sql`${mediaItems.owner} <> ${demo}`,
-          sql`${mediaVersions.creditName} ~ '[^[:space:]]'`,
-        ),
-      )
-      .orderBy(desc(editorialItems.dateKey), desc(editorialItems.updatedAt), desc(editorialItems.id))
-      .limit(PUBLIC_FEATURE_LIMIT);
-    return { day, features: rows.map((r) => toPublicFeature(r.item, r.version, this.config.cdn, now)) };
+      .leftJoin(mediaSubmissions, eq(mediaSubmissions.mediaId, mediaItems.id))
+      .where(where);
   }
 
   /**
