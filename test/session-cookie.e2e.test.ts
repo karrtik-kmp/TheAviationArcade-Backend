@@ -427,9 +427,11 @@ describe("the allowlist is pinned", () => {
     "/v1/admin/accounts/",
     "/v1/admin/audit",
     "/v1/admin/content/",
+    "/v1/admin/economy", // T9, API 0.42.0: the read-only economy view
     "/v1/admin/editorial/",
     "/v1/admin/marketplace/",
     "/v1/admin/media",
+    "/v1/admin/players/", // T11/T12, API 0.43.0: staff rank and Pass grants
     "/v1/admin/role-requests",
     "/v1/admin/store/players/",
     "/v1/admin/store/products",
