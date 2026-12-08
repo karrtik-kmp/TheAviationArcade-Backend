@@ -149,7 +149,7 @@ describe("Identifier import: a fixture sheet", () => {
     expect((await items()).find((i) => i.id === "ai-a2")?.version).toBe(1);
   });
 
-  it("export round-trips: Id, Version, Level, answers, file, Status, Media Id; re-importing it is all unchanged; one cell is one update; a new id of the right shape is created", async () => {
+  it("export round-trips: Id, Version, Level, answers, file, Status, Media Id; re-importing it is all unchanged; one Level cell is one update; a new id of the right shape is created", async () => {
     await upload(fixture);
     const exported = await request(server)
       .get(`${BASE}/export`)
@@ -169,7 +169,7 @@ describe("Identifier import: a fixture sheet", () => {
     expect(same.body.import).toMatchObject({ created: 0, updated: 0, unchanged: 5, retired: 0 });
 
     const edited = sheet.map((r) => [...r]);
-    (edited[2] as TestCell[])[4] = "Boeing 747"; // ai-a2 Wrong Answer 1
+    (edited[2] as TestCell[])[2] = (edited[2] as TestCell[])[2] === "Chief Pilot" ? "Captain" : "Chief Pilot"; // ai-a2 Level (answers are client content)
     edited.push(["ai-a40", null, "Trainee", "Boeing 737", "Airbus A320", "Airbus A321", "Boeing 757", "ai-a40.jpg", "approved", null]);
     const res = await upload(await xlsx(edited));
     expect(res.status).toBe(201);

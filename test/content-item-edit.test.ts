@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diffItem, planImport } from "../src/content/import-plan.js";
+import { CLIENT_CONTENT_ONLY, diffItem, planImport } from "../src/content/import-plan.js";
 import type { ExistingItem } from "../src/content/import-plan.js";
 import { militaryMapping } from "../src/content/modules/military.js";
 import { readFirstSheet } from "../src/content/xlsx.js";
@@ -70,9 +70,10 @@ describe("edit diff and natural key through the planner", () => {
     expect(diffItem(stored, { rank: "trainee", data: { ...good } })).toEqual([]);
   });
 
-  it("a blank or retired-duplicate file name is an error issue", () => {
-    expect(plan({ ...good, sourceFile: "" }).issues.some((i) => i.level === "error" && i.message.includes("empty"))).toBe(true);
-    expect(plan({ ...good, sourceFile: "b.jpg" }).issues.some((i) => i.level === "error" && i.message.includes("mil-a2"))).toBe(true);
-    expect(plan({ ...good, answer: "New", sourceFile: "a.jpg" }).issues).toEqual([]);
+  it("any payload change, a blank or taken file name included, is a client_answer_not_editable error issue; the stored payload is none", () => {
+    for (const data of [{ ...good, sourceFile: "" }, { ...good, sourceFile: "b.jpg" }, { ...good, answer: "New" }]) {
+      expect(plan(data).issues).toEqual([{ row: 1, id: "mil-a1", level: "error", message: CLIENT_CONTENT_ONLY }]);
+    }
+    expect(plan({ ...good }).issues).toEqual([]);
   });
 });

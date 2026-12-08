@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ParsedRow, SheetKind } from "../src/content/content-module.js";
-import { canonicalJson, diffItem, planHash, planImport } from "../src/content/import-plan.js";
+import { CLIENT_CONTENT_ONLY, canonicalJson, diffItem, planHash, planImport } from "../src/content/import-plan.js";
 import type { ExistingItem } from "../src/content/import-plan.js";
 import { compareIds } from "../src/content/content-modules.js";
 import { aircraftIdentifierMapping } from "../src/content/modules/aircraft-identifier.js";
@@ -58,14 +58,23 @@ describe("planImport: admin export (Id column)", () => {
     expect(admin([row(1, "A1", undefined, "captain")], [stored(1)]).issues).toHaveLength(1);
   });
 
-  it("with a matching Version: update (with a field diff) when content differs, unchanged when it does not", () => {
-    const p = admin([row(1, "New", 1), row(2, "A2", 1)], [stored(1), stored(2)]);
+  it("with a matching Version: update (with a field diff) when the rank differs, unchanged when nothing does", () => {
+    const p = admin([row(1, "A1", 1, "captain"), row(2, "A2", 1)], [stored(1), stored(2)]);
+    expect(p.issues).toEqual([]);
     expect(p.rows).toMatchObject([
-      { id: "mil-a1", action: "update", expectedVersion: 1, diff: [{ field: "answer", from: "A1", to: "New" }] },
+      { id: "mil-a1", action: "update", expectedVersion: 1, diff: [{ field: "rank", from: "trainee", to: "captain" }] },
       { id: "mil-a2", action: "unchanged" },
     ]);
     expect(p.counts).toEqual({ created: 0, updated: 1, unchanged: 1, retired: 0 });
     expect(p.requiresConfirm).toBe(false); // admin exports keep the Version check instead
+  });
+
+  it("with a matching Version, a changed payload is a client_answer_not_editable row error, with or without a rank change (B4 / OI-10)", () => {
+    for (const edited of [row(1, "New", 1), row(1, "New", 1, "captain")]) {
+      const p = admin([edited, row(2, "A2", 1)], [stored(1), stored(2)]);
+      expect(p.issues).toEqual([{ row: 4, id: "mil-a1", level: "error", message: CLIENT_CONTENT_ONLY }]);
+      expect(p.rows.map((r) => [r.id, r.action])).toEqual([["mil-a2", "unchanged"]]);
+    }
   });
 
   it("with a stale Version, or a Version for an id that does not exist: conflict", () => {
@@ -113,10 +122,10 @@ describe("planImport: admin export natural keys and id sequence", () => {
     expect(admin([moved], [stored(1), stored(2)]).issues).toHaveLength(1);
   });
 
-  it("two rows of one file taking the same file name are both errors; swapping two names in one file is fine", () => {
+  it("two new rows of one file taking the same file name are both errors; renaming a stored item's file is client content", () => {
     const a = { ...row(1, "A1", 1), naturalKey: "f2.jpg", data: { ...data("A1", 1), sourceFile: "f2.jpg" } };
     const b = { ...row(2, "A2", 1), naturalKey: "f1.jpg", data: { ...data("A2", 2), sourceFile: "f1.jpg" } };
-    expect(admin([a, b], [stored(1), stored(2)]).issues).toEqual([]);
+    expect(admin([a, b], [stored(1), stored(2)]).issues.map((i) => i.message)).toEqual([CLIENT_CONTENT_ONLY, CLIENT_CONTENT_ONLY]);
     const c = { ...row(3), naturalKey: "f9.jpg", data: { ...data("A3", 3), sourceFile: "f9.jpg" } };
     const d = { ...row(4), naturalKey: "f9.jpg", data: { ...data("A4", 4), sourceFile: "f9.jpg" } };
     expect(admin([c, d]).issues.map((i) => i.row)).toEqual([6, 7]);
@@ -363,12 +372,12 @@ describe("planImport: keyIsId modules (Identifier: the id comes from the sheet)"
     ]);
   });
 
-  it("an admin export refuses an id of the wrong shape, and editing one item beside another on the same photo is not a conflict", () => {
+  it("an admin export refuses an id of the wrong shape, and a rank edit of one item beside another on the same photo is not a conflict", () => {
     const bad = iplan([{ ...irow("x", "N"), id: "ai-a-9" }], [], "admin_export");
     expect(bad.issues).toEqual([expect.objectContaining({ level: "error", id: "ai-a-9", message: expect.stringContaining("not a valid id") })]);
 
     const existing = [istored("ai-a11", "A", "ai-a11.jpg"), istored("ai-a11-2", "B", "ai-a11.jpg")];
-    const edit = iplan([{ ...irow("ai-a11", "Edited", "trainee", "ai-a11.jpg"), id: "ai-a11", version: 1 }], existing, "admin_export");
+    const edit = iplan([{ ...irow("ai-a11", "A", "captain", "ai-a11.jpg"), id: "ai-a11", version: 1 }], existing, "admin_export");
     expect(edit.issues).toEqual([]);
     expect(edit.rows[0]).toMatchObject({ id: "ai-a11", action: "update" });
   });

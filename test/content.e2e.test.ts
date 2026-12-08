@@ -103,6 +103,9 @@ async function exportedRows(): Promise<TestCell[][]> {
   return (await readFirstSheet(bytes)) as TestCell[][];
 }
 
+/** Another Level for an export row (column 2), so an edited export changes only the rank. */
+const otherLevel = (level: unknown) => (level === "Chief Pilot" ? "Captain" : "Chief Pilot");
+
 describe("staff gate", () => {
   const routes = [
     ["get", "/v1/admin/me"],
@@ -488,16 +491,25 @@ describe("export and round trip", () => {
     expect(replay.body.replayed).toBe(true);
     expect(replay.body.import.id).toBe(same.body.import.id);
 
-    // Edit one cell (Correct Answer of mil-a3) in the export and import: exactly one update.
+    // Editing an answer cell is refused (client content changes only through the client's sheet; B4 / OI-10).
+    const answerEdit = await exportedRows();
+    answerEdit[3]![3] = "Edited Answer";
+    const refused = await upload(await xlsx(answerEdit));
+    expect(refused.status).toBe(422);
+    expect(refused.body.error.code).toBe("import_invalid");
+    expect(refused.body.report).toEqual([expect.objectContaining({ row: 4, id: "mil-a3", level: "error", message: expect.stringContaining("client_answer_not_editable") })]);
+    expect((await sql.query("SELECT data->>'answer' AS a, version FROM content_items WHERE id = 'mil-a3'")).rows[0]).toEqual({ a: "Aircraft 3", version: 1 });
+
+    // Edit one cell (Level of mil-a3) in the export and import: exactly one update.
     const edited = await exportedRows();
     expect(edited[3]?.[0]).toBe("mil-a3");
-    edited[3]![3] = "Edited Answer";
+    edited[3]![2] = otherLevel(edited[3]![2]);
     const editedBytes = await xlsx(edited);
     const update = await upload(editedBytes);
     expect(update.status).toBe(201);
     expect(update.body.import).toMatchObject({ created: 0, updated: 1, unchanged: 30 });
     const item = (await request(server).get(ITEMS).set(staff)).body.items.find((i: { id: string }) => i.id === "mil-a3");
-    expect(item).toMatchObject({ version: 2, source: "admin", data: { answer: "Edited Answer" } });
+    expect(item).toMatchObject({ version: 2, source: "admin", data: { answer: "Aircraft 3" } });
     expect(await count("admin_audit")).toBe(3);
 
     // The new export carries Version 2 for that row and round-trips as all-unchanged again.
@@ -509,17 +521,14 @@ describe("export and round trip", () => {
     // A stale copy (Version 1 for mil-a3) with another edit is a conflict; the stored row is untouched.
     const stale = await exportedRows();
     stale[3]![1] = 1;
-    stale[3]![3] = "Stale Edit";
+    stale[3]![2] = otherLevel(stale[3]![2]);
     const conflict = await upload(await xlsx(stale));
     expect(conflict.status).toBe(422);
     expect(conflict.body.error.code).toBe("import_invalid");
     expect(conflict.body.report).toEqual([
       expect.objectContaining({ row: 4, id: "mil-a3", level: "conflict", message: expect.stringContaining("out of date") }),
     ]);
-    expect((await sql.query("SELECT data->>'answer' AS a, version FROM content_items WHERE id = 'mil-a3'")).rows[0]).toEqual({
-      a: "Edited Answer",
-      version: 2,
-    });
+    expect((await sql.query("SELECT rank, version FROM content_items WHERE id = 'mil-a3'")).rows[0]).toEqual({ rank: item.rank, version: 2 });
   });
 
   it("ASSUMPTION: replay applies only while the receipt is the module's latest import; the old export's bytes after later edits are planned (and conflict), never replayed", async () => {
@@ -533,7 +542,7 @@ describe("export and round trip", () => {
     expect((await upload(oldExport)).body.replayed).toBe(true);
 
     const edited = await exportedRows();
-    edited[2]![3] = "Changed";
+    edited[2]![2] = otherLevel(edited[2]![2]);
     expect((await upload(await xlsx(edited))).body.import.updated).toBe(1);
 
     // No longer the latest: the dry run and the apply both plan it, and the stale Version 1 is a conflict.
@@ -542,7 +551,7 @@ describe("export and round trip", () => {
       expect(again.status, query).toBe(422);
       expect(again.body.report).toEqual([expect.objectContaining({ id: "mil-a2", level: "conflict" })]);
     }
-    expect((await sql.query("SELECT data->>'answer' AS a FROM content_items WHERE id = 'mil-a2'")).rows[0].a).toBe("Changed");
+    expect((await sql.query("SELECT version FROM content_items WHERE id = 'mil-a2'")).rows[0].version).toBe(2);
   });
 
   it("re-importing earlier bytes that still plan cleanly refreshes their receipt and makes it the latest again", async () => {
@@ -561,18 +570,18 @@ describe("export and round trip", () => {
     expect(await count("admin_audit")).toBe(3);
   });
 
-  it("an Id-column file may not reuse another question's file name, blank one, or jump ahead in ids", async () => {
+  it("an Id-column file may not change a stored question's file name (client content), or jump ahead in ids", async () => {
     await upload(await clientSheet(3));
     const rows = await exportedRows();
     rows[2]![7] = rows[1]![7]!; // mil-a2 takes mil-a1's file name
     const clash = await upload(await xlsx(rows));
     expect(clash.status).toBe(422);
-    expect(clash.body.report).toEqual([expect.objectContaining({ row: 3, id: "mil-a2", level: "error", message: expect.stringContaining("already used by mil-a1") })]);
+    expect(clash.body.report).toEqual([expect.objectContaining({ row: 3, id: "mil-a2", level: "error", message: expect.stringContaining("client_answer_not_editable") })]);
 
     const blank = await exportedRows();
     blank[3]![7] = null;
     const blankReport = (await upload(await xlsx(blank))).body.report as { level: string }[];
-    expect(blankReport.filter((r) => r.level === "error")).toEqual([expect.objectContaining({ row: 4, id: "mil-a3", message: expect.stringContaining("File name is empty") })]);
+    expect(blankReport.filter((r) => r.level === "error")).toEqual([expect.objectContaining({ row: 4, id: "mil-a3", message: expect.stringContaining("client_answer_not_editable") })]);
 
     const jump = await exportedRows();
     jump.push(["mil-a900", null, ...clientRow(9)]);
@@ -799,13 +808,14 @@ describe("client sheet is authoritative", () => {
   it("admin-export creates and updates are source admin and need no confirm (the Version check guards them)", async () => {
     await upload(await clientSheet(3));
     const rows = await exportedRows();
-    rows[1]![3] = "Admin Edit";
+    const level = rows[1]![2];
+    rows[1]![2] = otherLevel(level);
     rows.push(["mil-a4", null, ...clientRow(9), null]);
     const bytes = await xlsx(rows);
     const plan = await planOf(bytes);
     expect(plan.counts).toEqual({ created: 1, updated: 1, unchanged: 2, retired: 0 });
     expect(plan.requiresConfirm).toBe(false);
-    expect(plan.rows[0].diff).toEqual([{ field: "answer", from: "Aircraft 1", to: "Admin Edit" }]);
+    expect(plan.rows[0].diff).toEqual([{ field: "rank", from: expect.any(String), to: otherLevel(level) === "Captain" ? "captain" : "chief-pilot" }]);
     expect((await upload(bytes)).status).toBe(201);
     const items = await itemMap();
     expect(items.get("mil-a1")).toMatchObject({ source: "admin", version: 2 });

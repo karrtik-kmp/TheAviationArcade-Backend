@@ -13,6 +13,9 @@ info:
     photographer credit, the Code Search board) and changes only through a sheet import. `rank` stays editable on this route, and
     retire, restore, the media link and the Military preparation keep their own routes. Sending the stored payload back (or no `data`)
     is still accepted, so a whole-item save that changes only the rank works. A malformed `data` is still 422 `import_invalid`.
+    **Also BREAKING for an admin-export upload (`POST /v1/admin/content/{module}/imports` with an `Id` column):** a versioned row
+    whose payload differs from the stored item is now a row error (message starting `client_answer_not_editable:`), so the upload is
+    422 `import_invalid` and nothing is written. Rank changes and new ids in an export are unchanged. A client sheet is unaffected.
 
     **Changelog 0.39.0 (Marketplace search).** Additive. `GET /v1/public/marketplace/products` takes an optional `q` (trimmed, at most
     100 characters): every whitespace-separated word must appear, case-insensitively and literally (`%`, `_` and `\` are not wildcards),
@@ -2597,7 +2600,9 @@ paths:
         export** has an `Id` column (our export, edited): the id is the identity; without a `Version` a new
         id is created, identical content is unchanged and different content is a conflict; with a `Version`
         the id must exist at exactly that version, then it is updated (version + 1, source `admin`) or
-        unchanged. It never retires anything, and its `Status` column is ignored. Any row error or conflict is
+        unchanged, but only its rank may change: a row whose payload differs from the stored one (answers, file name,
+        photographer, Code Search board) is a row error whose message starts `client_answer_not_editable:`, because
+        client content changes only through the client's sheet (API 0.40.0). It never retires anything, and its `Status` column is ignored. Any row error or conflict is
         422 `import_invalid` with a row `report`, and nothing is written.
 
         `dryRun=true` returns the plan (200: counts, per-row actions, a field-level `diff` for each updated

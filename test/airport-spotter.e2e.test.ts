@@ -115,7 +115,7 @@ describe.skipIf(!haveSheet)("Airport Spotter import of the client's real sheet",
     expect(again.body.import).toMatchObject({ created: 0, updated: 0, unchanged: 45, retired: 0 });
   });
 
-  it("export round-trips: the export re-imports as all unchanged, and one edited cell is one update", async () => {
+  it("export round-trips: the export re-imports as all unchanged, an edited answer cell is refused, and an edited level is one update", async () => {
     await upload(stripped);
     const bytes = await exportBytes();
     const sheet = (await readFirstSheet(bytes)) as TestCell[][];
@@ -125,12 +125,19 @@ describe.skipIf(!haveSheet)("Airport Spotter import of the client's real sheet",
     const same = await upload(bytes);
     expect(same.body.import).toMatchObject({ created: 0, updated: 0, unchanged: 45 });
 
+    // An answer cell is client content: refused (B4 / OI-10).
+    const answer = sheet.map((r) => [...r]);
+    (answer[2] as TestCell[])[4] = "OAK"; // apt-a2 Wrong Airport 1
+    const refused = await upload(await xlsx(answer));
+    expect(refused.status).toBe(422);
+    expect(refused.body.report).toEqual([expect.objectContaining({ id: "apt-a2", message: expect.stringContaining("client_answer_not_editable") })]);
+
     const edited = sheet.map((r) => [...r]);
-    (edited[2] as TestCell[])[4] = "OAK"; // apt-a2 Wrong Airport 1
+    (edited[2] as TestCell[])[2] = (edited[2] as TestCell[])[2] === "Chief Pilot" ? "Captain" : "Chief Pilot"; // apt-a2 LEVEL
     const res = await upload(await xlsx(edited));
     expect(res.status).toBe(201);
     expect(res.body.import).toMatchObject({ created: 0, updated: 1, unchanged: 44 });
-    expect((await sql.query("SELECT data FROM content_items WHERE module = $1 AND id = 'apt-a2'", [MODULE])).rows[0].data.wrong[0]).toBe("OAK");
+    expect((await sql.query("SELECT version FROM content_items WHERE module = $1 AND id = 'apt-a2'", [MODULE])).rows[0].version).toBe(2);
   });
 
   it("staff edit route: PATCH an airport item's rank; a bad code or an answer change is 422 and nothing changes", async () => {

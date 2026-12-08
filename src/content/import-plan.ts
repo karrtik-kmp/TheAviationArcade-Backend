@@ -74,6 +74,8 @@ export function diffItem(stored: { rank: string; data: unknown }, incoming: { ra
 }
 
 const CONFLICT_HINT = "export, edit and re-import";
+export const CLIENT_CONTENT_ONLY =
+  "client_answer_not_editable: answers and other client content change only through the client's sheet; an edited export may change the rank only.";
 
 export type PlanOptions = {
   kind: SheetKind;
@@ -100,8 +102,8 @@ export type PlanOptions = {
  *
  * Admin export (Id column: our export, edited): the Id is the identity.
  * - No Version: create if the id is new; unchanged if identical; otherwise a conflict.
- * - With Version: the id must exist and the version must equal the stored one; then update if it differs,
- *   else unchanged. Anything else is a conflict. Never retires; stored items absent from the file are untouched.
+ * - With Version: the id must exist and the version must equal the stored one; then update if only the rank differs,
+ *   unchanged if nothing does, and an error if the payload differs (client content; B4 / OI-10). Anything else is a conflict. Never retires; stored items absent from the file are untouched.
  * - A repeated id is an error.
  */
 export function planImport(parsed: readonly ParsedRow[], existing: ReadonlyMap<string, ExistingItem>, options: PlanOptions): ImportPlan {
@@ -176,6 +178,9 @@ export function planImport(parsed: readonly ParsedRow[], existing: ReadonlyMap<s
         });
       } else if (same) {
         rows.push({ ...base, action: "unchanged", expectedVersion: stored.version });
+      } else if (canonicalJson(stored.data) !== canonicalJson(item.data)) {
+        // The payload is client content: it changes only through the client's own sheet (ruling 12-01 B4 / OI-10, API 0.40.0).
+        issues.push({ row: item.row, id, level: "error", message: CLIENT_CONTENT_ONLY });
       } else {
         rows.push({ ...base, action: "update", expectedVersion: stored.version, diff: diffItem(stored, item) });
       }
