@@ -157,6 +157,15 @@ describe("rate limiting", () => {
     expect((await request(trusted).get("/v1/test/public").set("X-Forwarded-For", "203.0.113.2")).status).toBe(200);
     expect((await request(trusted).get("/v1/test/public").set("X-Forwarded-For", "203.0.113.2")).status).toBe(429);
   });
+
+  it("TRUST_PROXY=1: the website's server reads from loopback are keyed on the visitor it forwards, so visitors never share a bucket (audit 2026-12-08 finding 4)", async () => {
+    const server = await buildApp({ RATE_LIMIT_PUBLIC_PER_MIN: "1" }, 1);
+    const visitor = (ip: string) => request(server).get("/v1/test/public").set("X-Forwarded-For", ip);
+    expect((await visitor("198.51.100.7")).status).toBe(200);
+    expect((await visitor("198.51.100.7")).status).toBe(429); // that visitor's own bucket is full
+    expect((await visitor("198.51.100.8")).status).toBe(200); // another visitor is not affected
+    expect((await request(server).get("/v1/test/public")).status).toBe(200); // nor the loopback peer itself (no header)
+  });
 });
 
 describe("client version gate", () => {
