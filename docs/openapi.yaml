@@ -1,10 +1,30 @@
 openapi: 3.1.0
 info:
   title: Airplane Games backend API
-  version: 0.42.0
+  version: 0.43.0
   description: |
     Contract for the Unity client. The code is the source of truth; `test/openapi.e2e.test.ts` fails when
     this file and the code drift (routes, error codes, enums, sample responses).
+
+    **Changelog 0.43.0 (staff grants; docs/plans/staff-grants.md; migration 0038; rows AD-USR-02, AD-USR-05, OI-25).** Additive. Two
+    staff-only routes, each an append-only grant with a required reason, run under the player lock, one `players.version` bump and one
+    audit row naming the staff member: `POST /v1/admin/players/{principal}/grants/rank` and `POST /v1/admin/players/{principal}/grants/pass`
+    (new schemas `RankGrantRequest`, `RankGrantResult`, `PassGrantRequest`, `PassGrantResult`). **Rank = Status Points:** a rank grant
+    credits Status Points up to the target rank's threshold (`statusPointsGranted` = threshold minus the current Status Points); the
+    Certified Rank stays derived from the total, and Rounds, counters, Cards, Field Awards, the Logbook and the Active Rank are untouched.
+    `trainee` is not grantable; a guest may be granted a rank. **A Pass grant is an absolute end (`endsAt`):** it must be in the future
+    and later than the Pass the player holds, so a grant never shortens a paid window and a replay cannot stack (409). There is no
+    maximum horizon. **`firstClassUntil` = GREATEST(store subscriptions, staff grants)** from now on (null when neither exists), and a
+    later store purchase keeps a longer grant. There is still one window per player, and `GET /v1/me/entitlements` and
+    `GET /v1/admin/store/players/{principal}/entitlements` keep their shape: `productId` is null when only a grant holds the window.
+    A guest target for a Pass grant is 409 new code `grant_target_guest` (not `account_required`, which means the CALLER must link an
+    account). **New error codes:** `rank_not_higher`, `pass_not_extended`, `grant_target_guest` (409) and `reason_required`,
+    `reason_invalid`, `end_date_required`, `end_date_not_future` (422); a missing field is 422, not 400. **Cookie sessions:** both
+    routes accept the Admin's session cookie as every admin write does; an admin cookie is at most 24 h old, an older one is 403
+    `forbidden`. **New audit actions** `rank_grant` and `pass_grant` (`AuditEvent.action`); their `detail` holds ids, ranks, the Status
+    Points delta, `endsAt`, `previousUntil`, `firstClassUntil` and `reasonLength`, never the reason text. **For the Admin (T13):** parse
+    the new `AuditEvent.action` values and the seven codes before re-vendoring; there is no revoke route (out of scope), and no
+    `Idempotency-Key` (a replay is 409). A grant is final once written.
 
     **Changelog 0.42.0 (economy settings read; OI-09).** Additive. New admin-only route `GET /v1/admin/economy` (read only, no query
     parameters, exempt from the client version gate) and schema `EconomySettings`, built from the rule constants.
@@ -1827,7 +1847,7 @@ paths:
         `obfuscatedExternalAccountId` (and later the ad network's user id). It is random, created on the first read (every later read
         returns the same value), and never derived from the Firebase uid. `firstClassPass` is true while `firstClassUntil` is in the
         future on the database clock (`evaluatedAt`, the same instant `Progress` uses); `productId` is the product of the subscription
-        that sets `firstClassUntil` (null without a Pass). Reads do not bump `progress.version`.
+        that sets `firstClassUntil` (null without a Pass, and null while only a staff grant holds the window, 0.43.0). `firstClassUntil` is the greater of the latest store subscription end and the latest staff Pass grant end. Reads do not bump `progress.version`.
       parameters:
         - $ref: "#/components/parameters/XClientVersion"
       responses:
@@ -2138,7 +2158,7 @@ paths:
       description: |
         Admin only; read only, from one consistent snapshot. Unlike `GET /v1/me/entitlements` this never creates the player's commerce token and never
         returns it (`hasStoreAccount` says whether the player has ever read theirs). `firstClassPass` is true while `firstClassUntil` is in the future
-        on the database clock (`evaluatedAt`); `productId` is the product of the subscription that sets it. `subscriptions` lists every Pass chain
+        on the database clock (`evaluatedAt`); `productId` is the product of the subscription that sets it (null while only a staff Pass grant holds the window, 0.43.0). `subscriptions` lists every Pass chain
         (any status), ordered by `expiresAt` descending, then original reference, then `store` (a total order). A Google chain shows only a fingerprint of its first purchase token. 404 `player_not_found` for an unknown
         player; 400 for a malformed principal or any query parameter. Exempt from the client version gate.
       parameters:
@@ -2338,6 +2358,139 @@ paths:
         "400": { $ref: "#/components/responses/InvalidRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/players/{principal}/grants/rank:
+    post:
+      tags: [admin]
+      operationId: grantPlayerRank
+      summary: Grant a rank (credits Status Points up to its threshold)
+      description: |
+        Admin only. Credits the player exactly the Status Points that bring the lifetime total to the target rank's threshold
+        (`statusPointsGranted` = threshold minus the current total); the Certified Rank is then derived from the total as ever. Rounds,
+        counters, Cards, Field Awards, the Logbook and the Active Rank are untouched, and no promotion is announced: the next Round
+        reports its own `promotedFrom` from the total it finds. `trainee` is not grantable. A guest may be granted a rank. Append-only:
+        one `rank_grants` row, one audit row (action `rank_grant`, `detail`: grantId, fromRank, toRank, spDelta, `reasonLength`; never the
+        reason text), `version` + 1 on `Progress`. A player already at or above the target is 409 `rank_not_higher` with nothing
+        written and no version bump, which also makes a replay safe. No `Idempotency-Key`. Accepts the Admin's session cookie (at most
+        24 h old). Exempt from the client version gate.
+
+        **Order of refusals** (the first that applies wins): 401 no token or an unusable one; 403 not an active admin; 400 `invalid_request`
+        (unknown key, wrong type, `rank` not one of the four, malformed `principal`); 422 `reason_required` (missing or blank after trim),
+        then 422 `reason_invalid` (over 500 characters); then, under the player lock, 404 `player_not_found`; then 409 `rank_not_higher`.
+        So an unknown player with a bad reason is 422.
+      parameters:
+        - $ref: "#/components/parameters/AccountPrincipal"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RankGrantRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      responses:
+        "200":
+          description: The grant, and the player's state after it. Answers 200, not 201.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RankGrantResult" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/GrantPlayerNotFound" }
+        "409":
+          description: "`rank_not_higher`: the player's Status Points are already at or above the target rank's threshold. Nothing was written."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [rank_not_higher]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: |
+            `reason_required`: `reason` is missing or blank. `reason_invalid`: `reason` is over 500 characters after trim. Nothing was
+            written.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [reason_required, reason_invalid]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/players/{principal}/grants/pass:
+    post:
+      tags: [admin, store]
+      operationId: grantPlayerPass
+      summary: Grant a First Class Pass until an absolute date
+      description: |
+        Admin only. Sets the player's First Class window to end at `endsAt`. A Pass grant is an absolute end and never shortens a paid
+        window: `endsAt` must be after now and, when the player holds a Pass that is still running, after its `firstClassUntil`. From
+        then on `firstClassUntil` = GREATEST(the latest active or grace store subscription end, the latest grant end), so a later store
+        purchase keeps a longer grant and a longer paid purchase takes over. There is one window per player: `GET /v1/me/entitlements`
+        keeps its shape and its `productId` is null while only a grant holds the window. There is no maximum horizon, and no revoke route
+        (out of scope). Append-only: one `pass_grants` row, one audit row (action `pass_grant`, `detail`: grantId, endsAt, previousUntil,
+        firstClassUntil, `reasonLength`; never the reason text), `version` + 1 on `Progress`. A replay or a shorter `endsAt` is 409
+        `pass_not_extended`. No `Idempotency-Key`. Accepts the Admin's session cookie (at most 24 h old). Exempt from the client version gate.
+
+        **Order of refusals** (the first that applies wins): 401 no token or an unusable one; 403 not an active admin; 400 `invalid_request`
+        (unknown key, wrong type, `endsAt` not ISO-8601 with an offset, malformed `principal`); 422 `end_date_required` (missing `endsAt`),
+        then 422 `reason_required`, then 422 `reason_invalid`; then, under the player lock: 404 `player_not_found`, then 422
+        `end_date_not_future` (`endsAt` is not after the database clock), then 409 `grant_target_guest` (the player is a Firebase
+        Anonymous guest), then 409 `pass_not_extended`. So an unknown player with a bad reason is 422, and a past `endsAt` on a guest is 422.
+      parameters:
+        - $ref: "#/components/parameters/AccountPrincipal"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PassGrantRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      responses:
+        "200":
+          description: The grant, and the player's window after it. Answers 200, not 201.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PassGrantResult" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/GrantPlayerNotFound" }
+        "409":
+          description: |
+            `grant_target_guest`: the player is a Firebase Anonymous guest (guests cannot hold a Pass; a linked guest stays refused until it
+            signs in again). `pass_not_extended`: `endsAt` is not after the Pass the player already holds. Nothing was written.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [grant_target_guest, pass_not_extended]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: |
+            `end_date_required`: `endsAt` is missing. `end_date_not_future`: `endsAt` is not after now. `reason_required`: `reason` is
+            missing or blank. `reason_invalid`: `reason` is over 500 characters after trim. Nothing was written.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [end_date_required, end_date_not_future, reason_required, reason_invalid]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
 
@@ -5792,6 +5945,15 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
+    GrantPlayerNotFound:
+      description: "`player_not_found`: no player with that principal. Nothing was written."
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+        Cache-Control: { $ref: "#/components/headers/NoStore" }
+      x-error-codes: [player_not_found]
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
     AccountRequired:
       description: |
         The caller is a Firebase Anonymous guest (0.34.0). Guests cannot buy or submit photos: link the account (email/password or
@@ -6129,12 +6291,59 @@ components:
                 - callsign_change_too_soon
                 - family_exists
                 - client_answer_not_editable
+                - rank_not_higher
+                - pass_not_extended
+                - grant_target_guest
+                - reason_required
+                - reason_invalid
+                - end_date_required
+                - end_date_not_future
             message:
               type: string
               description: For logs, not for display or logic.
             requestId:
               type: string
               description: Same value as the `X-Request-Id` header.
+    RankGrantRequest:
+      type: object
+      additionalProperties: false
+      required: [rank, reason]
+      description: Strict. A missing `rank` or an unknown key is 400; a missing or blank `reason` is 422 `reason_required` (not 400).
+      properties:
+        rank: { type: string, enum: [first-officer, captain, check-airman, chief-pilot], description: "The rank to grant: every rank above `trainee`. The player's Status Points are credited up to its threshold." }
+        reason: { type: string, minLength: 1, maxLength: 500, description: Why staff grants it. Trimmed, 1 to 500 characters (code points). Kept in the grant row, never in the audit row. }
+    RankGrantResult:
+      type: object
+      additionalProperties: false
+      required: [grantId, principal, fromRank, toRank, statusPointsGranted, statusPoints, version, createdAt]
+      properties:
+        grantId: { type: integer, minimum: 1, description: The `rank_grants` row id. }
+        principal: { type: string, description: "The granted player, `firebase:<projectId>:<uid>`." }
+        fromRank: { $ref: "#/components/schemas/Rank", description: The Certified Rank before the grant. }
+        toRank: { $ref: "#/components/schemas/Rank", description: The rank asked for (the Certified Rank after the grant). }
+        statusPointsGranted: { type: integer, minimum: 1, description: The Status Points credited, the target threshold minus the total before. }
+        statusPoints: { type: integer, minimum: 0, description: The lifetime Status Points after the grant (the target's threshold). }
+        version: { type: integer, minimum: 1, description: "`Progress.version` after the grant (one more than before)." }
+        createdAt: { type: string, format: date-time, description: The database clock at the grant. }
+    PassGrantRequest:
+      type: object
+      additionalProperties: false
+      required: [endsAt, reason]
+      description: Strict. A malformed `endsAt` or an unknown key is 400; a missing `endsAt` is 422 `end_date_required` and a missing or blank `reason` is 422 `reason_required` (not 400).
+      properties:
+        endsAt: { type: string, format: date-time, description: "Absolute end of the First Class window, ISO-8601 with an offset (`Z` or `+hh:mm`). Must be after now and after the Pass the player still holds. No maximum." }
+        reason: { type: string, minLength: 1, maxLength: 500, description: Why staff grants it. Trimmed, 1 to 500 characters (code points). Kept in the grant row, never in the audit row. }
+    PassGrantResult:
+      type: object
+      additionalProperties: false
+      required: [grantId, principal, firstClassUntil, previousUntil, version, createdAt]
+      properties:
+        grantId: { type: integer, minimum: 1, description: The `pass_grants` row id. }
+        principal: { type: string, description: "The granted player, `firebase:<projectId>:<uid>`." }
+        firstClassUntil: { type: [string, "null"], format: date-time, description: The player's window end after the grant, GREATEST(subscriptions, grants); equals `endsAt` because the grant was refused unless later than the old end. }
+        previousUntil: { type: [string, "null"], format: date-time, description: "`firstClassUntil` before the grant (may be in the past); null if the player never had a Pass." }
+        version: { type: integer, minimum: 1, description: "`Progress.version` after the grant (one more than before)." }
+        createdAt: { type: string, format: date-time, description: The database clock at the grant. }
     AdminMe:
       type: object
       additionalProperties: false
@@ -6157,7 +6366,7 @@ components:
         action:
           type: string
           description: One of the audit actions; the list is pinned to `ADMIN_AUDIT_ACTIONS` by a test.
-          enum: [content_import, content_publish, content_edit, content_retire, content_restore, role_request, role_approve, role_reject, role_grant, role_revoke, role_block, role_unblock, role_email_edit, media_upload, media_version, media_edit, media_publish, media_withdraw, content_media_link, media_rights, media_import, store_product_create, store_product_edit, store_product_retire, store_product_restore, editorial_create, editorial_save, content_prepare, release_create, release_activate, release_restore, media_review, role_self_activate, refresh_reuse, marketplace_import, marketplace_edit]
+          enum: [content_import, content_publish, content_edit, content_retire, content_restore, role_request, role_approve, role_reject, role_grant, role_revoke, role_block, role_unblock, role_email_edit, media_upload, media_version, media_edit, media_publish, media_withdraw, content_media_link, media_rights, media_import, store_product_create, store_product_edit, store_product_retire, store_product_restore, editorial_create, editorial_save, content_prepare, release_create, release_activate, release_restore, media_review, role_self_activate, refresh_reuse, marketplace_import, marketplace_edit, rank_grant, pass_grant]
         actor: { type: string, description: "The stored actor string as-is: `firebase:<project>:<uid>`, `operator:<os user>`, `system:signup`, `system:self-serve-0031` or `system:admin-refresh` (the Admin's refresh store, action `refresh_reuse`, entity = the principal, detail `{ familyId }`). Never an email or a name." }
         detail:
           type: object
@@ -7450,7 +7659,7 @@ components:
         firstClassUntil: { type: [string, "null"], format: date-time }
         productId:
           oneOf: [{ $ref: "#/components/schemas/StoreProductId" }, { type: "null" }]
-          description: The Pass product that sets `firstClassUntil` while `firstClassPass` is true; null whenever `firstClassPass` is false, a lapsed Pass included.
+          description: The Pass product that sets `firstClassUntil` while `firstClassPass` is true; null whenever `firstClassPass` is false, a lapsed Pass included, and null while only a staff Pass grant (0.43.0) holds the window.
         evaluatedAt: { type: string, format: date-time, description: The database clock at the instant this view was built. }
 
     StaffStoreGrant:
@@ -7542,7 +7751,7 @@ components:
         firstClassUntil: { type: [string, "null"], format: date-time }
         productId:
           oneOf: [{ $ref: "#/components/schemas/StoreProductId" }, { type: "null" }]
-          description: The Pass product that sets `firstClassUntil` while `firstClassPass` is true; null whenever `firstClassPass` is false, a lapsed Pass included.
+          description: The Pass product that sets `firstClassUntil` while `firstClassPass` is true; null whenever `firstClassPass` is false, a lapsed Pass included, and null while only a staff Pass grant (0.43.0) holds the window.
         evaluatedAt: { type: string, format: date-time }
         hasStoreAccount: { type: boolean, description: Whether the player has ever read their own entitlements (their commerce token exists). }
         subscriptions:

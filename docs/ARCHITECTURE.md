@@ -410,6 +410,14 @@ remain the target design.
   once used it stays. Implies a boost is held as an unused item and applied when the player uses it, so
   "Certified Rank never drops" holds. (Interpretation of "used" to confirm when the boost slice starts.)
 
+**Staff grants (planned, in progress; plan [staff-grants](plans/staff-grants.md), API 0.43.0, migration 0038).** Two staff-only
+routes under `/v1/admin/players/{principal}/grants/` write append-only rows, `rank_grants` and `pass_grants`, each with a required
+reason. A rank grant credits Status Points up to the target rank's threshold; rank stays derived from Status Points, never stored.
+A Pass grant is an absolute end date (`endsAt`). `players.first_class_until = GREATEST(subscriptions, grants)`, so a later purchase
+keeps a grant. Both routes write through `PlayerBalance.update` (the lock, the version bump and one `admin_audit` row naming the
+staff member); `pass_grants` is written from `src/purchases/pass-grant.ts` inside it. The audit row never holds the reason text, only
+ids, ranks, the delta, `endsAt` and the reason length. Revocation is out of scope.
+
 ## Unity Gaming Services (revised 2026-10-28, user)
 
 **Decision (2026-10-28, binding; reverses the 2026-10-27 "UGS keeps no copy" ruling).** UGS is the first support path for

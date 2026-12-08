@@ -1,6 +1,6 @@
-import { and, eq, inArray, max, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { Tx } from "../database/database.module.js";
-import { storeClaims, storeSubscriptions, storeTransactions } from "../db/schema.js";
+import { passGrants, players, storeClaims, storeSubscriptions, storeTransactions } from "../db/schema.js";
 import type { StoreTransactionRow } from "../db/schema.js";
 import type { StoreClaimKind, StoreName } from "../db/enums.js";
 import type { StoreProduct } from "../store/catalog.js";
@@ -134,11 +134,19 @@ export async function claimSubscription(
   return rememberClaim(tx, transaction.store, "subscription", transaction.originalRef, now);
 }
 
-/** The player's First Class expiry: the latest `expires_at` over their `active` and `grace` subscriptions, or null. */
+/**
+ * The player's First Class expiry: the greater of the latest `expires_at` over their `active` and `grace` subscriptions and the latest
+ * staff grant `ends_at` (docs/plans/staff-grants.md B7). GREATEST skips a null side, so either may be absent; both absent is null.
+ */
 export async function recomputeFirstClassUntil(tx: Tx, playerId: string): Promise<Date | null> {
   const [row] = await tx
-    .select({ until: max(storeSubscriptions.expiresAt) })
-    .from(storeSubscriptions)
-    .where(and(eq(storeSubscriptions.playerId, playerId), inArray(storeSubscriptions.status, ["active", "grace"])));
-  return row?.until ?? null;
+    .select({
+      until: sql`GREATEST(
+        (SELECT max(${storeSubscriptions.expiresAt}) FROM ${storeSubscriptions}
+          WHERE ${storeSubscriptions.playerId} = ${playerId} AND ${storeSubscriptions.status} IN ('active', 'grace')),
+        (SELECT max(${passGrants.endsAt}) FROM ${passGrants} WHERE ${passGrants.playerId} = ${playerId}))`.mapWith(storeSubscriptions.expiresAt),
+    })
+    .from(players)
+    .where(eq(players.id, playerId));
+  return (row?.until as Date | null | undefined) ?? null;
 }

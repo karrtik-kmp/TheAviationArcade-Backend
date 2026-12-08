@@ -538,6 +538,88 @@ describe("openapi contract: real responses validate against the spec", () => {
     rejects("EconomySettings", { ...economy.body, format: "economy.v2" });
   });
 
+  it("staff grants (0.43.0): both 200 bodies and every refusal validate against the spec", async () => {
+    const staff = { Authorization: `Bearer ${emulatorToken("staff")}` };
+    const mk = async () => {
+      const id = `spec-grant-${randomUUID()}`;
+      expect((await request(server).put("/v1/me").set({ Authorization: `Bearer ${emulatorToken(id)}` })).status).toBe(201);
+      return `firebase:demo-airplane-games:${id}`;
+    };
+    const url = (principal: string, kind: "rank" | "pass") => `/v1/admin/players/${encodeURIComponent(principal)}/grants/${kind}`;
+    const error = (res: { status: number; body: unknown }, status: number, code: string) => {
+      expect(res.status).toBe(status);
+      check("Error", res.body);
+      expect((res.body as { error: { code: string } }).error.code).toBe(code);
+    };
+    const target = await mk();
+    const guest = await mk();
+    await sql.query("UPDATE players SET anonymous_since = now() WHERE id = $1", [guest]);
+    const future = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+
+    const rank = await request(server).post(url(target, "rank")).set(staff).send({ rank: "captain", reason: "Tournament winner" });
+    expect(rank.status).toBe(200);
+    check("RankGrantResult", rank.body);
+    expect(rank.body).toMatchObject({ principal: target, fromRank: "trainee", toRank: "captain", statusPointsGranted: 50000, statusPoints: 50000 });
+    error(await request(server).post(url(target, "rank")).set(staff).send({ rank: "captain", reason: "Again" }), 409, "rank_not_higher");
+    error(await request(server).post(url(target, "rank")).set(staff).send({ rank: "captain" }), 422, "reason_required");
+    error(await request(server).post(url(target, "rank")).set(staff).send({ rank: "captain", reason: "x".repeat(501) }), 422, "reason_invalid");
+    error(await request(server).post(url(target, "rank")).set(staff).send({ rank: "trainee", reason: "No" }), 400, "invalid_request");
+    error(await request(server).post(url(target, "rank")).set(staff).send({ rank: "captain", reason: "No", extra: 1 }), 400, "invalid_request");
+    // Precedence: an unknown player with a bad reason is 422, with a good one 404.
+    const nobody = `firebase:demo-airplane-games:nobody-${randomUUID()}`;
+    error(await request(server).post(url(nobody, "rank")).set(staff).send({ rank: "captain" }), 422, "reason_required");
+    error(await request(server).post(url(nobody, "rank")).set(staff).send({ rank: "captain", reason: "Ok" }), 404, "player_not_found");
+    const rankGuest = await request(server).post(url(guest, "rank")).set(staff).send({ rank: "first-officer", reason: "Guest ok" });
+    expect(rankGuest.status).toBe(200);
+    check("RankGrantResult", rankGuest.body);
+
+    const endsAt = future(30);
+    const pass = await request(server).post(url(target, "pass")).set(staff).send({ endsAt, reason: "Press trip" });
+    expect(pass.status).toBe(200);
+    check("PassGrantResult", pass.body);
+    expect(pass.body).toMatchObject({ principal: target, firstClassUntil: endsAt, previousUntil: null });
+    error(await request(server).post(url(target, "pass")).set(staff).send({ endsAt, reason: "Replay" }), 409, "pass_not_extended");
+    error(await request(server).post(url(target, "pass")).set(staff).send({ reason: "No date" }), 422, "end_date_required");
+    error(await request(server).post(url(target, "pass")).set(staff).send({ endsAt: future(60) }), 422, "reason_required");
+    error(await request(server).post(url(target, "pass")).set(staff).send({ endsAt: future(60), reason: " " }), 422, "reason_required");
+    error(await request(server).post(url(target, "pass")).set(staff).send({ endsAt: future(60), reason: "x".repeat(501) }), 422, "reason_invalid");
+    error(await request(server).post(url(target, "pass")).set(staff).send({ endsAt: future(-1), reason: "Past" }), 422, "end_date_not_future");
+    error(await request(server).post(url(target, "pass")).set(staff).send({ endsAt: "2030-01-01", reason: "No offset" }), 400, "invalid_request");
+    error(await request(server).post(url(guest, "pass")).set(staff).send({ endsAt: future(30), reason: "Guest" }), 409, "grant_target_guest");
+    // A past endsAt is judged before the guest refusal.
+    error(await request(server).post(url(guest, "pass")).set(staff).send({ endsAt: future(-1), reason: "Past guest" }), 422, "end_date_not_future");
+    error(await request(server).post(url(nobody, "pass")).set(staff).send({ endsAt: future(30), reason: "Ok" }), 404, "player_not_found");
+    error(await request(server).post(url(nobody, "pass")).set(staff).send({ endsAt: future(30) }), 422, "reason_required");
+
+    for (const kind of ["rank", "pass"] as const) {
+      error(await request(server).post(url(target, kind)).send({}), 401, "unauthorized");
+      error(await request(server).post(url(target, kind)).set(auth).send({}), 403, "forbidden");
+    }
+    const entitlements = await request(server)
+      .get(`/v1/admin/store/players/${encodeURIComponent(target)}/entitlements`)
+      .set(staff);
+    expect(entitlements.status).toBe(200);
+    check("StaffEntitlements", entitlements.body);
+    expect(entitlements.body).toMatchObject({ firstClassPass: true, firstClassUntil: endsAt, productId: null });
+
+    const audit = await request(server).get("/v1/admin/audit").set(staff);
+    check("AuditEventList", audit.body);
+    expect(audit.body.events.map((e: { action: string }) => e.action)).toEqual(expect.arrayContaining(["rank_grant", "pass_grant"]));
+    rejects("RankGrantResult", { ...rank.body, extra: 1 });
+    rejects("PassGrantResult", { ...pass.body, extra: 1 });
+    for (const [schema, body, ok] of [
+      ["RankGrantRequest", { rank: "captain", reason: "r" }, true],
+      ["RankGrantRequest", { rank: "trainee", reason: "r" }, false],
+      ["RankGrantRequest", { rank: "captain", reason: "r", extra: 1 }, false],
+      ["PassGrantRequest", { endsAt, reason: "r" }, true],
+      ["PassGrantRequest", { endsAt, reason: "x".repeat(501) }, false],
+      ["PassGrantRequest", { endsAt, reason: "r", extra: 1 }, false],
+    ] as const) {
+      const validate = ajv.compile({ $ref: `spec#/components/schemas/${schema}` });
+      expect(validate(body), `${schema} ${JSON.stringify(body)}`).toBe(ok);
+    }
+  });
+
   it("Code Search Trip open (0.31.0): a dealt open and its replay validate, another module carries no codeSearchBoards, a stripped board is refused", async () => {
     const records = loadSampleRecords();
     expect(records, "test/fixtures/code-search-sample.json is missing").toBeDefined();

@@ -685,7 +685,8 @@ describe("authorization header and global guard", () => {
     // 0.38.0 adds the Marketplace: four admin routes (401) and three public reads (categories 200; products without a query 200 since 0.39.0 (every published product); a product by the literal ":idOrSlug" 404).
     // 0.41.0 adds two public Plane of the Day reads: the archive (200 without a query) and by-id (the literal ":id" is a malformed id: 400).
     // 0.42.0 adds the admin economy read (401 without a token).
-    expect(routes.length).toBe(89);
+    // 0.43.0 adds the two staff grant routes, rank and Pass (both 401 without a token).
+    expect(routes.length).toBe(91);
     for (const { method, path } of routes) {
       const concrete = path.replace(":roundId", randomUUID()).replace(":tripId", randomUUID()).replace(":module", "aircraft-identifier-military").replace(":name", "field-awards").replace(":version", "1").replace(":principal", "firebase:demo-airplane-games:x").replace(":role", "admin");
       const response = await send(method, concrete, {});

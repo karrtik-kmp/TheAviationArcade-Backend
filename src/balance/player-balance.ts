@@ -24,7 +24,7 @@ export type BalanceChange = {
   statusPoints?: number;
   /** Absolute value. */
   perfectStreak?: number;
-  /** Absolute value. Reserved for the First Class Pass purchase (C4). */
+  /** Absolute value: the recompute after a Pass purchase or a staff Pass grant (greater of subscription end and grant end). */
   firstClassUntil?: Date | null;
 };
 
