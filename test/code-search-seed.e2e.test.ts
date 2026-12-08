@@ -9,7 +9,6 @@ import { ContentItemEditService } from "../src/content/content-item-edit.service
 import { ContentService } from "../src/content/content.service.js";
 import { acquireRunLock } from "../src/content/demo-seed.js";
 import { ContentDocumentsService } from "../src/content/documents/content-documents.service.js";
-import { codeSearchMapping } from "../src/content/modules/code-search.js";
 import { DatabaseService } from "../src/database/database.module.js";
 import { MemoryBlobStore } from "../src/storage/memory-blob-store.js";
 import { UnavailableBlobStore } from "../src/storage/unavailable-blob-store.js";
@@ -119,9 +118,12 @@ describe("seed core on the sample pack", () => {
   it("a staff edit of a stored board makes the next run refuse (an update), exit 3, overwriting nothing", async () => {
     await run(sample, "apply");
     const target = sample.records[0]!;
-    const edits = new ContentItemEditService(database, config);
     const changed = target.targets.map((t, i) => (i === 0 ? { ...(t as Record<string, unknown>), clue: `${String((t as Record<string, unknown>)["clue"])} X` } : t));
-    await edits.edit(codeSearchMapping, target.id, 1, { data: { letters: target.letters, targets: changed } }, "staff");
+    // A staff board edit from before 0.40.0 (PATCH refuses one now), written as the old route did.
+    await sql.query("UPDATE content_items SET data = $2::jsonb, version = version + 1, source = 'admin', updated_by = 'staff', updated_at = now() WHERE module = 'code-search' AND id = $1", [
+      target.id,
+      JSON.stringify({ letters: target.letters, targets: changed }),
+    ]);
     const before = await written();
     for (const mode of ["dry-run", "apply"] as const) {
       const report = await run(sample, mode, mode === "apply" ? blobs : new UnavailableBlobStore());

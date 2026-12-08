@@ -199,6 +199,14 @@ beforeEach(async () => {
   await seedRole(sql, P_ACTIVE, "photographer");
 });
 
+/** A staff answer edit from before 0.40.0 (PATCH refuses one now), written straight to the row as the old route did. */
+async function legacyAnswerEdit(id: string, answer: string): Promise<void> {
+  await sql.query(
+    "UPDATE content_items SET data = jsonb_set(data, '{answer}', to_jsonb($3::text)), version = version + 1, source = 'admin', updated_by = 'staff', updated_at = now() WHERE module = $1 AND id = $2",
+    [MIL, id, answer],
+  );
+}
+
 describe("dry run", () => {
   it("reports what it would do and writes nothing: no row, audit entry, receipt or blob", async () => {
     const inputs = await loaded(await syntheticFolders());
@@ -355,10 +363,7 @@ describe("apply on synthetic folders", () => {
   it("refuses a module that staff edited and lists the difference, and writes nothing to it", async () => {
     const inputs = await loaded(await syntheticFolders());
     await seed(inputs, "apply");
-    const edits = new ContentItemEditService(database, config);
-    const mapping = contentMappingFor(MIL)!;
-    const stored = (await sql.query("SELECT version, data FROM content_items WHERE module = $1 AND id = 'mil-a1'", [MIL])).rows[0];
-    await edits.edit(mapping, "mil-a1", stored.version, { data: { ...stored.data, answer: "Staff Edited Answer" } }, "staff");
+    await legacyAnswerEdit("mil-a1", "Staff Edited Answer");
     const before = await counts();
     const report = await seed(inputs, "apply");
     expect(await counts()).toEqual(before);
@@ -738,9 +743,7 @@ describe("content holds (mil-a7: the B-1B row whose photo is a C-17)", () => {
     const folders = await heldFolders();
     const inputs = await loaded(folders);
     await seed(inputs, "apply");
-    const edits = new ContentItemEditService(database, config);
-    const stored = (await sql.query("SELECT version, data FROM content_items WHERE module = $1 AND id = 'mil-a1'", [MIL])).rows[0];
-    await edits.edit(contentMappingFor(MIL)!, "mil-a1", stored.version, { data: { ...stored.data, answer: "Staff Edited Answer" } }, "staff");
+    await legacyAnswerEdit("mil-a1", "Staff Edited Answer");
     const report = await seed(inputs, "apply");
     expect(line(report, MIL)).toMatchObject({ status: "refused", detail: expect.stringContaining("mil-a1") });
     expect(line(report, MIL).detail).not.toContain("mil-a7");

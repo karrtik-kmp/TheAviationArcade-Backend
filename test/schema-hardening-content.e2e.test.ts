@@ -120,7 +120,7 @@ describe("C1 and C2: content receipts and item creators", () => {
 
     // An edit through the desk (a third write) leaves the creator alone too.
     const item = (await request(server).get(`/v1/admin/content/${MODULE}/items`).set(as("hardening-a"))).body.items.find((i: { id: string }) => i.id === "mil-a2");
-    const edit = await request(server).patch(ITEM("mil-a2")).set(as("hardening-b")).send({ version: item.version, data: { ...item.data, answer: "Desk Edit" } });
+    const edit = await request(server).patch(ITEM("mil-a2")).set(as("hardening-b")).send({ version: item.version, rank: item.rank === "captain" ? "trainee" : "captain" });
     expect(edit.status, JSON.stringify(edit.body)).toBe(200);
     expect(await one("SELECT created_by, created_import_id, updated_by FROM content_items WHERE id = 'mil-a2'")).toEqual({
       created_by: STAFF_A,

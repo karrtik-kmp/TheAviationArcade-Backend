@@ -49,6 +49,7 @@ export const ERROR_CODES = [
   "callsign_taken",
   "callsign_change_too_soon",
   "family_exists",
+  "client_answer_not_editable",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 

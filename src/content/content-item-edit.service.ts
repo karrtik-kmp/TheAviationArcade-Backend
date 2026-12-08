@@ -63,7 +63,7 @@ function view(row: ContentItemRow): ItemView {
 type Outcome = { ok: true; value: ItemChange } | { ok: false; error: ApiError };
 
 /**
- * Staff edit-in-place of one content item: edit (rank / payload), retire, restore. Each is optimistic (the caller's
+ * Staff edit-in-place of one content item: edit (rank only; the payload is the client's), retire, restore. Each is optimistic (the caller's
  * `version` must equal the stored one) and runs in one transaction under the module lock the import apply uses.
  * A change bumps the version, records source `admin` and the actor, and appends one admin_audit row with the
  * field-level diff. A Clipper Card key is frozen at first import and an edit never moves it; the one exception is a Military item
@@ -90,8 +90,17 @@ export class ContentItemEditService {
     return this.run(mapping.module, id, expectedVersion, principal, async (tx, stored, existing, now) => {
       const rank = change.rank ?? (isRank(stored.rank) ? stored.rank : undefined);
       if (!rank) throw new ApiError(422, "import_invalid", "The stored rank is not valid; send a rank. Nothing was changed.");
-      const data = checked?.data ?? (stored.data as Record<string, unknown>);
-      if (rank === stored.rank && canonicalJson(data) === canonicalJson(stored.data)) return { kind: "unchanged" };
+      // Every payload field is client text (answers, file name, credit, Code Search board): it changes only through a sheet
+      // import (ruling 12-01 B4 / OI-10). Sending the stored payload back is allowed, so a whole-item save can still change the rank.
+      if (checked && canonicalJson(checked.data) !== canonicalJson(stored.data)) {
+        throw new ApiError(
+          422,
+          "client_answer_not_editable",
+          "Answers and other client content change only through a sheet import. Rank, retire and restore stay editable. Nothing was changed.",
+        );
+      }
+      const data = stored.data as Record<string, unknown>;
+      if (rank === stored.rank) return { kind: "unchanged" };
       // A rank-aware rule (Code Search: the board fits its rung): checked on every real change, a rank-only one included.
       const fit = mapping.validateItem?.(id, rank, data) ?? [];
       if (fit.length > 0) throw new ApiError(422, "import_invalid", `The item is not valid: ${fit.join(" ")} Nothing was changed.`);

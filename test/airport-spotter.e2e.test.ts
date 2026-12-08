@@ -133,7 +133,7 @@ describe.skipIf(!haveSheet)("Airport Spotter import of the client's real sheet",
     expect((await sql.query("SELECT data FROM content_items WHERE module = $1 AND id = 'apt-a2'", [MODULE])).rows[0].data.wrong[0]).toBe("OAK");
   });
 
-  it("staff edit route: PATCH an airport item; a bad code is 422 and nothing changes", async () => {
+  it("staff edit route: PATCH an airport item's rank; a bad code or an answer change is 422 and nothing changes", async () => {
     await upload(stripped);
     const item = (id: string) => `${BASE}/items/${id}`;
     const bad = await request(server).patch(item("apt-a1")).set(staff).send({ version: 1, data: { answer: "LAX", wrong: ["DEN", "LAS", "PITT"], sourceFile: "api_lax_10_22_26_1.jpg" } });
@@ -142,9 +142,14 @@ describe.skipIf(!haveSheet)("Airport Spotter import of the client's real sheet",
     const extra = await request(server).patch(item("apt-a1")).set(staff).send({ version: 1, data: { answer: "LAX", wrong: ["DEN", "LAS", "PIT"], sourceFile: "x.jpg", photographer: "p" } });
     expect(extra.status).toBe(422);
 
-    const ok = await request(server).patch(item("apt-a1")).set(staff).send({ version: 1, rank: "chief-pilot", data: { answer: "lax", wrong: ["DEN", "LAS", "SEA"], sourceFile: "api_lax_10_22_26_1.jpg" } });
+    const answer = await request(server).patch(item("apt-a1")).set(staff).send({ version: 1, rank: "chief-pilot", data: { answer: "lax", wrong: ["DEN", "LAS", "SEA"], sourceFile: "api_lax_10_22_26_1.jpg" } });
+    expect(answer.status).toBe(422);
+    expect(answer.body.error.code).toBe("client_answer_not_editable");
+
+    // The stored payload sent back (lower case, as the sheet rules normalise it) with a new rank is a rank edit.
+    const ok = await request(server).patch(item("apt-a1")).set(staff).send({ version: 1, rank: "chief-pilot", data: { answer: "lax", wrong: ["den", "LAS", "PIT"], sourceFile: "api_lax_10_22_26_1.jpg" } });
     expect(ok.status).toBe(200);
-    expect(ok.body.item).toMatchObject({ id: "apt-a1", version: 2, rank: "chief-pilot", source: "admin", data: { answer: "LAX", wrong: ["DEN", "LAS", "SEA"] } });
+    expect(ok.body.item).toMatchObject({ id: "apt-a1", version: 2, rank: "chief-pilot", source: "admin", data: { answer: "LAX", wrong: ["DEN", "LAS", "PIT"] } });
     expect((await sql.query("SELECT card_key FROM content_items WHERE module = $1 AND id = 'apt-a1'", [MODULE])).rows[0].card_key).toBeNull();
     // A client sheet re-import now sees the edit as a change to confirm (the sheet is authoritative).
     const reimport = await upload(await resavedCopy(), "?dryRun=true");

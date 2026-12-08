@@ -1,10 +1,18 @@
 openapi: 3.1.0
 info:
   title: Airplane Games backend API
-  version: 0.39.0
+  version: 0.40.0
   description: |
     Contract for the Unity client. The code is the source of truth; `test/openapi.e2e.test.ts` fails when
     this file and the code drift (routes, error codes, enums, sample responses).
+
+    **Changelog 0.40.0 (client answers are not staff-editable; ruling 12-01 B4 / OI-10).** **BREAKING for
+    `PATCH /v1/admin/content/{module}/items/{id}` (staff only; the Admin must stop sending answer edits):** a `data` that differs from
+    the stored payload (after the module's own trimming and case rules) is now 422 new code `client_answer_not_editable` and nothing is
+    written: no version bump, no audit row. Every payload field is client content (answers, wrong answers, the file name, the Military
+    photographer credit, the Code Search board) and changes only through a sheet import. `rank` stays editable on this route, and
+    retire, restore, the media link and the Military preparation keep their own routes. Sending the stored payload back (or no `data`)
+    is still accepted, so a whole-item save that changes only the rank works. A malformed `data` is still 422 `import_invalid`.
 
     **Changelog 0.39.0 (Marketplace search).** Additive. `GET /v1/public/marketplace/products` takes an optional `q` (trimmed, at most
     100 characters): every whitespace-separated word must appear, case-insensitively and literally (`%`, `_` and `\` are not wildcards),
@@ -2845,19 +2853,20 @@ paths:
       operationId: editContentItem
       summary: Edit a content item in place
       description: |
-        Admin only. Changes an item's `rank` and/or its whole `data` payload (a replacement, not a merge: send every
-        field). Optimistic: `version` must equal the item's stored version, else 409 `version_conflict` and nothing
-        changes. The payload is checked by the module's own rules, the same function the sheet import uses (Military:
-        `{ answer, wrong[3], sourceFile, photographer }`, text trimmed, answer and the three wrong answers present,
-        all four different after ignoring case and spacing, no other keys), and the file name (`sourceFile`) must stay
-        non-blank and unique in the module, retired items included: otherwise 422 `import_invalid` with the reasons in
-        `message`. On a change the version goes up by one, `source` becomes `admin`, and one append-only audit row
-        (`content_edit`) records the actor and the field-level `diff`. Sending the stored values (or only `version`) is
-        200 `changed: false`: no bump, no audit row. A retired item stays retired when edited (a restore or a client
-        sheet that lists it again returns it to `approved`). The Clipper Card key (`card_key`) is frozen when the item
-        is first imported, or, for a Military item stored before the key existed (`card_key` null), when the first
-        Round or Card catalog needs it. An edit never moves it: for such an older item the edit freezes the key from
-        the answer as stored before the edit, in the same update.
+        Admin only. Changes an item's `rank`. The `data` payload is the client's (answers, wrong answers, file name,
+        Military photographer credit, Code Search board) and changes only through a sheet import (ruling 12-01 B4 /
+        OI-10, API 0.40.0): a `data` that differs from the stored payload is 422 `client_answer_not_editable` and nothing
+        changes. `data` may still be sent equal to the stored payload (compared after the module's own rules, the same
+        function the sheet import uses: text trimmed, Airport Spotter codes upper-cased); a malformed `data` is 422
+        `import_invalid`. Optimistic: `version` must equal the item's stored version, else 409 `version_conflict` and
+        nothing changes. A rank change is checked against the module's rank rules (Code Search: the board fits its
+        rung), else 422 `import_invalid`. On a change the version goes up by one, `source` becomes `admin`, and one
+        append-only audit row (`content_edit`) records the actor and the field-level `diff`. Sending the stored values
+        (or only `version`) is 200 `changed: false`: no bump, no audit row. A retired item stays retired when edited (a
+        restore or a client sheet that lists it again returns it to `approved`). The Clipper Card key (`card_key`) is
+        frozen when the item is first imported, or, for a Military item stored before the key existed (`card_key`
+        null), when the first Round or Card catalog needs it; an edit of such an item freezes it from the stored
+        answer in the same update.
 
         Runs in one transaction under the same per-module lock the import apply takes.
       parameters:
@@ -2907,11 +2916,13 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
         "422":
           description: |
-            The payload breaks a module rule, or the file name would be blank or already used in the module. Nothing was changed.
+            `client_answer_not_editable`: `data` differs from the stored client payload; correct it in the client's sheet and
+            import that. `import_invalid`: `data` breaks a module rule, the rank breaks a module rank rule, or the stored file name is
+            blank or shared with another item (a row stored before these rules). Nothing was changed.
           headers:
             X-Request-Id: { $ref: "#/components/headers/XRequestId" }
             Cache-Control: { $ref: "#/components/headers/NoStore" }
-          x-error-codes: [import_invalid]
+          x-error-codes: [client_answer_not_editable, import_invalid]
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -5918,6 +5929,7 @@ components:
                 - callsign_taken
                 - callsign_change_too_soon
                 - family_exists
+                - client_answer_not_editable
             message:
               type: string
               description: For logs, not for display or logic.
@@ -6236,7 +6248,7 @@ components:
         rank: { $ref: "#/components/schemas/Rank" }
         data:
           type: object
-          description: The whole module payload (replaces the stored one). Military is `{ answer, wrong[3], sourceFile, photographer }`; Airport Spotter and Identifier are `{ answer, wrong[3], sourceFile }`.
+          description: The whole module payload, accepted only when equal to the stored one (any change is 422 `client_answer_not_editable`). Military is `{ answer, wrong[3], sourceFile, photographer }`; Airport Spotter and Identifier are `{ answer, wrong[3], sourceFile }`; Code Search is `{ letters, targets }`.
     ContentItemVersionRequest:
       type: object
       additionalProperties: false

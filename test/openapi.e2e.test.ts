@@ -482,6 +482,10 @@ describe("openapi contract: real responses validate against the spec", () => {
     const badPayload = await request(server).patch(item).set(staff).send({ version: 4, data: { answer: "" } });
     expect(badPayload.status).toBe(422);
     check("Error", badPayload.body);
+    const answerEdit = await request(server).patch(item).set(staff).send({ version: 4, data: { ...items.body.items.find((i: { id: string }) => i.id === "mil-a1").data, answer: "Staff Wording" } });
+    expect(answerEdit.status).toBe(422);
+    check("Error", answerEdit.body);
+    expect(answerEdit.body.error.code).toBe("client_answer_not_editable");
     rejects("ContentItemChange", { ...edited.body, extra: 1 });
     rejects("ContentItemEditRequest", { version: 1, status: "retired" });
     const exported = await request(server).get(`/v1/admin/content/${module}/export`).set(staff);

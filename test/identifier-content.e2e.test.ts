@@ -112,13 +112,13 @@ describe("Identifier import: a fixture sheet", () => {
     expect(again.body.import).toMatchObject({ created: 0, updated: 0, unchanged: 5, retired: 0 });
   });
 
-  it("PATCH ai-a11 changes it without a 422 against ai-a11-2 (same photo), and the next sheet import sees the edit as an update to confirm", async () => {
+  it("PATCH ai-a11's rank (its payload sent back) works without a 422 against ai-a11-2 (same photo), and the next sheet import sees the edit as an update to confirm", async () => {
     await upload(fixture);
-    const before = (await items()).find((i) => i.id === "ai-a11");
+    const before = (await items()).find((i) => i.id === "ai-a11")!;
     const res = await request(server)
       .patch(`${BASE}/items/ai-a11`)
       .set(staff)
-      .send({ version: before?.version, data: { answer: "Airbus A321", wrong: ["Boeing 737", "Airbus A319", "Boeing 727"], sourceFile: "ai-a11.jpg" } });
+      .send({ version: before.version, rank: before.rank === "captain" ? "trainee" : "captain", data: before.data });
     expect(res.status).toBe(200);
     expect(res.body.item).toMatchObject({ id: "ai-a11", version: 2, source: "admin" });
     expect((await items()).find((i) => i.id === "ai-a11-2")?.version).toBe(1);
@@ -138,12 +138,13 @@ describe("Identifier import: a fixture sheet", () => {
     expect((await items()).find((i) => i.id === "ai-a2")?.version).toBe(1);
   });
 
-  it("PATCH refuses a blank file name (422 'File name is empty'), nothing changes", async () => {
+  it("PATCH refuses any change to the client payload, a blank file name included (422 client_answer_not_editable), nothing changes", async () => {
     await upload(fixture);
-    for (const sourceFile of ["", "   "]) {
-      const res = await request(server).patch(`${BASE}/items/ai-a2`).set(staff).send({ version: 1, data: { answer: "Boeing 787", wrong: ["Boeing 767", "Airbus A330", "Boeing 757"], sourceFile } });
-      expect(res.status, JSON.stringify(sourceFile)).toBe(422);
-      expect(res.body.error.message).toContain("File name is empty");
+    const stored = (await items()).find((i) => i.id === "ai-a2")!.data as Record<string, unknown>;
+    for (const change of [{ sourceFile: "" }, { sourceFile: "   " }, { answer: "Boeing 787 Dreamliner" }, { wrong: ["Other One", "Other Two", "Other Three"] }]) {
+      const res = await request(server).patch(`${BASE}/items/ai-a2`).set(staff).send({ version: 1, data: { ...stored, ...change } });
+      expect(res.status, JSON.stringify(change)).toBe(422);
+      expect(res.body.error.code).toBe("client_answer_not_editable");
     }
     expect((await items()).find((i) => i.id === "ai-a2")?.version).toBe(1);
   });

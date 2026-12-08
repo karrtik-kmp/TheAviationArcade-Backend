@@ -127,16 +127,15 @@ describe("Code Search import", () => {
 });
 
 describe("Code Search staff edit", () => {
-  it("edits a board in place (a clue), bumps the version and keeps the board valid", async () => {
+  it("refuses a board edit (a clue is client content): 422 client_answer_not_editable, nothing changes", async () => {
     await importSample();
     const id = TRAINEE_IDS[0] as string;
     const board = (await items()).find((i) => i.id === id) as Item;
     const targets = board.data.targets.map((t, i) => (i === 0 ? { ...t, clue: `${String(t["clue"])} X` } : t));
     const res = await patch(id, { version: 1, data: { letters: board.data.letters, targets } });
-    expect(res.status).toBe(200);
-    expect(res.body.changed).toBe(true);
-    expect(res.body.item.version).toBe(2);
-    expect(((await items()).find((i) => i.id === id) as Item).data.targets[0]?.["clue"]).toBe(`${String(board.data.targets[0]?.["clue"])} X`);
+    expect(res.status).toBe(422);
+    expect(res.body.error.code).toBe("client_answer_not_editable");
+    expect((await items()).find((i) => i.id === id)).toEqual(board);
   });
 
   it("refuses a rank-only edit to another rung: 422 import_invalid, nothing changes", async () => {
@@ -150,7 +149,7 @@ describe("Code Search staff edit", () => {
     expect([after.rank, after.version]).toEqual(["trainee", 1]);
   });
 
-  it("refuses a payload that is not canonical or does not fit its rung: 422, nothing changes", async () => {
+  it("refuses a payload that is not canonical or differs from the stored board: 422, nothing changes", async () => {
     await importSample();
     const id = TRAINEE_IDS[0] as string;
     const board = (await items()).find((i) => i.id === id) as Item;
@@ -159,7 +158,7 @@ describe("Code Search staff edit", () => {
     expect(lower.body.error.code).toBe("import_invalid");
     const short = await patch(id, { version: 1, data: { letters: board.data.letters, targets: board.data.targets.slice(0, 3) } });
     expect(short.status).toBe(422);
-    expect(short.body.error.message).toContain("does not fit its rank's grid or target count");
+    expect(short.body.error.code).toBe("client_answer_not_editable");
     const extra = await patch(id, { version: 1, data: { letters: board.data.letters, targets: board.data.targets, note: 1 } });
     expect(extra.status).toBe(422);
     expect(((await items()).find((i) => i.id === id) as Item).version).toBe(1);

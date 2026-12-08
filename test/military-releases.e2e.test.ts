@@ -55,6 +55,9 @@ const one = async (text: string, params: unknown[] = []) => (await sql.query(tex
 const count = async (table: string) => Number((await one(`SELECT count(*)::int AS n FROM ${table}`)).n);
 const audits = async (action: string) => (await sql.query("SELECT actor, action, target, detail FROM admin_audit WHERE action = $1 AND target = $2 ORDER BY id", [action, MODULE])).rows as { actor: string; action: string; target: string; detail: Record<string, unknown> }[];
 const row = async (itemId: string) => one("SELECT * FROM content_items WHERE module = $1 AND id = $2", [MODULE, itemId]);
+/** A staff in-place edit at version 1 (answers are not editable since 0.40.0, so it moves the rank). */
+const editInPlace = async (itemId: string) =>
+  request(app.server).patch(`${BASE}/items/${itemId}`).set(admin()).send({ version: 1, rank: (await row(itemId)).rank === "chief-pilot" ? "captain" : "chief-pilot" });
 
 /** Approve every item through SQL: stage approved, current (prep_version = version), linked to its pool photo. */
 async function approveAll(count = ITEMS): Promise<void> {
@@ -304,7 +307,7 @@ describe("upload: an uploaded release is recorded, not live", () => {
     expect(stale.body.error.message).toContain("Packages changed since this preview");
     // a changed item changes the basis the caller previewed
     const basis = await basisOf(ids(ITEMS));
-    const edit = await request(app.server).patch(`${BASE}/items/mil-a3`).set(admin()).send({ version: 1, data: { answer: "Aircraft 3 Edited", wrong: ["Wrong 3a", "Wrong 3b", "Wrong 3c"], sourceFile: "MA_test_3.jpg", photographer: "Photographer 3" } });
+    const edit = await editInPlace("mil-a3");
     expect(edit.status, JSON.stringify(edit.body)).toBe(200);
     expect((await post("/releases", { itemIds: ids(ITEMS), basis, previewed: true })).status).toBe(409);
     expect(await count("content_releases")).toBe(0);
@@ -347,7 +350,7 @@ describe("upload: an uploaded release is recorded, not live", () => {
   });
 
   it("a STALE approved package is refused (version moved past prep_version) and no longer counts as approved", async () => {
-    const edit = await request(app.server).patch(`${BASE}/items/mil-a6`).set(admin()).send({ version: 1, data: { answer: "Aircraft 6 Edited", wrong: ["Wrong 6a", "Wrong 6b", "Wrong 6c"], sourceFile: "MA_test_6.jpg", photographer: "Photographer 6" } });
+    const edit = await editInPlace("mil-a6");
     expect(edit.status, JSON.stringify(edit.body)).toBe(200);
     const res = await upload();
     expect(res.status).toBe(422);
@@ -628,7 +631,7 @@ describe("the activation guard, each leg separately (nothing is written when it 
 
   it("(b) an item whose version moved (edited in place)", async () => {
     await uploaded();
-    const edit = await request(app.server).patch(`${BASE}/items/mil-a5`).set(admin()).send({ version: 1, data: { answer: "Aircraft 5 Edited", wrong: ["Wrong 5a", "Wrong 5b", "Wrong 5c"], sourceFile: "MA_test_5.jpg", photographer: "Photographer 5" } });
+    const edit = await editInPlace("mil-a5");
     expect(edit.status, JSON.stringify(edit.body)).toBe(200);
     await refused(["mil-a5: the item changed since the upload (version 1, now 2)."]);
   });
@@ -700,7 +703,7 @@ describe("the activation guard, each leg separately (nothing is written when it 
   it("a release freezes what it saw: later changes leave its rows untouched", async () => {
     await uploaded();
     const before = (await sql.query("SELECT * FROM content_release_items ORDER BY position")).rows;
-    await request(app.server).patch(`${BASE}/items/mil-a3`).set(admin()).send({ version: 1, data: { answer: "Changed", wrong: ["x1", "x2", "x3"], sourceFile: "MA_test_3.jpg", photographer: "P" } });
+    await editInPlace("mil-a3");
     const gone = pool[2]!;
     await fx.withdraw(gone.id, gone.revision);
     tainted.add(2);

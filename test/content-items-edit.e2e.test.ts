@@ -8,6 +8,7 @@ import { AppModule } from "../src/app.module.js";
 import { configureApp } from "../src/app.setup.js";
 import { XLSX_MIME, readFirstSheet } from "../src/content/xlsx.js";
 import { MIN_ROUND_MS } from "../src/rounds/rounds.service.js";
+import { rankDisplayName } from "../src/rules/catalog.js";
 import { militaryCardKey } from "../src/rules/clipper-cards.js";
 import { BLOB_STORE } from "../src/storage/blob-store.js";
 import type { MemoryBlobStore } from "../src/storage/memory-blob-store.js";
@@ -73,6 +74,13 @@ async function audits(action?: string) {
 }
 const dataOf = (id: string) => row(id).then((r) => r.data as { answer: string; wrong: string[]; sourceFile: string; photographer: string });
 const with_ = async (id: string, change: Record<string, unknown>) => ({ ...(await dataOf(id)), ...change });
+/** A staff answer edit made before 0.40.0 (PATCH refuses one now): written straight to the row as the old route did. */
+async function legacyAnswerEdit(id: string, answer: string) {
+  await sql.query(
+    "UPDATE content_items SET data = jsonb_set(data, '{answer}', to_jsonb($3::text)), version = version + 1, source = 'admin', updated_at = now() WHERE module = $1 AND id = $2",
+    [MODULE, id, answer],
+  );
+}
 
 describe("edit routes: gate and lookups", () => {
   it("401 without a token and 403 for a non-staff caller, on all three routes", async () => {
@@ -129,18 +137,13 @@ describe("edit routes: gate and lookups", () => {
 });
 
 describe("PATCH an item", () => {
-  it("applies the edit: version + 1, source admin, updated_by, a field diff in the response and one audit row", async () => {
+  it("applies a rank edit: version + 1, source admin, updated_by, a field diff in the response and one audit row", async () => {
     const before = await row("mil-a2");
-    const data = await with_("mil-a2", { answer: "  Edited Answer " });
-    const res = await patch("mil-a2", { version: 1, rank: "captain", data });
+    const res = await patch("mil-a2", { version: 1, rank: "captain", data: await dataOf("mil-a2") });
     expect(res.status).toBe(200);
     expect(res.body.changed).toBe(true);
     expect(res.body.item).toMatchObject({ id: "mil-a2", rank: "captain", status: "approved", source: "admin", version: 2 });
-    expect(res.body.item.data.answer).toBe("Edited Answer"); // trimmed like a sheet cell
-    expect(res.body.diff).toEqual([
-      { field: "answer", from: "Aircraft 2", to: "Edited Answer" },
-      { field: "rank", from: before.rank, to: "captain" },
-    ]);
+    expect(res.body.diff).toEqual([{ field: "rank", from: before.rank, to: "captain" }]);
     const stored = await row("mil-a2");
     expect(stored).toMatchObject({ version: 2, source: "admin", updated_by: STAFF_PRINCIPAL, rank: "captain" });
     expect(stored.updated_at.getTime()).toBeGreaterThanOrEqual(before.updated_at.getTime());
@@ -151,12 +154,30 @@ describe("PATCH an item", () => {
     expect((await row("mil-a3")).version).toBe(1); // nothing else moved
   });
 
-  it("rank alone and data alone both work", async () => {
+  it("rank alone works", async () => {
     const rankOnly = await patch("mil-a1", { version: 1, rank: "chief-pilot" });
     expect(rankOnly.body.diff).toEqual([{ field: "rank", from: "trainee", to: "chief-pilot" }]);
-    const dataOnly = await patch("mil-a1", { version: 2, data: await with_("mil-a1", { photographer: "New Person" }) });
-    expect(dataOnly.body.item).toMatchObject({ version: 3, rank: "chief-pilot" });
-    expect(dataOnly.body.diff).toEqual([{ field: "photographer", from: "Photographer 1", to: "New Person" }]);
+    expect(rankOnly.body.item).toMatchObject({ version: 2, rank: "chief-pilot" });
+  });
+
+  it("any change to the client payload is 422 client_answer_not_editable: the row, its version and the audit stay as they were (B4 / OI-10)", async () => {
+    const before = await row("mil-a1");
+    const changes: Record<string, unknown>[] = [
+      { answer: "Staff Wording" },
+      { wrong: ["Other 1", "Other 2", "Other 3"] },
+      { sourceFile: "MA_free.jpg" },
+      { sourceFile: "   " },
+      { photographer: "New Person" },
+    ];
+    for (const change of changes) {
+      for (const body of [{ version: 1, data: await with_("mil-a1", change) }, { version: 1, rank: "captain", data: await with_("mil-a1", change) }]) {
+        const res = await patch("mil-a1", body);
+        expect(res.status, JSON.stringify(body)).toBe(422);
+        expect(res.body.error.code).toBe("client_answer_not_editable");
+      }
+    }
+    expect(await row("mil-a1")).toEqual(before);
+    expect(await audits()).toHaveLength(0);
   });
 
   it("a stale version is 409 version_conflict and nothing changes", async () => {
@@ -202,51 +223,16 @@ describe("PATCH an item", () => {
     expect(await audits()).toHaveLength(0);
   });
 
-  it("a blank or duplicate file name is 422 import_invalid, retired items included", async () => {
-    const blank = await patch("mil-a1", { version: 1, data: await with_("mil-a1", { sourceFile: "   " }) });
-    expect(blank.status).toBe(422);
-    expect(blank.body.error.code).toBe("import_invalid");
-    const clash = await patch("mil-a1", { version: 1, data: await with_("mil-a1", { sourceFile: "MA_test_2.jpg" }) });
-    expect(clash.status).toBe(422);
-    expect(clash.body.error.message).toContain("mil-a2");
-    expect((await retire("mil-a2")).status).toBe(200);
-    const retiredClash = await patch("mil-a1", { version: 1, data: await with_("mil-a1", { sourceFile: " MA_test_2.jpg " }) });
-    expect(retiredClash.status).toBe(422);
-    // Renaming to a free name is fine.
-    const free = await patch("mil-a1", { version: 1, data: await with_("mil-a1", { sourceFile: "MA_free.jpg" }) });
-    expect(free.status).toBe(200);
-    expect((await row("mil-a1")).version).toBe(2);
-    expect(await audits("content_edit")).toHaveLength(1);
-  });
-
   it("editing a retired item keeps it retired", async () => {
     expect((await retire("mil-a3")).status).toBe(200);
-    const res = await patch("mil-a3", { version: 2, rank: "captain", data: await with_("mil-a3", { answer: "Edited while retired" }) });
+    const res = await patch("mil-a3", { version: 2, rank: "chief-pilot" });
     expect(res.status).toBe(200);
     expect(res.body.item).toMatchObject({ status: "retired", version: 3, source: "admin" });
     expect((await row("mil-a3")).status).toBe("retired");
   });
 
-  it("the Clipper Card key is frozen: an answer edit never changes card_key", async () => {
-    const before = (await row("mil-a4")).card_key;
-    expect(before).toBe(militaryCardKey("Aircraft 4"));
-    const res = await patch("mil-a4", { version: 1, data: await with_("mil-a4", { answer: "A Totally Different Aircraft" }) });
-    expect(res.status).toBe(200);
-    const after = await row("mil-a4");
-    expect(after.data.answer).toBe("A Totally Different Aircraft");
-    expect(after.card_key).toBe(before);
-    expect((await retire("mil-a4", { version: 2 })).status).toBe(200);
-    expect((await row("mil-a4")).card_key).toBe(before);
-  });
-
-  it("a Military item with no stored card_key (older than migration 0009) freezes the key of the PRE-edit answer", async () => {
-    await sql.query("UPDATE content_items SET card_key = NULL WHERE module = $1 AND id = 'mil-a4'", [MODULE]);
-    const res = await patch("mil-a4", { version: 1, data: await with_("mil-a4", { answer: "A Totally Different Aircraft" }) });
-    expect(res.status).toBe(200);
-    const after = await row("mil-a4");
-    expect(after.data.answer).toBe("A Totally Different Aircraft");
-    expect(after.card_key).toBe(militaryCardKey("Aircraft 4"));
-    // a rank-only edit of another null-key item also freezes it, from its unchanged answer
+  it("a Military item with no stored card_key (older than migration 0009) gets the key of its stored answer on an edit", async () => {
+    expect((await row("mil-a4")).card_key).toBe(militaryCardKey("Aircraft 4"));
     await sql.query("UPDATE content_items SET card_key = NULL WHERE module = $1 AND id = 'mil-a5'", [MODULE]);
     expect((await patch("mil-a5", { version: 1, rank: "captain" })).status).toBe(200);
     expect((await row("mil-a5")).card_key).toBe(militaryCardKey("Aircraft 5"));
@@ -257,7 +243,7 @@ describe("PATCH an item", () => {
   });
 
   it("the export and the list reflect the edit, with the new version", async () => {
-    await patch("mil-a2", { version: 1, data: await with_("mil-a2", { answer: "Exported Edit" }) });
+    await patch("mil-a2", { version: 1, rank: "captain" });
     const res = await request(server)
       .get(`${BASE}/export`)
       .set(staff)
@@ -270,7 +256,7 @@ describe("PATCH an item", () => {
     const rows = (await readFirstSheet(res.body as Buffer)) as (string | number)[][];
     const line = rows.find((r) => r[0] === "mil-a2");
     expect(line?.[1]).toBe(2);
-    expect(line?.[3]).toBe("Exported Edit");
+    expect(line?.[2]).toBe(rankDisplayName("captain"));
     const list = await request(server).get(`${BASE}/items`).set(staff);
     expect(list.body.items.find((i: { id: string }) => i.id === "mil-a2")).toMatchObject({ version: 2, source: "admin" });
   });
@@ -369,10 +355,9 @@ describe("re-uploading the client sheet after a staff change", () => {
     const bytes = sheet;
     vi.useFakeTimers({ toFake: ["Date"], now: Date.now() - 24 * 3_600_000 });
     try {
-      const original = await dataOf("mil-a2");
       // The staff token is minted on the same (faked) clock, so the request is accepted as of a day ago.
       const dayAgo = { Authorization: `Bearer ${emulatorToken("staff")}` };
-      expect((await patch("mil-a2", { version: 1, data: { ...original, answer: "Staff Wording" } }, dayAgo)).status).toBe(200);
+      expect((await patch("mil-a2", { version: 1, rank: "captain" }, dayAgo)).status).toBe(200);
     } finally {
       vi.useRealTimers();
     }
@@ -411,10 +396,11 @@ describe("re-uploading the client sheet after a staff change", () => {
     expect((await upload(bytes)).body.replayed).toBe(true); // nothing changed since: a replay again
   });
 
-  it("an edited item is restored to the client's data when the same sheet is uploaded again", async () => {
+  it("an item whose answer staff changed before 0.40.0 is restored to the client's data when the same sheet is uploaded again", async () => {
     const bytes = sheet;
     const original = await dataOf("mil-a2");
-    expect((await patch("mil-a2", { version: 1, data: { ...original, answer: "Staff Wording" } })).status).toBe(200);
+    await legacyAnswerEdit("mil-a2", "Staff Wording");
+    expect((await dataOf("mil-a2")).answer).toBe("Staff Wording");
     const dry = await upload(bytes, "?dryRun=true");
     expect(dry.body.replay).toBe(false);
     expect(dry.body.requiresConfirm).toBe(true);

@@ -157,7 +157,7 @@ export class ContentController {
     return { items: await this.content.listItems(module) };
   }
 
-  /** Edit one item in place (rank and/or the whole module payload). Optimistic on `version`; see ContentItemEditService. */
+  /** Edit one item in place: its rank. A payload change is 422 client_answer_not_editable. Optimistic on `version`; see ContentItemEditService. */
   @SessionCookieAllowed()
   @Patch(":module/items/:id")
   async editItem(
