@@ -107,6 +107,8 @@ export const players = pgTable(
   },
   (t) => [
     uniqueIndex("players_callsign_unique").on(t.callsign),
+    // Staff prefix search (T14, migration 0042): C collation so `LIKE 'ABC%'` and the keyset order use the index on any database locale.
+    index("players_callsign_prefix").using("btree", sql`${t.callsign} COLLATE "C"`).where(sql`${t.callsign} IS NOT NULL`),
     check("players_callsign_check", sql`${t.callsign} IS NULL OR ${t.callsign} ~ '^[A-Z0-9]{3,16}$'`),
     check("players_callsign_claimed_at_check", sql`(${t.callsign} IS NULL) = (${t.callsignClaimedAt} IS NULL)`),
     check("players_callsign_changed_at_check", sql`${t.callsignChangedAt} IS NULL OR ${t.callsign} IS NOT NULL`),
