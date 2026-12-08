@@ -101,6 +101,25 @@ export type AppConfig = {
    * answer 404 always.
    */
   adminRefreshInternalKeyDigest?: Buffer | undefined;
+  /** Outgoing mail for the website contact form (docs/plans/contact-form.md). Present only when host, user, password file and from are all set. */
+  smtp: SmtpConfig | undefined;
+  /** Where contact messages go. */
+  contactTo: string;
+  /** Contact submissions counted per client IP bucket per hour; over it is 429 rate_limited. */
+  contactPerIpPerHour: number;
+  /** Contact submissions counted across all visitors per hour. */
+  contactGlobalPerHour: number;
+};
+
+export type SmtpConfig = {
+  host: string;
+  port: number;
+  /** starttls = plain connect then STARTTLS (587); tls = implicit TLS (465). */
+  security: "starttls" | "tls";
+  user: string;
+  /** A secret: never log or echo it. */
+  password: string;
+  from: string;
 };
 
 /** The shortest internal key accepted, in bytes after trimming (`head -c 32 /dev/urandom | base64` gives 44 characters). */
@@ -242,6 +261,9 @@ const CDN_HOST = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9
 /** The security key is a printable token without whitespace; Bunny's are 36-character GUIDs, so 16 is a floor, not a format. */
 const CDN_TOKEN_KEY = /^[!-~]{16,256}$/;
 
+/** Plain address: no whitespace, control characters, quotes, commas or angle brackets; one @. */
+const EMAIL_SHAPE = /^[^\s\p{Cc}\p{Cf}"',<>@]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/u;
+
 const envSchema = z.object({
   /** Comma list of modules dealt from content items at Trip open. Only code-search; any other entry refuses to boot. Default empty = off. */
   DEAL_FROM_ITEMS: optionalText,
@@ -331,6 +353,16 @@ const envSchema = z.object({
   ),
   /** Path to the file holding the per-environment internal key of the Admin's refresh routes (R6). Read like the store keys. Unset = routes always 404. */
   ADMIN_REFRESH_INTERNAL_KEY_FILE: optionalText,
+  /** Contact form mail (docs/plans/contact-form.md): host, user, password file and from are all-or-none. */
+  SMTP_HOST: optionalText,
+  SMTP_PORT: z.preprocess((value) => (typeof value === "string" && value.trim() === "" ? undefined : value), z.coerce.number().int().min(1).max(65_535).default(587)),
+  SMTP_SECURITY: z.preprocess((value) => (typeof value === "string" && value.trim() === "" ? undefined : value), z.enum(["starttls", "tls"]).default("starttls")),
+  SMTP_USER: optionalText,
+  SMTP_PASSWORD_FILE: optionalText,
+  SMTP_FROM: optionalText,
+  CONTACT_TO: z.preprocess((value) => (typeof value === "string" && value.trim() === "" ? undefined : value), z.string().trim().regex(EMAIL_SHAPE).default("atc@playairplanegames.com")),
+  CONTACT_PER_IP_PER_HOUR: z.preprocess((value) => (typeof value === "string" && value.trim() === "" ? undefined : value), z.coerce.number().int().min(1).max(1000).default(5)),
+  CONTACT_GLOBAL_PER_HOUR: z.preprocess((value) => (typeof value === "string" && value.trim() === "" ? undefined : value), z.coerce.number().int().min(1).max(100_000).default(200)),
 });
 
 /** Parse the environment once. Fails fast, naming the bad variables but never their values. */
@@ -381,6 +413,15 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     FIREBASE_ADMIN_SERVICE_ACCOUNT_FILE,
     FIREBASE_AUTH_EMULATOR_HOST,
     ADMIN_REFRESH_INTERNAL_KEY_FILE,
+    SMTP_HOST,
+    SMTP_PORT,
+    SMTP_SECURITY,
+    SMTP_USER,
+    SMTP_PASSWORD_FILE,
+    SMTP_FROM,
+    CONTACT_TO,
+    CONTACT_PER_IP_PER_HOUR,
+    CONTACT_GLOBAL_PER_HOUR,
   } = parsed.data;
   const databaseSsl: DatabaseSsl = parsed.data.DATABASE_SSL ?? (APP_ENV === "production" ? "verify-full" : "disable");
   const caCert = DATABASE_CA_CERT ? DATABASE_CA_CERT.replace(/\\n/g, "\n") : undefined;
@@ -416,6 +457,11 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
   // so one bucket would cap guest sign-ups for the whole world. Deployments (APP_ENV=production) must say how many hops to trust.
   if (APP_ENV === "production" && FIREBASE_ANONYMOUS_PLAYERS === "true" && TRUST_PROXY === false) {
     throw new Error("Invalid environment configuration: FIREBASE_ANONYMOUS_PLAYERS=true with APP_ENV=production needs TRUST_PROXY");
+  }
+  // Same reasoning for the contact form's per-IP limit: without the proxy setting the whole world would share one bucket. Only when SMTP is on.
+  const smtp = parseSmtpConfig({ SMTP_HOST, SMTP_PORT, SMTP_SECURITY, SMTP_USER, SMTP_PASSWORD_FILE, SMTP_FROM }, APP_ENV);
+  if (APP_ENV === "production" && smtp !== undefined && TRUST_PROXY === false) {
+    throw new Error("Invalid environment configuration: SMTP_HOST with APP_ENV=production needs TRUST_PROXY");
   }
   // The fake verifier accepts any reference that names an "ok" outcome, so it must not run where real money or real accounts exist:
   // never in production, and in every APP_ENV only against a demo- project (same shape as the emulator-token rule). Names only.
@@ -568,7 +614,30 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     dealFromItems,
     mediaPendingCapPerAccount: MEDIA_PENDING_CAP_PER_ACCOUNT,
     adminRefreshInternalKeyDigest: parseInternalKey(ADMIN_REFRESH_INTERNAL_KEY_FILE, APP_ENV),
+    smtp,
+    contactTo: CONTACT_TO,
+    contactPerIpPerHour: CONTACT_PER_IP_PER_HOUR,
+    contactGlobalPerHour: CONTACT_GLOBAL_PER_HOUR,
   };
+}
+
+/** SMTP_*: none set gives undefined; some set fails naming the missing settings only; the password is read from its file and never echoed. */
+function parseSmtpConfig(
+  env: { SMTP_HOST?: string | undefined; SMTP_PORT: number; SMTP_SECURITY: "starttls" | "tls"; SMTP_USER?: string | undefined; SMTP_PASSWORD_FILE?: string | undefined; SMTP_FROM?: string | undefined },
+  appEnv: AppEnv,
+): SmtpConfig | undefined {
+  const required = { SMTP_HOST: env.SMTP_HOST, SMTP_USER: env.SMTP_USER, SMTP_PASSWORD_FILE: env.SMTP_PASSWORD_FILE, SMTP_FROM: env.SMTP_FROM };
+  const missing = Object.entries(required).filter(([, value]) => value === undefined).map(([name]) => name);
+  if (missing.length === Object.keys(required).length) return undefined;
+  if (missing.length > 0) throw storeConfigError(`${missing.join(", ")} required when another SMTP_* setting is given`);
+  const { SMTP_HOST: host, SMTP_USER: user, SMTP_PASSWORD_FILE: file, SMTP_FROM: from } = env;
+  if (host === undefined || user === undefined || file === undefined || from === undefined) return undefined; // unreachable, narrows types
+  if (!CDN_HOST.test(host.toLowerCase())) throw storeConfigError("SMTP_HOST");
+  if (!EMAIL_SHAPE.test(from)) throw storeConfigError("SMTP_FROM");
+  if (/[\r\n\0]/.test(user)) throw storeConfigError("SMTP_USER");
+  const password = readKeyFile("SMTP_PASSWORD_FILE", file, appEnv).trim();
+  if (password === "") throw storeConfigError("SMTP_PASSWORD_FILE");
+  return { host, port: env.SMTP_PORT, security: env.SMTP_SECURITY, user, password, from };
 }
 
 /**

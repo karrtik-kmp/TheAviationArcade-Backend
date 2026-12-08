@@ -39,6 +39,7 @@
     "express": "5.2.1",
     "fflate": "0.8.3",
     "jose": "6.2.13",
+    "nodemailer": "10.6.1",
     "pg": "8.23.1",
     "pg-connection-string": "2.14.1",
     "read-excel-file": "9.3.12",

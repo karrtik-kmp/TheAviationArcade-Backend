@@ -756,6 +756,41 @@ export const passGrants = pgTable(
   ],
 );
 
+/**
+ * Website contact form messages (docs/plans/contact-form.md, migration 0039). Stored first, then emailed by `src/contact`; `pending` = never tried,
+ * `failed` = last try failed, `sent` = accepted by SMTP. The client IP is not stored. Deleted after 12 months by the contact worker.
+ */
+export const contactMessages = pgTable(
+  "contact_messages",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    category: text("category").notNull(),
+    name: text("name").notNull(),
+    email: text("email").notNull(),
+    subject: text("subject").notNull(),
+    message: text("message").notNull(),
+    status: text("status").notNull().default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    lastError: text("last_error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("contact_due_idx").on(t.nextAttemptAt).where(sql`${t.status} <> 'sent' AND ${t.attempts} < 6`),
+    index("contact_created_idx").on(t.createdAt),
+    check("contact_messages_category_check", sql`${t.category} IN ('general', 'support', 'partnership')`),
+    check("contact_messages_status_check", sql`${t.status} IN ('pending', 'sent', 'failed')`),
+    check("contact_messages_name_check", sql`char_length(${t.name}) BETWEEN 1 AND 100`),
+    check("contact_messages_email_check", sql`char_length(${t.email}) BETWEEN 3 AND 254`),
+    check("contact_messages_subject_check", sql`char_length(${t.subject}) BETWEEN 1 AND 150`),
+    check("contact_messages_message_check", sql`char_length(${t.message}) BETWEEN 1 AND 3000`),
+    check("contact_messages_attempts_check", sql`${t.attempts} >= 0`),
+    check("contact_messages_last_error_check", sql`char_length(${t.lastError}) <= 64`),
+    check("contact_messages_sent_at_check", sql`(${t.status} = 'sent') = (${t.sentAt} IS NOT NULL)`),
+  ],
+);
+
 /** Append-only record of staff actions. Principal only, never an email. */
 export const adminAudit = pgTable(
   "admin_audit",

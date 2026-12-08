@@ -58,6 +58,9 @@ describe("loadConfig", () => {
       apiDocs: true,
       dealFromItems: [],
       mediaPendingCapPerAccount: 20,
+      contactTo: "atc@playairplanegames.com",
+      contactPerIpPerHour: 5,
+      contactGlobalPerHour: 200,
     });
   });
 
@@ -869,5 +872,80 @@ describe("Firebase admin access (ADR-0002 follow-up 2026-11-19)", () => {
     expect(message({ ...local, FIREBASE_PROJECT_ID: "demo-other", FIREBASE_AUTH_EMULATOR_HOST: "127.0.0.1:9199" })).toContain("only with FIREBASE_PROJECT_ID=demo-airplane-games");
     expect(message({ ...production, FIREBASE_AUTH_EMULATOR_HOST: "127.0.0.1:9199" })).toContain("not allowed when APP_ENV=production");
     expect(message({ ...local, APP_ENV: "local", FIREBASE_PROJECT_ID: "airplane-games-9fe1e", ALLOW_EMULATOR_TOKENS: undefined, FIREBASE_AUTH_EMULATOR_HOST: "127.0.0.1:9199" })).toContain("only with FIREBASE_PROJECT_ID=demo-airplane-games");
+  });
+});
+
+describe("SMTP and the contact form (docs/plans/contact-form.md)", () => {
+  let dir: string;
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), "smtp-config-"));
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const SECRET = "smtp-pass-SECRET-marker";
+  const passwordFile = () => {
+    const path = join(dir, "smtp-password");
+    writeFileSync(path, `${SECRET}\n`);
+    return path;
+  };
+  const full = () => ({
+    SMTP_HOST: "smtp.example.com",
+    SMTP_USER: "mailer@example.com",
+    SMTP_PASSWORD_FILE: passwordFile(),
+    SMTP_FROM: "noreply@playairplanegames.com",
+  });
+
+  it("is undefined with no SMTP setting, and carries the contact defaults", () => {
+    const config = loadConfig(local);
+    expect(config.smtp).toBeUndefined();
+    expect(config).toMatchObject({ contactTo: "atc@playairplanegames.com", contactPerIpPerHour: 5, contactGlobalPerHour: 200 });
+    expect(loadConfig({ ...local, SMTP_HOST: "", SMTP_PORT: "", CONTACT_TO: "", CONTACT_PER_IP_PER_HOUR: "" }).smtp).toBeUndefined();
+  });
+
+  it("reads the full set (password trimmed) with port 587 and starttls by default", () => {
+    expect(loadConfig({ ...local, ...full() }).smtp).toEqual({
+      host: "smtp.example.com",
+      port: 587,
+      security: "starttls",
+      user: "mailer@example.com",
+      password: SECRET,
+      from: "noreply@playairplanegames.com",
+    });
+    const tls = loadConfig({ ...local, ...full(), SMTP_PORT: "465", SMTP_SECURITY: "tls", CONTACT_TO: "x@example.com", CONTACT_PER_IP_PER_HOUR: "2", CONTACT_GLOBAL_PER_HOUR: "50" });
+    expect(tls.smtp).toMatchObject({ port: 465, security: "tls" });
+    expect(tls).toMatchObject({ contactTo: "x@example.com", contactPerIpPerHour: 2, contactGlobalPerHour: 50 });
+  });
+
+  it("a partial set stops the start and the error names the settings only", () => {
+    const { SMTP_PASSWORD_FILE, ...withoutPassword } = full();
+    const error = message({ ...local, ...withoutPassword });
+    expect(error).toBe("Invalid environment configuration: SMTP_PASSWORD_FILE required when another SMTP_* setting is given");
+    expect(error).not.toContain(SECRET);
+    expect(SMTP_PASSWORD_FILE).toBeDefined();
+    expect(message({ ...local, SMTP_FROM: "a@example.com" })).toBe(
+      "Invalid environment configuration: SMTP_HOST, SMTP_USER, SMTP_PASSWORD_FILE required when another SMTP_* setting is given",
+    );
+  });
+
+  it("refuses bad values, a password file inside the repo or missing, without echoing the path or password", () => {
+    expect(message({ ...local, ...full(), SMTP_FROM: "not an address" })).toBe("Invalid environment configuration: SMTP_FROM");
+    expect(message({ ...local, ...full(), SMTP_HOST: "bad host" })).toBe("Invalid environment configuration: SMTP_HOST");
+    expect(message({ ...local, ...full(), SMTP_SECURITY: "plain" })).toContain("SMTP_SECURITY");
+    expect(message({ ...local, ...full(), CONTACT_PER_IP_PER_HOUR: "0" })).toContain("CONTACT_PER_IP_PER_HOUR");
+    expect(message({ ...local, ...full(), CONTACT_GLOBAL_PER_HOUR: "100001" })).toContain("CONTACT_GLOBAL_PER_HOUR");
+    expect(message({ ...local, ...full(), SMTP_PASSWORD_FILE: "package.json" })).toBe(
+      "Invalid environment configuration: SMTP_PASSWORD_FILE must point outside the working directory",
+    );
+    const missing = message({ ...local, ...full(), SMTP_PASSWORD_FILE: join(dir, "nope") });
+    expect(missing).toBe("Invalid environment configuration: SMTP_PASSWORD_FILE");
+    expect(missing).not.toContain(dir);
+    const empty = join(dir, "empty");
+    writeFileSync(empty, "  \n");
+    expect(message({ ...local, ...full(), SMTP_PASSWORD_FILE: empty })).toBe("Invalid environment configuration: SMTP_PASSWORD_FILE");
+  });
+
+  it("production with SMTP configured needs TRUST_PROXY; without SMTP it does not", () => {
+    expect(message({ ...production, ...full() })).toBe("Invalid environment configuration: SMTP_HOST with APP_ENV=production needs TRUST_PROXY");
+    expect(loadConfig({ ...production, ...full(), TRUST_PROXY: "1" }).smtp).toBeDefined();
+    expect(loadConfig(production).smtp).toBeUndefined();
   });
 });

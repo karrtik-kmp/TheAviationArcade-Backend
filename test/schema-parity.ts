@@ -41,6 +41,7 @@ import {
 import { MEDIA_IMPORT_SOURCE_SYSTEMS } from "../src/content/media/media-import.js";
 import * as schema from "../src/db/schema.js";
 import { CARD_MODULES } from "../src/rules/clipper-cards.js";
+import { CONTACT_CATEGORIES, CONTACT_STATUSES } from "../src/contact/contact-schema.js";
 import { FIELD_AWARD_IDS } from "../src/rules/field-awards.js";
 import { MODULE_IDS } from "../src/rules/modules.js";
 import { RANKS } from "../src/rules/ranks.js";
@@ -108,6 +109,8 @@ export const EXPECTED_ENUM_CHECKS: Readonly<Record<string, readonly string[]>> =
   "marketplace_products.marketplace_products_retailer_check": MARKETPLACE_RETAILERS,
   "rank_grants.rank_grants_from_rank_check": RANKS,
   "rank_grants.rank_grants_to_rank_check": RANKS,
+  "contact_messages.contact_messages_category_check": CONTACT_CATEGORIES,
+  "contact_messages.contact_messages_status_check": CONTACT_STATUSES,
 };
 
 /**
@@ -139,6 +142,8 @@ const RULE_CHECKS: ReadonlySet<string> = new Set([
   "admin_refresh_tokens.admin_refresh_tokens_used_rule_check",
   // `retailer <> 'bookshop' OR isbn IS NOT NULL` (migration 0036): a rule, tested in marketplace.e2e.test.ts.
   "marketplace_products.marketplace_products_bookshop_isbn_check",
+  // `(status = 'sent') = (sent_at IS NOT NULL)` (migration 0039): a rule, tested in migration-0039.e2e.test.ts.
+  "contact_messages.contact_messages_sent_at_check",
 ]);
 
 /** The quoted string literals of a CHECK expression, in order. Works on schema.ts text and on pg_get_constraintdef output. */
