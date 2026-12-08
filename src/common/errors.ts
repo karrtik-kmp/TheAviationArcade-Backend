@@ -57,6 +57,7 @@ export const ERROR_CODES = [
   "reason_invalid",
   "end_date_required",
   "end_date_not_future",
+  "contact_invalid",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 

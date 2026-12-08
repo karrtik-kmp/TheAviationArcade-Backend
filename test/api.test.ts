@@ -7,6 +7,7 @@ import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AppModule } from "../src/app.module.js";
 import { configureApp } from "../src/app.setup.js";
+import { APP_CONFIG, loadConfig } from "../src/config/config.module.js";
 import { MIN_ROUND_MS } from "../src/rounds/rounds.service.js";
 import { MODULE_IDS } from "../src/rules/modules.js";
 import { emulatorToken } from "./tokens.js";
@@ -20,7 +21,9 @@ let server: ReturnType<INestApplication["getHttpServer"]>;
 let sql: pg.Pool;
 
 beforeAll(async () => {
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  // The route probe below hits POST /v1/public/contact once per run; the shared throttler store would carry those hits into the next hour.
+  const config = { ...loadConfig(process.env), contactPerIpPerHour: 100_000, contactGlobalPerHour: 100_000 };
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(APP_CONFIG).useValue(config).compile();
   app = moduleRef.createNestApplication<NestExpressApplication>({ logger: ["error"], bodyParser: false });
   configureApp(app);
   // A real listening socket, so concurrent requests really are concurrent connections.
@@ -686,12 +689,13 @@ describe("authorization header and global guard", () => {
     // 0.41.0 adds two public Plane of the Day reads: the archive (200 without a query) and by-id (the literal ":id" is a malformed id: 400).
     // 0.42.0 adds the admin economy read (401 without a token).
     // 0.43.0 adds the two staff grant routes, rank and Pass (both 401 without a token).
-    expect(routes.length).toBe(91);
+    // 0.44.0 adds the public contact form POST (the probe sends no body: 422 contact_invalid, after the limiter).
+    expect(routes.length).toBe(92);
     for (const { method, path } of routes) {
       const concrete = path.replace(":roundId", randomUUID()).replace(":tripId", randomUUID()).replace(":module", "aircraft-identifier-military").replace(":name", "field-awards").replace(":version", "1").replace(":principal", "firebase:demo-airplane-games:x").replace(":role", "admin");
       const response = await send(method, concrete, {});
       // The guest media read is public; without ?ids it answers 400 (validation), never 401. The Plane of the Day read is public and needs no query: 200. The FAQ read is public and 404 until the first publish (the FAQ suite leaves none behind).
-      const expected = path.startsWith("/v1/health") ? 200 : path === "/v1/public/media" ? 400 : path === "/v1/public/plane-of-the-day" ? 200 : path === "/v1/public/plane-of-the-day/archive" ? 200 : path === "/v1/public/plane-of-the-day/:id" ? 400 : path === "/v1/public/faq" ? 404 : path === "/v1/public/marketplace/categories" ? 200 : path === "/v1/public/marketplace/products" ? 200 : path === "/v1/public/marketplace/products/:idOrSlug" ? 404 : path.startsWith("/v1/internal/") ? 404 : 401;
+      const expected = path.startsWith("/v1/health") ? 200 : path === "/v1/public/media" ? 400 : path === "/v1/public/plane-of-the-day" ? 200 : path === "/v1/public/plane-of-the-day/archive" ? 200 : path === "/v1/public/plane-of-the-day/:id" ? 400 : path === "/v1/public/faq" ? 404 : path === "/v1/public/marketplace/categories" ? 200 : path === "/v1/public/marketplace/products" ? 200 : path === "/v1/public/marketplace/products/:idOrSlug" ? 404 : path.startsWith("/v1/internal/") ? 404 : path === "/v1/public/contact" ? 422 : 401;
       expect(response.status, `${method} ${path}`).toBe(expected);
     }
   });

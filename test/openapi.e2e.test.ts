@@ -10,6 +10,7 @@ import { parse } from "yaml";
 import { AppModule } from "../src/app.module.js";
 import { configureApp } from "../src/app.setup.js";
 import { ERROR_CODES } from "../src/common/errors.js";
+import { CONTACT_MAILER } from "../src/contact/mailer.js";
 import { ADMIN_AUDIT_ACTIONS, STORE_PRODUCT_KINDS } from "../src/db/enums.js";
 import { SEED_COMMERCIAL_CARD_KEYS } from "../src/rules/aircraft-tags.js";
 import { MODULE_IDS } from "../src/rules/modules.js";
@@ -617,6 +618,62 @@ describe("openapi contract: real responses validate against the spec", () => {
     ] as const) {
       const validate = ajv.compile({ $ref: `spec#/components/schemas/${schema}` });
       expect(validate(body), `${schema} ${JSON.stringify(body)}`).toBe(ok);
+    }
+  });
+
+  it("contact form (0.44.0): 201, 202 (queued and honeypot), 422 with fields, 400, 413 and 429 validate against the spec", async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(APP_CONFIG)
+      .useValue({
+        ...loadConfig(process.env),
+        rateLimitStore: "memory",
+        contactPerIpPerHour: 3, // the 201, the honeypot and the 422 count; a malformed or oversize body never reaches the limiter
+        contactGlobalPerHour: 100_000,
+        smtp: { host: "smtp.invalid", port: 587, security: "starttls", user: "u", password: "p", from: "noreply@playairplanegames.com" },
+      })
+      .overrideProvider(CONTACT_MAILER)
+      .useValue({ send: async () => undefined })
+      .compile();
+    const contactApp = moduleRef.createNestApplication<NestExpressApplication>({ logger: false, bodyParser: false });
+    configureApp(contactApp);
+    await contactApp.listen(0, "127.0.0.1");
+    const contactServer = contactApp.getHttpServer();
+    const body = { name: "Ada", email: "ada@example.com", subject: "Hello", category: "support", message: "A message of ten or more." };
+    const send = (b: unknown) => request(contactServer).post("/v1/public/contact").send(b as object);
+    try {
+      await sql.query("DELETE FROM contact_messages");
+      const sent = await send({ ...body, website: "" });
+      expect(sent.status).toBe(201);
+      check("ContactResult", sent.body);
+      const honeypot = await send({ ...body, website: "x" });
+      expect(honeypot.status).toBe(202);
+      check("ContactResult", honeypot.body);
+      expect(honeypot.body).toEqual({ status: "queued" });
+      const invalid = await send({ ...body, category: "sales", extra: 1 });
+      expect(invalid.status).toBe(422);
+      check("ContactInvalid", invalid.body);
+      expect(invalid.body.error.code).toBe("contact_invalid");
+      expect(invalid.body.fields.sort()).toEqual(["body", "category"]);
+      const malformed = await request(contactServer).post("/v1/public/contact").set("Content-Type", "application/json").send("{ not json");
+      expect(malformed.status).toBe(400);
+      check("Error", malformed.body);
+      const big = await send({ ...body, message: "x".repeat(17 * 1024) });
+      expect(big.status).toBe(413);
+      check("Error", big.body);
+      const limited = await send(body);
+      expect(limited.status).toBe(429);
+      check("Error", limited.body);
+      expect(limited.headers["retry-after"]).toBeDefined();
+      check("ContactRequest", body);
+      rejects("ContactRequest", { ...body, website: "x" });
+      rejects("ContactRequest", { ...body, category: "sales" });
+      rejects("ContactRequest", { ...body, extra: 1 });
+      rejects("ContactResult", { status: "failed" });
+      rejects("ContactInvalid", { error: invalid.body.error, fields: [] });
+      expect(spec.components.schemas.ContactCategory.enum).toEqual(["general", "support", "partnership"]);
+    } finally {
+      await sql.query("DELETE FROM contact_messages");
+      await contactApp.close();
     }
   });
 

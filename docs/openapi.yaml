@@ -1,10 +1,29 @@
 openapi: 3.1.0
 info:
   title: Airplane Games backend API
-  version: 0.43.0
+  version: 0.44.0
   description: |
     Contract for the Unity client. The code is the source of truth; `test/openapi.e2e.test.ts` fails when
     this file and the code drift (routes, error codes, enums, sample responses).
+
+    **Changelog 0.44.0 (website contact form; docs/plans/contact-form.md; migration 0039; T23).** Additive. New public route
+    `POST /v1/public/contact` (no token, exempt from the client version gate, `Cache-Control: no-store`) and schemas `ContactRequest`,
+    `ContactResult`, `ContactCategory`, `ContactInvalid`. The website server calls it with `name`, `email`, `subject`, `category`
+    (`general`, `support`, `partnership`) and `message`. The message is stored first, then emailed to the operators over SMTP, with one
+    inline attempt of at most 8 s; the worker retries a failure (up to 6 attempts, backoff 1 min, 5 min, 30 min, 2 h, 6 h). Answers: 201
+    `{status:"sent"}` when SMTP accepted it, 202 `{status:"queued"}` otherwise (SMTP not configured yet, a failed or slow send, or the
+    honeypot): the caller never sees an SMTP error and the 202 body is the same in every case. 422 `contact_invalid` carries
+    `fields[]` (allowlisted field names only; an unknown key is reported as `"body"`; values are never echoed) as a top-level sibling of
+    `error`. Malformed JSON is 400 and a body over 16 KB is 413, both `invalid_request`. **Limits:** 5 per client IP per hour and 200
+    across all visitors per hour (both counted before validation, so invalid bodies count), plus the public per-minute tier; over any of
+    them is 429 `rate_limited` with `Retry-After`. The server sees the visitor only through the proxy header, so the website's own
+    server must forward the visitor address (`X-Forwarded-For`). **Honeypot (website):** render an extra field named `website`
+    hidden, off-screen, not tab-focusable and `autocomplete="off"`, and send it as `""` (or leave it out). A non-empty `website` is
+    answered 202 and nothing is stored or sent, so a bot learns nothing. **Text rules:** `name`, `subject` and `email` are single
+    line (no control, zero-width or bidi characters); the email is a plain ASCII address (no quoted local part, no list, no angle
+    brackets); the message allows line breaks and tabs only. Lengths count code points after trimming. The server keeps messages 12
+    months. **New error code** `contact_invalid` (422). **For the website (T24):** show a friendly line on 201 and on 202 alike, a
+    "try again later" line on 429 and 503, and field hints from `fields[]`.
 
     **Changelog 0.43.0 (staff grants; docs/plans/staff-grants.md; migration 0038; rows AD-USR-02, AD-USR-05, OI-25).** Additive. Two
     staff-only routes, each an append-only grant with a required reason, run under the player lock, one `players.version` bump and one
@@ -591,6 +610,8 @@ tags:
     description: Images with their licence, rights statement and description; upload, edit and publish for staff; batch reads of published images (signed-in and guest).
   - name: editorial
     description: Staff editorial desks (Aircraft Identifier, Plane of the Day) and the public Plane of the Day read.
+  - name: contact
+    description: The website contact form (public, anonymous; stored then emailed).
   - name: marketplace
     description: Affiliate-only Marketplace products (no checkout); the staff Bookshop import and desk, and the public reads.
   - name: internal
@@ -5260,6 +5281,63 @@ paths:
         "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
 
+  /v1/public/contact:
+    post:
+      tags: [contact]
+      operationId: postPublicContact
+      summary: Send a message from the website contact form, anonymously
+      description: |
+        For the public website's server. No token is needed and an `Authorization` header, valid or not, is ignored. Not version gated.
+        The message is stored, then emailed to the operators over SMTP (one inline attempt of at most 8 s; failures are retried by the
+        server). 201 `{status:"sent"}` means SMTP accepted it; 202 `{status:"queued"}` means it is stored and will be (or, for the
+        honeypot, was ignored): treat both as "thanks". The caller never sees an SMTP error.
+
+        Limits (client IP bucket per hour, then all visitors per hour, both counted before validation): 429 `rate_limited` with
+        `Retry-After`. A call refused by the IP bucket is not counted globally; a call refused by the global cap still counts in its
+        IP bucket. Forward the visitor's address in `X-Forwarded-For`; without it every visitor shares one bucket.
+
+        Honeypot: send `website` as `""` or omit it. Render the field hidden, off-screen, not tab-focusable. Any other value is 202 and
+        nothing is stored.
+
+        422 `contact_invalid`: `fields` (top level, next to `error`) lists the failing field names, never values; an unknown key is
+        `"body"`. Errors carry `Cache-Control: no-store`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ContactRequest" }
+      responses:
+        "201":
+          description: Stored and accepted by SMTP.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ContactResult" }
+        "202":
+          description: Stored for sending later, or the honeypot (nothing stored). Same body in every case.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ContactResult" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "413": { $ref: "#/components/responses/BodyRejected" }
+        "422":
+          description: "`contact_invalid`: a field is missing or invalid, or the body has an unknown key. Nothing was stored."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [contact_invalid]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ContactInvalid" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
   /v1/public/plane-of-the-day:
     get:
       tags: [editorial]
@@ -6298,12 +6376,44 @@ components:
                 - reason_invalid
                 - end_date_required
                 - end_date_not_future
+                - contact_invalid
             message:
               type: string
               description: For logs, not for display or logic.
             requestId:
               type: string
               description: Same value as the `X-Request-Id` header.
+    ContactCategory:
+      type: string
+      enum: [general, support, partnership]
+    ContactRequest:
+      type: object
+      additionalProperties: false
+      required: [name, email, subject, category, message]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100, description: Single line; 1 to 100 code points after trim. }
+        email: { type: string, minLength: 3, maxLength: 254, description: A plain ASCII address; becomes the Reply-To. }
+        subject: { type: string, minLength: 1, maxLength: 150, description: Single line; 1 to 150 code points after trim. }
+        category: { $ref: "#/components/schemas/ContactCategory" }
+        message: { type: string, minLength: 10, maxLength: 3000, description: 10 to 3000 code points after trim; line breaks and tabs allowed. }
+        website: { type: string, maxLength: 0, description: "Honeypot. Hidden in the form; send an empty string or omit. Any other value is answered 202 and ignored." }
+    ContactResult:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, enum: [sent, queued], description: "`sent`: SMTP accepted it. `queued`: stored for later (or ignored as a honeypot)." }
+    ContactInvalid:
+      type: object
+      additionalProperties: false
+      required: [error, fields]
+      properties:
+        error: { $ref: "#/components/schemas/Error/properties/error" }
+        fields:
+          type: array
+          minItems: 1
+          items: { type: string, enum: [name, email, subject, category, message, website, body] }
+          description: The failing field names (`body` = the body itself or an unknown key). Never values.
     RankGrantRequest:
       type: object
       additionalProperties: false

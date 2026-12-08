@@ -11,6 +11,7 @@ import { RolesGuard, RolesService } from "./auth/roles.js";
 import { ApiExceptionFilter } from "./common/api-exception.filter.js";
 import { APP_CONFIG, ConfigModule } from "./config/config.module.js";
 import type { AppConfig } from "./config/config.module.js";
+import { ContactModule } from "./contact/contact.module.js";
 import { ContentModule } from "./content/content.module.js";
 import { EditorialModule } from "./content/editorial/editorial.module.js";
 import { MarketplaceModule } from "./marketplace/marketplace.module.js";
@@ -57,6 +58,7 @@ import { UgsModule } from "./ugs/ugs.module.js";
     MediaModule,
     EditorialModule,
     MarketplaceModule,
+    ContactModule,
     UgsModule,
     HealthModule,
   ],

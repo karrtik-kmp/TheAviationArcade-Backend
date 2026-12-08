@@ -37,10 +37,19 @@ A repository class per table (services own their SQL; add a cross-aggregate serv
 case spans two) · a response envelope repeating the status, or non-HTTP codes (433/327) · our own JWT/
 password/OTP auth (Firebase owns credentials; the one exception is the Admin's refresh-token store, see "Admin session cookies and the refresh store") · HMAC request signing (the secret ships in the app; use
 Firebase App Check later if genuine-app proof is needed) · runtime secret fetch from Infisical (secrets come
-from the host's environment/secret manager) · player uploads/multer (the uploads we do accept are role-gated and route-scoped, raw body only: a staff xlsx on `/v1/admin/content/:module/imports`, `/v1/admin/content/documents/field-awards/imports` and `/v1/admin/marketplace/imports`, and a JPEG/PNG on `/v1/admin/media`, 5 MB each; players never upload) · image resizing or transcoding, a public image URL or a URL stored in a row (links are signed per request; the anonymous guest read still returns signed 24 h links, which are not public URLs) · socket.io · nodemailer/Twilio/OTP
-(Firebase handles email flows) · Stripe/PayPal (the product sells nothing on the web; digital goods go
+from the host's environment/secret manager) · player uploads/multer (the uploads we do accept are role-gated and route-scoped, raw body only: a staff xlsx on `/v1/admin/content/:module/imports`, `/v1/admin/content/documents/field-awards/imports` and `/v1/admin/marketplace/imports`, and a JPEG/PNG on `/v1/admin/media`, 5 MB each; players never upload) · image resizing or transcoding, a public image URL or a URL stored in a row (links are signed per request; the anonymous guest read still returns signed 24 h links, which are not public URLs) · socket.io · Twilio/OTP
+(Firebase handles email flows; nodemailer is used only for the contact form, see "Contact form") · an Admin inbox for contact messages (they go to the mailbox and stay in Postgres for 12 months) · Stripe/PayPal (the product sells nothing on the web; digital goods go
 through the stores) · mongodump-style restore scripts (use the managed Postgres provider's backups / PITR)
 · `google-play-billing-validator` (stale; use the Play Developer API v3 directly).
+
+## Contact form
+
+Plan [contact-form](plans/contact-form.md) (API 0.44.0, migration 0039). Public `POST /v1/public/contact` (no-store) takes name, email, subject, category and message.
+- **Store first.** The row goes into `contact_messages` before any send, so an SMTP outage or a crash never loses a message.
+- **Leased send.** With SMTP set, the row is inserted already leased and sent inline (8 s cap): 201 `sent`. A failure, a timeout or unset SMTP answers 202 `queued`; the caller never sees an SMTP error.
+- **Worker.** Same process, `setTimeout` plus `unref`, `SKIP LOCKED` claims, one row per loop. It retries `failed` and due `pending` rows (backoff 1, 5, 30, 120, 360 min; 6 attempts), and hourly deletes rows older than 12 months.
+- **SMTP.** Settings `SMTP_*` (see README); the password is read from a key-folder file. Until all required settings are set, rows stay `pending`.
+- **Bodies are never logged.** The log line carries the id, category, status and attempt only.
 
 ## Layout
 
