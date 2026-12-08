@@ -525,6 +525,17 @@ describe("openapi contract: real responses validate against the spec", () => {
     expect(auditBad.status).toBe(400);
     check("Error", auditBad.body);
     rejects("AuditEventList", { events: [{ ...editEvent, action: "not_an_action" }] });
+
+    const economy = await request(server).get("/v1/admin/economy").set(staff);
+    expect(economy.status).toBe(200);
+    check("EconomySettings", economy.body);
+    const economyBad = await request(server).get("/v1/admin/economy?x=1").set(staff);
+    expect(economyBad.status).toBe(400);
+    check("Error", economyBad.body);
+    rejects("EconomySettings", { ...economy.body, extra: 1 });
+    rejects("EconomySettings", { ...economy.body, scoring: { ...economy.body.scoring, extra: 1 } });
+    rejects("EconomySettings", { ...economy.body, ranks: [{ ...economy.body.ranks[0], extra: 1 }] });
+    rejects("EconomySettings", { ...economy.body, format: "economy.v2" });
   });
 
   it("Code Search Trip open (0.31.0): a dealt open and its replay validate, another module carries no codeSearchBoards, a stripped board is refused", async () => {

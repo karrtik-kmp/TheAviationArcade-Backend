@@ -6,6 +6,7 @@ import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
 import type { AccountRole } from "../db/enums.js";
 import { SkipClientVersion } from "../platform/client-version.js";
 import { AuditReadService } from "./audit-read.js";
+import { economyView } from "./economy-view.js";
 import { SessionCookieAllowed } from "../auth/session-cookie.decorator.js";
 
 const emptyQuery = z.strictObject({});
@@ -30,5 +31,12 @@ export class AdminController {
   @Get("audit")
   async auditEvents(@Query(new ZodValidationPipe(emptyQuery, "Expected no query parameters.")) _query: Record<string, never>) {
     return this.audit.latest();
+  }
+
+  /** The economy settings (OI-09): read-only, built from the rule constants. */
+  @SessionCookieAllowed()
+  @Get("economy")
+  economy(@Query(new ZodValidationPipe(emptyQuery, "Expected no query parameters.")) _query: Record<string, never>) {
+    return economyView();
   }
 }

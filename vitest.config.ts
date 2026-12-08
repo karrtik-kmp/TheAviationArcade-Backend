@@ -18,6 +18,7 @@ export default defineConfig({
       "test/aircraft-identifier-mapping.test.ts",
       "test/catalog.test.ts",
       "test/contracts.test.ts",
+      "test/economy-view.test.ts",
       "test/import-plan.test.ts",
       "test/ugs.test.ts",
       "test/mirror-worker.test.ts",

@@ -1,10 +1,13 @@
 openapi: 3.1.0
 info:
   title: Airplane Games backend API
-  version: 0.41.0
+  version: 0.42.0
   description: |
     Contract for the Unity client. The code is the source of truth; `test/openapi.e2e.test.ts` fails when
     this file and the code drift (routes, error codes, enums, sample responses).
+
+    **Changelog 0.42.0 (economy settings read; OI-09).** Additive. New admin-only route `GET /v1/admin/economy` (read only, no query
+    parameters, exempt from the client version gate) and schema `EconomySettings`, built from the rule constants.
 
     **Changelog 0.41.0 (Plane of the Day gallery; docs/plans/plane-of-the-day-gallery.md; migration 0037).** Additive in shape, with one
     VALUE change the website and the Admin must read. **New routes (anonymous, rate limited per IP, `ETag` and 304):**
@@ -2300,6 +2303,38 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AuditEventList" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/economy:
+    get:
+      tags: [admin]
+      operationId: getAdminEconomy
+      summary: Economy settings (read only)
+      description: |
+        Admin only (a photographer or player is 403). No query parameters: any key is 400 `invalid_request`. Read only; nothing here
+        is editable. The values are the constants the rules use, so they cannot drift from what the server awards. Order of
+        application for one Round: (1) the per-Round award, the Perfect or Standard completion points plus the speed bonus when
+        strictly more than half the clock is left; Miles equal that sum plus the streak Miles, `min(streak x streakMilesPerPerfectRound,
+        streakMilesCap)` on the streak carried INTO the Round (Miles only, never Status Points); an unfinished Round pays nothing;
+        (2) on a Pleasure Cruise Round, Status Points and Miles are each capped at `pleasureCruiseCapPerRound`; (3) for a First Class
+        Pass holder, each is multiplied by `firstClassMultiplier` and rounded half up. Only what exists is listed: there is no
+        perfect-Trip bonus and no daily member hint yet. Exempt from the client version gate.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      responses:
+        "200":
+          description: The economy settings.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EconomySettings" }
         "400": { $ref: "#/components/responses/InvalidRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -6136,6 +6171,59 @@ components:
             `reasonLength` (code points; 0 for `decision: null`, whose `reviewedVersion` is the version the withdrawn decision was about), never the reason text; `media_version`, `media_edit`, `media_rights` and `media_publish`
             gain `reviewCleared` (the decision a write cleared) only when it cleared one.
         createdAt: { type: string, format: date-time }
+    EconomySettings:
+      type: object
+      additionalProperties: false
+      description: The live economy numbers, read from the same constants the server rules use (OI-09). Read only.
+      required: [format, scoring, ranks, hints, trips, dealing]
+      properties:
+        format: { type: string, const: economy.v1, description: Shape marker. }
+        scoring:
+          type: object
+          additionalProperties: false
+          required: [perfectCompletionStatusPoints, standardCompletionStatusPoints, speedBonusStatusPoints, streakMilesPerPerfectRound, streakMilesCap, firstClassMultiplier, pleasureCruiseCapPerRound]
+          properties:
+            perfectCompletionStatusPoints: { type: integer, description: "Status Points (and Miles) for a finished Round with no error and no hint." }
+            standardCompletionStatusPoints: { type: integer, description: "Status Points (and Miles) for any other finished Round." }
+            speedBonusStatusPoints: { type: integer, description: "Added to Status Points and Miles when a finished Round has strictly more than half the clock left." }
+            streakMilesPerPerfectRound: { type: integer, description: "Miles (never Status Points) per Perfect Completion in the streak carried into the Round." }
+            streakMilesCap: { type: integer, description: "The most streak Miles one Round can add." }
+            firstClassMultiplier: { type: number, description: "Applied to both Status Points and Miles of a Round for a First Class Pass holder, after the Pleasure Cruise cap, rounded half up." }
+            pleasureCruiseCapPerRound: { type: integer, description: "Ceiling on one Pleasure Cruise Round's Status Points and on its Miles (streak Miles included), applied before the First Class multiplier." }
+        ranks:
+          type: array
+          description: The five ranks in ladder order, lowest first.
+          items:
+            type: object
+            additionalProperties: false
+            required: [rank, minStatusPoints]
+            properties:
+              rank: { type: string, enum: [trainee, first-officer, captain, check-airman, chief-pilot], description: Rank id. }
+              minStatusPoints: { type: integer, description: Lifetime Status Points needed to be certified at this rank. }
+        hints:
+          type: object
+          additionalProperties: false
+          required: [starterHints, hintsPerRound, milesHintPackHints, milesHintPackPriceMiles]
+          properties:
+            starterHints: { type: integer, description: Hints every new player starts with. }
+            hintsPerRound: { type: integer, description: Hints one Round may use. }
+            milesHintPackHints: { type: integer, description: Hints in the Miles hint pack. }
+            milesHintPackPriceMiles: { type: integer, description: Miles price of the hint pack. }
+        trips:
+          type: object
+          additionalProperties: false
+          required: [flightsPerTrip, tripsPerEarnedHint, daysPerEarnedHint]
+          properties:
+            flightsPerTrip: { type: integer, description: Flights (Rounds) in one Trip. }
+            tripsPerEarnedHint: { type: integer, description: Trips that earn one hint. }
+            daysPerEarnedHint: { type: integer, description: Days of play that earn one hint. }
+        dealing:
+          type: object
+          additionalProperties: false
+          required: [maxFlightsAtOwnRank, maxFlightsPerAirport]
+          properties:
+            maxFlightsAtOwnRank: { type: integer, description: Most Flights of a Trip dealt at the player's own rank. }
+            maxFlightsPerAirport: { type: integer, description: Airport Spotter, most Flights per airport in a Trip where possible. }
     AuditEventList:
       type: object
       additionalProperties: false
