@@ -1163,7 +1163,7 @@ export const contentDocuments = pgTable(
   },
   (t) => [
     primaryKey({ name: "content_documents_pk", columns: [t.name, t.version] }),
-    check("content_documents_name_check", sql`${t.name} IN ('field-awards', 'clipper-cards', 'aircraft-tags', 'faq')`),
+    check("content_documents_name_check", sql`${t.name} IN ('field-awards', 'clipper-cards', 'aircraft-tags', 'faq', 'aviation-community')`),
     check("content_documents_version_check", sql`${t.version} >= 1`),
     check("content_documents_format_check", sql`${t.format} = ${t.name} || '.v1'`),
     check("content_documents_body_check", sql`${t.body} @> '{}'::jsonb`),
@@ -1191,7 +1191,7 @@ export const contentDrafts = pgTable(
     updatedBy: text("updated_by").notNull(),
   },
   (t) => [
-    check("content_drafts_name_check", sql`${t.name} IN ('field-awards', 'clipper-cards', 'aircraft-tags', 'faq')`),
+    check("content_drafts_name_check", sql`${t.name} IN ('field-awards', 'clipper-cards', 'aircraft-tags', 'faq', 'aviation-community')`),
     check("content_drafts_version_check", sql`${t.version} >= 1`),
     check("content_drafts_edits_check", sql`${t.edits} @> '{}'::jsonb`),
     check("content_drafts_updated_by_check", sql`length(${t.updatedBy}) BETWEEN 1 AND 256`),

@@ -61,7 +61,7 @@ export const CONTENT_DOCUMENT_NAMES = ["field-awards", "clipper-cards", "aircraf
  * Site documents (docs/plans/faq-cms.md F1, migration 0032): versioned like the game documents, but written for the website, never listed in the
  * manifest, `catalogVersion` or the Logbook ETag, and not served on `GET /v1/content/documents`.
  */
-export const SITE_DOCUMENT_NAMES = ["faq"] as const;
+export const SITE_DOCUMENT_NAMES = ["faq", "aviation-community"] as const;
 /** Every name `content_documents` and `content_drafts` may hold (their name CHECKs) and the staff draft routes accept. */
 export const STORED_DOCUMENT_NAMES = [...CONTENT_DOCUMENT_NAMES, ...SITE_DOCUMENT_NAMES] as const;
 /** Account roles (Backend ADR-0002). Only an `active` row grants anything (`blocked` is a photographer-only state, plan R-d); `admin` includes every `photographer` permission. */
