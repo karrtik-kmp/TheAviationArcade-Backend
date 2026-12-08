@@ -15,7 +15,9 @@ import { bankRound } from "../rules/banking.js";
 import type { Rank } from "../rules/ranks.js";
 import type { Completion, RoundAward } from "../rules/scoring.js";
 import { EMPTY_COUNTERS, localDateTimeOf, recordPlayedDay } from "../rules/trips.js";
+import { dealtFlightRefusal } from "./dealt-identity.js";
 import { toCounters } from "../trips/counters-store.js";
+import { readDealtFlight } from "../trips/trip-deck.js";
 import {
   abandonOpenRounds,
   abandonTrip,
@@ -28,6 +30,7 @@ import {
   withLiveStreak,
 } from "../trips/trip-store.js";
 import type { LivePlayer } from "../trips/trip-store.js";
+import { RELEASE_MODULE } from "../content/releases/release-rules.js";
 
 export const ROUND_TTL_SECONDS = 30 * 60;
 
@@ -274,6 +277,11 @@ export class RoundsService {
       // Defence in depth: a Round banks only into the slot it was issued for.
       if (round.flightNumber !== trip.roundsBanked + 1) return { value: { kind: "closed" } };
 
+      // A server-dealt Military Flight (choice.v1 deck, WB-6/F9): the identity is the stored deck's, never the client's. The deck is read
+      // for Military only; no deck = client mode and everything below is as before.
+      const dealt = round.module === RELEASE_MODULE ? await readDealtFlight(tx, trip.id, round.flightNumber) : undefined;
+      const refusal = dealt ? dealtFlightRefusal(input, dealt) : null;
+      if (refusal !== null) return { value: { kind: "invalid_facts", reason: refusal } };
       const checked = checkFlightFacts(
         {
           module: round.module as ModuleId,
@@ -281,13 +289,16 @@ export class RoundsService {
           errorCount: input.errorCount,
           attempts: input.attempts,
           answerMs: input.answerMs,
-          aircraftKey: input.aircraftKey,
+          aircraftKey: dealt ? dealt.itemId : input.aircraftKey,
         },
         now.getTime() - round.issuedAt.getTime(),
       );
       if (!checked.ok) return { value: { kind: "invalid_facts", reason: checked.reason } };
       let cardKey = checked.commercialKey;
-      if (checked.militaryItemId !== null) {
+      if (dealt) {
+        // The release item's frozen Card key (null = no Card, no fallback); nothing is written to content_items.
+        cardKey = dealt.cardKey;
+      } else if (checked.militaryItemId !== null) {
         cardKey = await militaryKeyOf(tx, checked.militaryItemId);
         if (cardKey === null) return { value: { kind: "invalid_facts", reason: "aircraftKey is not a known Military question." } };
       }
@@ -340,7 +351,7 @@ export class RoundsService {
           milesAwarded: award.miles,
           promotedFrom: promotion?.from ?? null,
           promotedTo: promotion?.to ?? null,
-          aircraftKey: input.aircraftKey,
+          aircraftKey: dealt ? dealt.itemId : input.aircraftKey,
           cardKey,
           answerMs: input.answerMs,
           attempts: input.attempts,

@@ -801,6 +801,7 @@ are history.
 - 2026-12-08 (user, plan [staff-grants](plans/staff-grants.md)): G1 a rank grant credits Status Points up to the target rank's threshold (rank stays derived; Unity and `src/rules/` untouched). G2 a Pass grant takes an absolute `endsAt`, which must be after now and after a future `first_class_until`, so a grant never shortens a paid window and a replay cannot stack. G3 there is no maximum horizon on `endsAt`. G4 guests may get rank grants but not Pass grants: a guest Pass target is 409 `grant_target_guest`.
 - 2026-12-08 (user, plan [contact-form](plans/contact-form.md)): C1 the honeypot is an optional `website` field that must be absent or empty; a filled one answers 202 `queued` and writes nothing (the website form hides it). C2 an invalid body is 422 `contact_invalid` with `fields[]` (field names only, never values); malformed JSON stays 400 and an oversize body 413, both `invalid_request`. C3 limits are 5 per IP per hour and 200 global per hour (`CONTACT_PER_IP_PER_HOUR`, `CONTACT_GLOBAL_PER_HOUR`), on top of the public tier. Mailer `nodemailer` 10.6.1, pinned exactly, with no `@types/nodemailer` (ships its own types).
 - 2026-12-08 Aviation Community (T26): category ids are the client's seven (CQ-3, SRS 5.7); no cap on `featured`; links https only (user rulings A1-A3).
+- 2026-12-08 Wave B (server-dealt Trips): user ruling WB-5 "Whole deck at open": `POST /v1/trips` returns all ten dealt Flights and their answers for every module, as R-6 does for Code Search; the one-Flight-per-Round reveal (R-1) is withdrawn. Delivery is behind `DEAL_FROM_RELEASES`, dev only until Unity ships the server deck path (U-1). Plan [server-dealt-trips](plans/server-dealt-trips.md).
 
 ## Open questions for Josh
 
@@ -813,6 +814,20 @@ Open (staff grants, plan [staff-grants](plans/staff-grants.md)): does a staff St
 Open (staff grants, plan [staff-grants](plans/staff-grants.md) B11): should a granted rank show the rank-up screen in the game?
 
 ## Verification log
+
+- 2026-12-08 (local, Wave B server-dealt Trips, plan [server-dealt-trips](plans/server-dealt-trips.md), API 0.46.0, migration 0041).
+  Full run from PowerShell, cwd `H:\Work\TheAviationArcade\Backend`:
+  - `npm run typecheck`: clean.
+  - `npm test`: 72 files, 1678/1678.
+  - `npm run build`: clean.
+  - `npm run db:generate`: "No schema changes".
+  - `npm run contracts:write`: only the new `contracts/trip-open.choice.v1.json` (release r1-0f576045e8e5).
+  - `npm run test:e2e`: 90 files, 1838/1838.
+
+  Plan gate: senior-lead, backend-expert, game-domain-expert (fixes P1-P2, F1-F17 in the plan's §0). Implementation fix: a
+  `nearest-ranks` release is refused for delivery (client mode), not mapped to `capped`. Code-reviewer: ship. Added after review:
+  a guard that a dealt Trip's stored contentVersion parses as `r<version>-`. Accepted: one extra `trip_decks` read per Military
+  Round. Not verified: a Unity client against the server deck (U-1), hosted dev.
 
 - 2026-12-08 (local, Aviation Community T26, plan [aviation-community](plans/aviation-community.md), API 0.45.0, migration 0040).
   The implementer ran:

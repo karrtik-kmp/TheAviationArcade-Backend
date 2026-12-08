@@ -691,6 +691,7 @@ describe("authorization header and global guard", () => {
     // 0.43.0 adds the two staff grant routes, rank and Pass (both 401 without a token).
     // 0.44.0 adds the public contact form POST (the probe sends no body: 422 contact_invalid, after the limiter).
     // 0.45.0 adds the public Aviation Community read (404 until the first publish) and its admin export and import (both 401 without a token).
+    // 0.46.0 (server-dealt Military Trips) adds no route: the count stays at 95.
     expect(routes.length).toBe(95);
     for (const { method, path } of routes) {
       const concrete = path.replace(":roundId", randomUUID()).replace(":tripId", randomUUID()).replace(":module", "aircraft-identifier-military").replace(":name", "field-awards").replace(":version", "1").replace(":principal", "firebase:demo-airplane-games:x").replace(":role", "admin");

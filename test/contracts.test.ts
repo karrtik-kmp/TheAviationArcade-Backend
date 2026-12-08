@@ -4,6 +4,7 @@ import { renderCatalogJson } from "../src/rules/catalog.js";
 import { renderDealerJson } from "../src/rules/dealer-fixture.js";
 import { renderGridJson } from "../src/rules/grid-fixture.js";
 import { RANKS } from "../src/rules/ranks.js";
+import { renderTripOpenChoiceJson } from "../src/trips/trip-open-fixture.js";
 
 type CatalogFile = {
   format: string;
@@ -136,5 +137,43 @@ describe("contracts/grid.v1.json", () => {
 
   it("leaves dealer.v2.json without a grid policy", () => {
     expect(JSON.parse(readFileSync(dealerFile, "utf8")).modulePolicy).not.toHaveProperty("code-search");
+  });
+});
+
+describe("contracts/trip-open.choice.v1.json (server-dealt Military Trips)", () => {
+  const file = new URL("../contracts/trip-open.choice.v1.json", import.meta.url);
+  const fixture = JSON.parse(renderTripOpenChoiceJson()) as {
+    format: string;
+    release: { version: number; contentVersion: string };
+    cases: { rank: string; tripId: string; trip: { mode: string; release: unknown }; flights: any[] }[];
+  };
+
+  it("is exactly what renderTripOpenChoiceJson() produces (byte for byte): it regenerates with no diff", () => {
+    expect(
+      readFileSync(file, "utf8") === renderTripOpenChoiceJson(),
+      "contracts/trip-open.choice.v1.json is out of date. Run `npm run contracts:write` and commit the result; never hand-edit it.",
+    ).toBe(true);
+  });
+
+  it("covers Trainee and Captain with ten Flights each, a four-option choice and one correct answer per Flight, from a synthetic pool", () => {
+    expect(fixture.format).toBe("trip-open.choice.v1");
+    expect(fixture.release.contentVersion).toMatch(/^r[1-9][0-9]{0,8}-[0-9a-f]{12}$/);
+    expect(fixture.cases.map((c) => c.rank)).toEqual(["trainee", "captain"]);
+    for (const c of fixture.cases) {
+      expect(c.trip).toEqual({ mode: "dealt", release: fixture.release });
+      expect(c.flights).toHaveLength(10);
+      expect(c.flights.map((f) => f.flightNumber)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+      for (const f of c.flights) {
+        expect(f.kind).toBe("choice");
+        expect(f.itemId).toMatch(/^FIXTURE-/);
+        expect(f.options.map((o: { id: string }) => o.id)).toEqual(["A", "B", "C", "D"]);
+        expect(f.options[f.correctIndex].label).toMatch(/^Fixture Answer /);
+        expect(f.photo.url).toMatch(/^https:\/\/fixture\.b-cdn\.net\//);
+      }
+    }
+  });
+
+  it("leaves dealer.v2.json byte-identical to its renderer (the deal itself is unchanged)", () => {
+    expect(readFileSync(dealerFile, "utf8")).toBe(renderDealerJson());
   });
 });

@@ -1,0 +1,958 @@
+{
+  "format": "trip-open.choice.v1",
+  "note": "Synthetic FIXTURE- pool, fixed CDN host, signing key and now. `trip.mode`, `trip.release` and `flights` are what POST /v1/trips returns for a dealt Military Trip.",
+  "now": "2026-12-08T12:00:00.000Z",
+  "cdnHost": "fixture.b-cdn.net",
+  "release": {
+    "version": 1,
+    "contentVersion": "r1-0f576045e8e5"
+  },
+  "cases": [
+    {
+      "rank": "trainee",
+      "tripId": "00000000-0000-4000-8000-0000000000a1",
+      "trip": {
+        "mode": "dealt",
+        "release": {
+          "version": 1,
+          "contentVersion": "r1-0f576045e8e5"
+        }
+      },
+      "flights": [
+        {
+          "flightNumber": 1,
+          "kind": "choice",
+          "itemId": "FIXTURE-01",
+          "cardKey": "mil:fixtureanswer1",
+          "photo": {
+            "mediaId": "med-1001",
+            "version": 1,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "contentType": "image/jpeg",
+            "width": 1600,
+            "height": 1067,
+            "licence": {
+              "credit": "Fixture Photographer 1",
+              "licenceName": "CC BY 4.0",
+              "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+              "sourceUrl": null,
+              "attributionText": null,
+              "creditRequired": true
+            },
+            "url": "https://fixture.b-cdn.net/backend/content/photos/0000000000000000000000000000000000000000000000000000000000000001.jpg?token=HS256-aJHma-eVc4afq5JMJ5A_vWz8vLGPlc3Up6f5Kq4jcxQ&expires=1796817600",
+            "expiresAt": "2026-12-09T12:00:00.000Z",
+            "reason": null
+          },
+          "credit": "Fixture Photographer 1",
+          "options": [
+            {
+              "id": "A",
+              "label": "Fixture 1 Wrong A"
+            },
+            {
+              "id": "B",
+              "label": "Fixture 1 Wrong B"
+            },
+            {
+              "id": "C",
+              "label": "Fixture 1 Wrong C"
+            },
+            {
+              "id": "D",
+              "label": "Fixture Answer 1"
+            }
+          ],
+          "correctIndex": 3,
+          "repeat": false
+        },
+        {
+          "flightNumber": 2,
+          "kind": "choice",
+          "itemId": "FIXTURE-08",
+          "cardKey": "mil:fixtureanswer8",
+          "photo": {
+            "mediaId": "med-1008",
+            "version": 1,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000008",
+            "contentType": "image/jpeg",
+            "width": 1600,
+            "height": 1067,
+            "licence": {
+              "credit": "Fixture Photographer 8",
+              "licenceName": "CC BY 4.0",
+              "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+              "sourceUrl": null,
+              "attributionText": null,
+              "creditRequired": true
+            },
+            "url": "https://fixture.b-cdn.net/backend/content/photos/0000000000000000000000000000000000000000000000000000000000000008.jpg?token=HS256-Wr1kiQh9Sylu5vViK385AbmdwaShpOPHBfnozlBDNGU&expires=1796817600",
+            "expiresAt": "2026-12-09T12:00:00.000Z",
+            "reason": null
+          },
+          "credit": "Fixture Photographer 8",
+          "options": [
+            {
+              "id": "A",
+              "label": "Fixture 8 Wrong B"
+            },
+            {
+              "id": "B",
+              "label": "Fixture 8 Wrong C"
+            },
+            {
+              "id": "C",
+              "label": "Fixture Answer 8"
+            },
+            {
+              "id": "D",
+              "label": "Fixture 8 Wrong A"
+            }
+          ],
+          "correctIndex": 2,
+          "repeat": false
+        },
+        {
+          "flightNumber": 3,
+          "kind": "choice",
+          "itemId": "FIXTURE-05",
+          "cardKey": "mil:fixtureanswer5",
+          "photo": {
+            "mediaId": "med-1005",
+            "version": 1,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000005",
+            "contentType": "image/jpeg",
+            "width": 1600,
+            "height": 1067,
+            "licence": {
+              "credit": "Fixture Photographer 5",
+              "licenceName": "CC BY 4.0",
+              "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+              "sourceUrl": null,
+              "attributionText": null,
+              "creditRequired": true
+            },
+            "url": "https://fixture.b-cdn.net/backend/content/photos/0000000000000000000000000000000000000000000000000000000000000005.jpg?token=HS256-EPUOQBUSdpvzcpH7Cujo6A-37pEYp6mTkIbxpkmYWlM&expires=1796817600",
+            "expiresAt": "2026-12-09T12:00:00.000Z",
+            "reason": null
+          },
+          "credit": "Fixture Photographer 5",
+          "options": [
+            {
+              "id": "A",
+              "label": "Fixture Answer 5"
+            },
+            {
+              "id": "B",
+              "label": "Fixture 5 Wrong C"
+            },
+            {
+              "id": "C",
+              "label": "Fixture 5 Wrong A"
+            },
+            {
+              "id": "D",
+              "label": "Fixture 5 Wrong B"
+            }
+          ],
+          "correctIndex": 0,
+          "repeat": false
+        },
+        {
+          "flightNumber": 4,
+          "kind": "choice",
+          "itemId": "FIXTURE-07",
+          "cardKey": "mil:fixtureanswer7",
+          "photo": {
+            "mediaId": "med-1007",
+            "version": 1,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000007",
+            "contentType": "image/jpeg",
+            "width": 1600,
+            "height": 1067,
+            "licence": {
+              "credit": "Fixture Photographer 7",
+              "licenceName": "CC BY 4.0",
+              "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+              "sourceUrl": null,
+              "attributionText": null,
+              "creditRequired": true
+            },
+            "url": "https://fixture.b-cdn.net/backend/content/photos/0000000000000000000000000000000000000000000000000000000000000007.jpg?token=HS256-7XbM2zqzDoqKA6fCI77dF8M9I46aizBD1hoeAmVYBfE&expires=1796817600",
+            "expiresAt": "2026-12-09T12:00:00.000Z",
+            "reason": null
+          },
+          "credit": "Fixture Photographer 7",
+          "options": [
+            {
+              "id": "A",
+              "label": "Fixture 7 Wrong A"
+            },
+            {
+              "id": "B",
+              "label": "Fixture Answer 7"
+            },
+            {
+              "id": "C",
+              "label": "Fixture 7 Wrong C"
+            },
+            {
+              "id": "D",
+              "label": "Fixture 7 Wrong B"
+            }
+          ],
+          "correctIndex": 1,
+          "repeat": false
+        },
+        {
+          "flightNumber": 5,
+          "kind": "choice",
+          "itemId": "FIXTURE-02",
+          "cardKey": "mil:fixtureanswer2",
+          "photo": {
+            "mediaId": "med-1002",
+            "version": 1,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000002",
+            "contentType": "image/jpeg",
+            "width": 1600,
+            "height": 1067,
+            "licence": {
+              "credit": "Fixture Photographer 2",
+              "licenceName": "CC BY 4.0",
+              "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+              "sourceUrl": null,
+              "attributionText": null,
+              "creditRequired": true
+            },
+            "url": "https://fixture.b-cdn.net/backend/content/photos/0000000000000000000000000000000000000000000000000000000000000002.jpg?token=HS256-fH1tkA8mcwwrM1s4YVUBe0bCLdOKMyqctipTIil3Szw&expires=1796817600",
+            "expiresAt": "2026-12-09T12:00:00.000Z",
+            "reason": null
+          },
+          "credit": "Fixture Photographer 2",
+          "options": [
+            {
+              "id": "A",
+              "label": "Fixture 2 Wrong C"
+            },
+            {
+              "id": "B",
+              "label": "Fixture 2 Wrong B"
+            },
+            {
+              "id": "C",
+              "label": "Fixture Answer 2"
+            },
+            {
+              "id": "D",
+              "label": "Fixture 2 Wrong A"
+            }
+          ],
+          "correctIndex": 2,
+          "repeat": false
+        },
+        {
+          "flightNumber": 6,
+          "kind": "choice",
+          "itemId": "FIXTURE-07",
+          "cardKey": "mil:fixtureanswer7",
+          "photo": {
+            "mediaId": "med-1007",
+            "version": 1,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000007",
+            "contentType": "image/jpeg",
+            "width": 1600,
+            "height": 1067,
+            "licence": {
+              "credit": "Fixture Photographer 7",
+              "licenceName": "CC BY 4.0",
+              "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+              "sourceUrl": null,
+              "attributionText": null,
+              "creditRequired": true
+            },
+            "url": "https://fixture.b-cdn.net/backend/content/photos/0000000000000000000000000000000000000000000000000000000000000007.jpg?token=HS256-7XbM2zqzDoqKA6fCI77dF8M9I46aizBD1hoeAmVYBfE&expires=1796817600",
+            "expiresAt": "2026-12-09T12:00:00.000Z",
+            "reason": null
+          },
+          "credit": "Fixture Photographer 7",
+          "options": [
+            {
+              "id": "A",
+              "label": "Fixture 7 Wrong B"
+            },
+            {
+              "id": "B",
+              "label": "Fixture 7 Wrong A"
+            },
+            {
+              "id": "C",
+              "label": "Fixture 7 Wrong C"
+            },
+            {
+              "id": "D",
+              "label": "Fixture Answer 7"
+            }
+          ],
+          "correctIndex": 3,
+          "repeat": true
+        },
+        {
+          "flightNumber": 7,
+          "kind": "choice",
+          "itemId": "FIXTURE-04",
+          "cardKey": "mil:fixtureanswer4",
+          "photo": {
+            "mediaId": "med-1004",
+            "version": 1,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000004",
+            "contentType": "image/jpeg",
+            "width": 1600,
+            "height": 1067,
+            "licence": {
+              "credit": "Fixture Photographer 4",
+              "licenceName": "CC BY 4.0",
+              "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+              "sourceUrl": null,
+              "attributionText": null,
+              "creditRequired": true
+            },
+            "url": "https://fixture.b-cdn.net/backend/content/photos/0000000000000000000000000000000000000000000000000000000000000004.jpg?token=HS256-S-bdAqFTLaiw0LeNbFtKzdtQntigYxOlD9QDupc7Blw&expires=1796817600",
+            "expiresAt": "2026-12-09T12:00:00.000Z",
+            "reason": null
+          },
+          "credit": "Fixture Photographer 4",
+          "options": [
+            {
+              "id": "A",
+              "label": "Fixture Answer 4"
+            },
+            {
+              "id": "B",
+              "label": "Fixture 4 Wrong C"
+            },
+            {
+              "id": "C",
+              "label": "Fixture 4 Wrong A"
+            },
+            {
+              "id": "D",
+              "label": "Fixture 4 Wrong B"
+            }
+          ],
+          "correctIndex": 0,
+          "repeat": false
+        },
+        {
+          "flightNumber": 8,
+          "kind": "choice",
+          "itemId": "FIXTURE-04",
+          "cardKey": "mil:fixtureanswer4",
+          "photo": {
+            "mediaId": "med-1004",
+            "version": 1,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000004",
+            "contentType": "image/jpeg",
+            "width": 1600,
+            "height": 1067,
+            "licence": {
+              "credit": "Fixture Photographer 4",
+              "licenceName": "CC BY 4.0",
+              "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+              "sourceUrl": null,
+              "attributionText": null,
+              "creditRequired": true
+            },
+            "url": "https://fixture.b-cdn.net/backend/content/photos/0000000000000000000000000000000000000000000000000000000000000004.jpg?token=HS256-S-bdAqFTLaiw0LeNbFtKzdtQntigYxOlD9QDupc7Blw&expires=1796817600",
+            "expiresAt": "2026-12-09T12:00:00.000Z",
+            "reason": null
+          },
+          "credit": "Fixture Photographer 4",
+          "options": [
+            {
+              "id": "A",
+              "label": "Fixture 4 Wrong A"
+            },
+            {
+              "id": "B",
+              "label": "Fixture Answer 4"
+            },
+            {
+              "id": "C",
+              "label": "Fixture 4 Wrong C"
+            },
+            {
+              "id": "D",
+              "label": "Fixture 4 Wrong B"
+            }
+          ],
+          "correctIndex": 1,
+          "repeat": true
+        },
+        {
+          "flightNumber": 9,
+          "kind": "choice",
+          "itemId": "FIXTURE-06",
+          "cardKey": null,
+          "photo": {
+            "mediaId": "med-1006",
+            "version": 1,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000006",
+            "contentType": "image/jpeg",
+            "width": 1600,
+            "height": 1067,
+            "licence": {
+              "credit": null,
+              "licenceName": "CC BY 4.0",
+              "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+              "sourceUrl": null,
+              "attributionText": null,
+              "creditRequired": false
+            },
+            "url": "https://fixture.b-cdn.net/backend/content/photos/0000000000000000000000000000000000000000000000000000000000000006.jpg?token=HS256-TgLM43U5PlszT2IVs8lqyriS7n4AFVG0CJf0bSjUqTY&expires=1796817600",
+            "expiresAt": "2026-12-09T12:00:00.000Z",
+            "reason": null
+          },
+          "credit": null,
+          "options": [
+            {
+              "id": "A",
+              "label": "Fixture Answer 6"
+            },
+            {
+              "id": "B",
+              "label": "Fixture 6 Wrong C"
+            },
+            {
+              "id": "C",
+              "label": "Fixture 6 Wrong A"
+            },
+            {
+              "id": "D",
+              "label": "Fixture 6 Wrong B"
+            }
+          ],
+          "correctIndex": 0,
+          "repeat": false
+        },
+        {
+          "flightNumber": 10,
+          "kind": "choice",
+          "itemId": "FIXTURE-03",
+          "cardKey": "mil:fixtureanswer3",
+          "photo": {
+            "mediaId": "med-1003",
+            "version": 1,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000003",
+            "contentType": "image/jpeg",
+            "width": 1600,
+            "height": 1067,
+            "licence": {
+              "credit": null,
+              "licenceName": "CC BY 4.0",
+              "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+              "sourceUrl": null,
+              "attributionText": null,
+              "creditRequired": false
+            },
+            "url": "https://fixture.b-cdn.net/backend/content/photos/0000000000000000000000000000000000000000000000000000000000000003.jpg?token=HS256-P9sFf16O2r7SIV0P64d9V-0I6u-CO_N-kywteE84pHA&expires=1796817600",
+            "expiresAt": "2026-12-09T12:00:00.000Z",
+            "reason": null
+          },
+          "credit": null,
+          "options": [
+            {
+              "id": "A",
+              "label": "Fixture 3 Wrong B"
+            },
+            {
+              "id": "B",
+              "label": "Fixture Answer 3"
+            },
+            {
+              "id": "C",
+              "label": "Fixture 3 Wrong A"
+            },
+            {
+              "id": "D",
+              "label": "Fixture 3 Wrong C"
+            }
+          ],
+          "correctIndex": 1,
+          "repeat": false
+        }
+      ]
+    },
+    {
+      "rank": "captain",
+      "tripId": "00000000-0000-4000-8000-0000000000c1",
+      "trip": {
+        "mode": "dealt",
+        "release": {
+          "version": 1,
+          "contentVersion": "r1-0f576045e8e5"
+        }
+      },
+      "flights": [
+        {
+          "flightNumber": 1,
+          "kind": "choice",
+          "itemId": "FIXTURE-24",
+          "cardKey": null,
+          "photo": {
+            "mediaId": "med-1024",
+            "version": 1,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000018",
+            "contentType": "image/jpeg",
+            "width": 1600,
+            "height": 1067,
+            "licence": {
+              "credit": null,
+              "licenceName": "CC BY 4.0",
+              "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+              "sourceUrl": null,
+              "attributionText": null,
+              "creditRequired": false
+            },
+            "url": "https://fixture.b-cdn.net/backend/content/photos/0000000000000000000000000000000000000000000000000000000000000018.jpg?token=HS256-F9_atbveCMyYS5t3ZbI3JcQCkRwJhsv9JX6nORtVGr4&expires=1796817600",
+            "expiresAt": "2026-12-09T12:00:00.000Z",
+            "reason": null
+          },
+          "credit": null,
+          "options": [
+            {
+              "id": "A",
+              "label": "Fixture 24 Wrong A"
+            },
+            {
+              "id": "B",
+              "label": "Fixture 24 Wrong C"
+            },
+            {
+              "id": "C",
+              "label": "Fixture Answer 24"
+            },
+            {
+              "id": "D",
+              "label": "Fixture 24 Wrong B"
+            }
+          ],
+          "correctIndex": 2,
+          "repeat": false
+        },
+        {
+          "flightNumber": 2,
+          "kind": "choice",
+          "itemId": "FIXTURE-17",
+          "cardKey": "mil:fixtureanswer17",
+          "photo": {
+            "mediaId": "med-1017",
+            "version": 1,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000011",
+            "contentType": "image/jpeg",
+            "width": 1600,
+            "height": 1067,
+            "licence": {
+              "credit": "Fixture Photographer 17",
+              "licenceName": "CC BY 4.0",
+              "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+              "sourceUrl": null,
+              "attributionText": null,
+              "creditRequired": true
+            },
+            "url": "https://fixture.b-cdn.net/backend/content/photos/0000000000000000000000000000000000000000000000000000000000000011.jpg?token=HS256-1NU54a4roLiZy0WDIcWyvY640rBhUBuz0pYCnoUpM1I&expires=1796817600",
+            "expiresAt": "2026-12-09T12:00:00.000Z",
+            "reason": null
+          },
+          "credit": "Fixture Photographer 17",
+          "options": [
+            {
+              "id": "A",
+              "label": "Fixture Answer 17"
+            },
+            {
+              "id": "B",
+              "label": "Fixture 17 Wrong B"
+            },
+            {
+              "id": "C",
+              "label": "Fixture 17 Wrong C"
+            },
+            {
+              "id": "D",
+              "label": "Fixture 17 Wrong A"
+            }
+          ],
+          "correctIndex": 0,
+          "repeat": false
+        },
+        {
+          "flightNumber": 3,
+          "kind": "choice",
+          "itemId": "FIXTURE-03",
+          "cardKey": "mil:fixtureanswer3",
+          "photo": {
+            "mediaId": "med-1003",
+            "version": 1,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000003",
+            "contentType": "image/jpeg",
+            "width": 1600,
+            "height": 1067,
+            "licence": {
+              "credit": null,
+              "licenceName": "CC BY 4.0",
+              "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+              "sourceUrl": null,
+              "attributionText": null,
+              "creditRequired": false
+            },
+            "url": "https://fixture.b-cdn.net/backend/content/photos/0000000000000000000000000000000000000000000000000000000000000003.jpg?token=HS256-P9sFf16O2r7SIV0P64d9V-0I6u-CO_N-kywteE84pHA&expires=1796817600",
+            "expiresAt": "2026-12-09T12:00:00.000Z",
+            "reason": null
+          },
+          "credit": null,
+          "options": [
+            {
+              "id": "A",
+              "label": "Fixture 3 Wrong B"
+            },
+            {
+              "id": "B",
+              "label": "Fixture 3 Wrong C"
+            },
+            {
+              "id": "C",
+              "label": "Fixture 3 Wrong A"
+            },
+            {
+              "id": "D",
+              "label": "Fixture Answer 3"
+            }
+          ],
+          "correctIndex": 3,
+          "repeat": false
+        },
+        {
+          "flightNumber": 4,
+          "kind": "choice",
+          "itemId": "FIXTURE-19",
+          "cardKey": "mil:fixtureanswer19",
+          "photo": {
+            "mediaId": "med-1019",
+            "version": 1,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000013",
+            "contentType": "image/jpeg",
+            "width": 1600,
+            "height": 1067,
+            "licence": {
+              "credit": "Fixture Photographer 19",
+              "licenceName": "CC BY 4.0",
+              "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+              "sourceUrl": null,
+              "attributionText": null,
+              "creditRequired": true
+            },
+            "url": "https://fixture.b-cdn.net/backend/content/photos/0000000000000000000000000000000000000000000000000000000000000013.jpg?token=HS256-9FMiLlYL8UsY_gBU0kXQLYqUsGqeVYWKYQLH_Tr_cAU&expires=1796817600",
+            "expiresAt": "2026-12-09T12:00:00.000Z",
+            "reason": null
+          },
+          "credit": "Fixture Photographer 19",
+          "options": [
+            {
+              "id": "A",
+              "label": "Fixture 19 Wrong C"
+            },
+            {
+              "id": "B",
+              "label": "Fixture 19 Wrong A"
+            },
+            {
+              "id": "C",
+              "label": "Fixture Answer 19"
+            },
+            {
+              "id": "D",
+              "label": "Fixture 19 Wrong B"
+            }
+          ],
+          "correctIndex": 2,
+          "repeat": false
+        },
+        {
+          "flightNumber": 5,
+          "kind": "choice",
+          "itemId": "FIXTURE-20",
+          "cardKey": "mil:fixtureanswer20",
+          "photo": {
+            "mediaId": "med-1020",
+            "version": 1,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000014",
+            "contentType": "image/jpeg",
+            "width": 1600,
+            "height": 1067,
+            "licence": {
+              "credit": "Fixture Photographer 20",
+              "licenceName": "CC BY 4.0",
+              "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+              "sourceUrl": null,
+              "attributionText": null,
+              "creditRequired": true
+            },
+            "url": "https://fixture.b-cdn.net/backend/content/photos/0000000000000000000000000000000000000000000000000000000000000014.jpg?token=HS256-4l_UhiPmcPdQD8pGAV9CWqN5_Tt_xUZPRGceBPqKWGE&expires=1796817600",
+            "expiresAt": "2026-12-09T12:00:00.000Z",
+            "reason": null
+          },
+          "credit": "Fixture Photographer 20",
+          "options": [
+            {
+              "id": "A",
+              "label": "Fixture 20 Wrong A"
+            },
+            {
+              "id": "B",
+              "label": "Fixture Answer 20"
+            },
+            {
+              "id": "C",
+              "label": "Fixture 20 Wrong C"
+            },
+            {
+              "id": "D",
+              "label": "Fixture 20 Wrong B"
+            }
+          ],
+          "correctIndex": 1,
+          "repeat": false
+        },
+        {
+          "flightNumber": 6,
+          "kind": "choice",
+          "itemId": "FIXTURE-01",
+          "cardKey": "mil:fixtureanswer1",
+          "photo": {
+            "mediaId": "med-1001",
+            "version": 1,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "contentType": "image/jpeg",
+            "width": 1600,
+            "height": 1067,
+            "licence": {
+              "credit": "Fixture Photographer 1",
+              "licenceName": "CC BY 4.0",
+              "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+              "sourceUrl": null,
+              "attributionText": null,
+              "creditRequired": true
+            },
+            "url": "https://fixture.b-cdn.net/backend/content/photos/0000000000000000000000000000000000000000000000000000000000000001.jpg?token=HS256-aJHma-eVc4afq5JMJ5A_vWz8vLGPlc3Up6f5Kq4jcxQ&expires=1796817600",
+            "expiresAt": "2026-12-09T12:00:00.000Z",
+            "reason": null
+          },
+          "credit": "Fixture Photographer 1",
+          "options": [
+            {
+              "id": "A",
+              "label": "Fixture 1 Wrong B"
+            },
+            {
+              "id": "B",
+              "label": "Fixture Answer 1"
+            },
+            {
+              "id": "C",
+              "label": "Fixture 1 Wrong A"
+            },
+            {
+              "id": "D",
+              "label": "Fixture 1 Wrong C"
+            }
+          ],
+          "correctIndex": 1,
+          "repeat": false
+        },
+        {
+          "flightNumber": 7,
+          "kind": "choice",
+          "itemId": "FIXTURE-15",
+          "cardKey": "mil:fixtureanswer15",
+          "photo": {
+            "mediaId": "med-1015",
+            "version": 1,
+            "sha256": "000000000000000000000000000000000000000000000000000000000000000f",
+            "contentType": "image/jpeg",
+            "width": 1600,
+            "height": 1067,
+            "licence": {
+              "credit": null,
+              "licenceName": "CC BY 4.0",
+              "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+              "sourceUrl": null,
+              "attributionText": null,
+              "creditRequired": false
+            },
+            "url": "https://fixture.b-cdn.net/backend/content/photos/000000000000000000000000000000000000000000000000000000000000000f.jpg?token=HS256-ivB8kb_W3AgCNZ5wYuuLCjEKvjx86YAPKUklRJWQfUs&expires=1796817600",
+            "expiresAt": "2026-12-09T12:00:00.000Z",
+            "reason": null
+          },
+          "credit": null,
+          "options": [
+            {
+              "id": "A",
+              "label": "Fixture Answer 15"
+            },
+            {
+              "id": "B",
+              "label": "Fixture 15 Wrong A"
+            },
+            {
+              "id": "C",
+              "label": "Fixture 15 Wrong B"
+            },
+            {
+              "id": "D",
+              "label": "Fixture 15 Wrong C"
+            }
+          ],
+          "correctIndex": 0,
+          "repeat": false
+        },
+        {
+          "flightNumber": 8,
+          "kind": "choice",
+          "itemId": "FIXTURE-16",
+          "cardKey": "mil:fixtureanswer16",
+          "photo": {
+            "mediaId": "med-1016",
+            "version": 1,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000010",
+            "contentType": "image/jpeg",
+            "width": 1600,
+            "height": 1067,
+            "licence": {
+              "credit": "Fixture Photographer 16",
+              "licenceName": "CC BY 4.0",
+              "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+              "sourceUrl": null,
+              "attributionText": null,
+              "creditRequired": true
+            },
+            "url": "https://fixture.b-cdn.net/backend/content/photos/0000000000000000000000000000000000000000000000000000000000000010.jpg?token=HS256--vCyQUp9mNuWLvKyoLT4FnPqntWtpW8C-LxQLplTj3s&expires=1796817600",
+            "expiresAt": "2026-12-09T12:00:00.000Z",
+            "reason": null
+          },
+          "credit": "Fixture Photographer 16",
+          "options": [
+            {
+              "id": "A",
+              "label": "Fixture 16 Wrong C"
+            },
+            {
+              "id": "B",
+              "label": "Fixture 16 Wrong A"
+            },
+            {
+              "id": "C",
+              "label": "Fixture 16 Wrong B"
+            },
+            {
+              "id": "D",
+              "label": "Fixture Answer 16"
+            }
+          ],
+          "correctIndex": 3,
+          "repeat": false
+        },
+        {
+          "flightNumber": 9,
+          "kind": "choice",
+          "itemId": "FIXTURE-21",
+          "cardKey": "mil:fixtureanswer21",
+          "photo": {
+            "mediaId": "med-1021",
+            "version": 1,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000015",
+            "contentType": "image/jpeg",
+            "width": 1600,
+            "height": 1067,
+            "licence": {
+              "credit": null,
+              "licenceName": "CC BY 4.0",
+              "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+              "sourceUrl": null,
+              "attributionText": null,
+              "creditRequired": false
+            },
+            "url": "https://fixture.b-cdn.net/backend/content/photos/0000000000000000000000000000000000000000000000000000000000000015.jpg?token=HS256-TBfPFhmbM9pYJM9M42NTnhcYC-E7C9TYUZIq2fk0_pM&expires=1796817600",
+            "expiresAt": "2026-12-09T12:00:00.000Z",
+            "reason": null
+          },
+          "credit": null,
+          "options": [
+            {
+              "id": "A",
+              "label": "Fixture Answer 21"
+            },
+            {
+              "id": "B",
+              "label": "Fixture 21 Wrong B"
+            },
+            {
+              "id": "C",
+              "label": "Fixture 21 Wrong C"
+            },
+            {
+              "id": "D",
+              "label": "Fixture 21 Wrong A"
+            }
+          ],
+          "correctIndex": 0,
+          "repeat": false
+        },
+        {
+          "flightNumber": 10,
+          "kind": "choice",
+          "itemId": "FIXTURE-18",
+          "cardKey": null,
+          "photo": {
+            "mediaId": "med-1018",
+            "version": 1,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000012",
+            "contentType": "image/jpeg",
+            "width": 1600,
+            "height": 1067,
+            "licence": {
+              "credit": null,
+              "licenceName": "CC BY 4.0",
+              "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+              "sourceUrl": null,
+              "attributionText": null,
+              "creditRequired": false
+            },
+            "url": "https://fixture.b-cdn.net/backend/content/photos/0000000000000000000000000000000000000000000000000000000000000012.jpg?token=HS256-IYNIyD2rAv59BslAbHR04kWtvm8XNKFdhf5LfG6WxMc&expires=1796817600",
+            "expiresAt": "2026-12-09T12:00:00.000Z",
+            "reason": null
+          },
+          "credit": null,
+          "options": [
+            {
+              "id": "A",
+              "label": "Fixture 18 Wrong A"
+            },
+            {
+              "id": "B",
+              "label": "Fixture Answer 18"
+            },
+            {
+              "id": "C",
+              "label": "Fixture 18 Wrong C"
+            },
+            {
+              "id": "D",
+              "label": "Fixture 18 Wrong B"
+            }
+          ],
+          "correctIndex": 1,
+          "repeat": false
+        }
+      ]
+    }
+  ]
+}

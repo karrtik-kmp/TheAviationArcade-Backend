@@ -1,12 +1,16 @@
-import { Injectable, Logger } from "@nestjs/common";
+import { Inject, Injectable, Logger, Optional } from "@nestjs/common";
 import type { OnModuleDestroy, OnModuleInit } from "@nestjs/common";
 import { ApiError } from "../../common/errors.js";
+import { APP_CONFIG } from "../../config/config.module.js";
+import type { AppConfig } from "../../config/config.module.js";
+import { readActiveRelease } from "../../trips/active-release.js";
+import { RELEASE_MODULE } from "../releases/release-rules.js";
 import { DatabaseService } from "../../database/database.module.js";
 import { DocumentIntegrityError, anyDocument, documentsInForce, findDocument, seedContentDocuments, verifiedBytes } from "./document-store.js";
 import { DocumentValidationError } from "./documents.js";
 import type { ContentDocumentName } from "./documents.js";
 import { buildManifest } from "./manifest.js";
-import type { ContentManifest } from "./manifest.js";
+import type { ActiveContentVersions, ContentManifest } from "./manifest.js";
 
 export type ServedDocument = { sha256: string; load: () => Buffer };
 
@@ -17,7 +21,11 @@ export class ContentDocumentsService implements OnModuleInit, OnModuleDestroy {
   private stopped = false;
   private retry: NodeJS.Timeout | undefined;
 
-  constructor(private readonly database: DatabaseService) {}
+  // `config` is optional so the seed scripts, which build this service by hand, keep working (no config = delivery off).
+  constructor(
+    private readonly database: DatabaseService,
+    @Optional() @Inject(APP_CONFIG) private readonly config?: AppConfig,
+  ) {}
 
   /**
    * Seeds version 1 of each document that has no row yet and WAITS for it, so the documents exist once the server is
@@ -72,7 +80,14 @@ export class ContentDocumentsService implements OnModuleInit, OnModuleDestroy {
         this.logger.error(`could not seed content documents on a manifest read: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
-    return buildManifest(await documentsInForce(db));
+    const active: ActiveContentVersions = {};
+    const since = this.config?.releaseDeliverySince;
+    // The same eligibility function openTrip uses (F4), behind the same switch.
+    if (since !== undefined && this.config?.dealFromReleases.includes(RELEASE_MODULE)) {
+      const release = await readActiveRelease(db, RELEASE_MODULE, since);
+      if (release) active[RELEASE_MODULE] = release.contentVersion;
+    }
+    return buildManifest(await documentsInForce(db), active);
   }
 
   /**

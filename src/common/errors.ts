@@ -58,6 +58,7 @@ export const ERROR_CODES = [
   "end_date_required",
   "end_date_not_future",
   "contact_invalid",
+  "content_version_mismatch",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 

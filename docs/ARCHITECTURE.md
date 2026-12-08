@@ -315,6 +315,14 @@ real Bunny zone: the pull zone, token key and Edge Rules are created only with t
   returns all ten in `codeSearchBoards` (ruling R-6, an exception to R-1). Fewer than ten boards at the rank: client mode. This deals
   from items, not from a release: releases deliver nothing yet, and R4 must accept or migrate these Trips. Rounds stay client facts.
 
+## Server-dealt Trips (Wave B, API 0.46.0, migration 0041)
+
+- **Switch.** Behind `DEAL_FROM_RELEASES=aircraft-identifier-military` (dev only; README), `POST /v1/trips` deals the whole Military deck from the active release at open (user ruling WB-5, "Whole deck at open"): all ten Flights and their answers. The R-1 one-Flight reveal is withdrawn for Military. The deck is stored in `trip_decks` as format `choice.v1` (migration 0041 only widens the format CHECK).
+- **Source.** Release rows (`content_release_items`), never Bunny. `contentVersion` is `r<version>-` plus 12 hex characters of a sha256, computed and memoised per module and version. The manifest and `openTrip` both read the release through `readActiveRelease`. A Military open must echo it, else 409 `content_version_mismatch`.
+- **Eligibility.** Only the newest activation counts, and only if its `created_at` is at or after `RELEASE_DELIVERY_SINCE`. A release with a `nearest-ranks` deal rule is not delivered (client mode).
+- **Photos.** `ImageRef` for the release's frozen media version, never the published one. Links last 24 h. A replay of the same Idempotency-Key returns the stored deck with freshly minted links. Blobs of released versions are never purged.
+- **Rounds.** A dealt Round takes `aircraftKey` from the deck's `itemId` (a different one is 400) and its Card key from the deck's `cardKey` (null means no Card). It writes nothing to `content_items`.
+
 ## Site documents: the FAQ (API 0.33.0, migration 0032, 2026-11-26)
 
 Plan `docs/plans/faq-cms.md`; client request (Josh, 2026-11-26): an FAQ he can adjust himself (SRS WB-FAQ-01, -02, -04, -05).

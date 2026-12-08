@@ -1,6 +1,7 @@
 # Content releases, server dealing and answer checks (design, revised 2026-11-03)
 
-Status: **designed, not built.** Applies the user's rulings of 2026-11-03 (§R). Follows T6 in the agreed order and assumes
+Status: **partly built.** Code Search is dealt at open (R-6, 0.31.0). Military is dealt from releases behind `DEAL_FROM_RELEASES`
+(Wave B, API 0.46.0, migration 0041, [plan](../plans/server-dealt-trips.md)). **R-7 (2026-12-08) replaces R-1's reveal.** Applies the user's rulings of 2026-11-03 (§R). Follows T6 in the agreed order and assumes
 wave A has landed: A1–A4 (migrations 0014 `rate_limit_hits`, 0015 content-item audit actions; a database clock per
 transaction) and the importer I1 (Airport Spotter). I2 (Runway Identifier) is parked on user rulings (§5). This wave's
 migrations start at **0016**. Nothing here contacts the real Bunny zone: everything is built and tested against
@@ -10,12 +11,13 @@ migrations start at **0016**. Nothing here contacts the real Bunny zone: everyth
 
 | # | Ruling | Effect here |
 |---|---|---|
-| R-1 | Reveal **one Flight at a time** on `POST /v1/rounds`, with its correct answer (consistency checks, not anti-cheat). **Every module uses the backend once its content is transferred.** | §4 is generic over all eight modules; §5 plans each |
+| R-1 | ~~Reveal **one Flight at a time** on `POST /v1/rounds`~~ (**withdrawn by R-7, 2026-12-08**), with its correct answer (consistency checks, not anti-cheat). **Every module uses the backend once its content is transferred.** | §4 is generic over all eight modules; §5 plans each |
 | R-2 | Release packages and images go to **Bunny** (private zone, prefix `backend/`), not Postgres blobs. Postgres keeps metadata and what dealing integrity needs. Real Bunny only with explicit sign-off. Players get images through a backend-controlled route. Staff photo upload is in scope now. | §1, §2 |
 | R-3 | Military goes straight to **required** (no app build is deployed; all local). A rollback does **not** cancel open Trips. Staff **choose the items** of a release. | §3, §4.5; `additive` dropped |
 | R-4 | **Admin restore** of retired items is allowed (amends the 2026-10-28 ruling). | Releases freeze item versions, so a restore affects only later releases |
 | R-5 | Importers for Airport Spotter and Runway Identifier, with Unity's corrections applied. | §5 |
 | R-6 | **Exception to R-1 for Code Search** (user, 2026-11-25, verbatim "All ten at Trip open"): all ten boards go out on `POST /v1/trips` in the root `codeSearchBoards`, the shape Unity decodes; the deck stays stored server-side. | §4.2; [plan](../plans/code-search.md) |
+| R-7 | **Whole deck at open, every module** (user ruling WB-5, 2026-12-08, verbatim "Whole deck at open"). `POST /v1/trips` returns all ten dealt Flights **with their answers** in the root `flights` (choice) or `codeSearchBoards` (grid). R-6 is the Code Search instance of this rule. It reverses the 2026-11-03 "one Flight revealed at a time" wording for Military; consistency, not anti-cheat. | §4.2; [plan](../plans/server-dealt-trips.md) |
 
 ## 0. Scope and limits
 
@@ -229,7 +231,25 @@ Deal functions are pure, seeded by `tripId`, on the shared FNV-1a 32 + xorshift3
 are portable. Choice adapters wrap `dealTrip` / `DEAL_POLICY`; each new choice policy is one map entry plus fixture cases
 in `contracts/dealer.v2.json` (v1 was removed when v2 landed). Matching and grid publish `contracts/matching.v1.json` and `contracts/grid.v1.json`.
 
-### 4.2 Deal at open, one Flight per Round (R-1)
+### 4.2 Deal at open, whole deck (R-7)
+
+> **As built for Military, 2026-12-08 (Wave B, API 0.46.0, migration 0041).** This supersedes the 0018 columns and the
+> `IssuedRound.flight` text below.
+> - **Storage.** The deck is stored in `trip_decks` with format `choice.v1`. Each element is `{itemId, itemVersion, cardKey, mediaId,
+>   mediaVersion, credit, options x4, correctIndex, repeat}`. No URLs are stored, and `trips.deal_mode` is not added.
+> - **The open response.** `trip.mode` and `trip.release`, plus a root `flights[10]`. Each Flight is `{flightNumber, kind:"choice",
+>   itemId, cardKey, photo: ImageRef, credit, options, correctIndex, repeat}`, with the photo at the release's frozen media version.
+>   A replay with the same key mints fresh links.
+> - **`IssuedRound` is unchanged; `IssuedRound.flight` is withdrawn and never added.**
+> - **A dealt Round.** It takes its identity and Card key from the deck. It accepts v1 facts (`picks` comes in a later slice),
+>   with `errorCount <= 3` and `attempts <= 4` (confirmed by Unity).
+> - **Active release.** The newest activation row counts only if it was made at or after `RELEASE_DELIVERY_SINCE` and its
+>   `deal_rule` is `capped-distinct-answer`.
+> - **`contentVersion` is computed, not snapshotted.** It is `r<v>-` plus 12 hex characters of the sha256 of the canonical release
+>   header and rows; release rows are insert-only. This departs from the §3 note's `content_release_snapshots`.
+
+The original design text follows.
+
 
 `POST /v1/trips` deals inside the existing transaction after the player lock and stores the deck (migration 0018):
 `trips.deal_mode` (`client` | `dealt`, default `client`), `release_version`, `deck_format` (`choice.v1` | `matching.v1` |
@@ -353,7 +373,7 @@ Errors: new `content_version_mismatch` (409), `photo_invalid` (422); reused `sto
 | R2 | release store, create/list/get, Military adapter (0017) | R0, P1 |
 | P2 | CDN link signer (ADR-0001), image links + licence fields on Trip open and Round issue, website image-record route | R0, P1 |
 | R3 | activate, rollback, deactivate, republish, manifest `v: 2`, package route | R2 |
-| R4 | dealt Trips (0018), `flight` on issue, choice result, `content_version_mismatch` | R0, R1, R2 |
+| R4 | dealt Trips: **built for Military 2026-12-08** (Wave B, 0.46.0 / 0041: `trip_decks` `choice.v1`, whole deck at open (R-7), `content_version_mismatch`, dealt-Round identity; `contentVersion` computed from release rows, no snapshot table). The choice result with `picks` is still open (S-picks). | R0, R1, R2 |
 | M-AS | Airport adapter + `own-then-any-cap2` + fixtures | I1, R4, Q-U10 |
 | M-RW | Runway adapter | I2, R4, Q-U11 |
 | M-ID | I3 importer + Identifier adapter | R1, R4 |

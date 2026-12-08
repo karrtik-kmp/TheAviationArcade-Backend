@@ -26,7 +26,11 @@ import {
   withLiveStreak,
 } from "./trip-store.js";
 import type { LivePlayer, TripView } from "./trip-store.js";
-import { dealCodeSearchDeck, dealsDeck, readCodeSearchBoards } from "./trip-deck.js";
+import { RELEASE_MODULE } from "../content/releases/release-rules.js";
+import { readActiveRelease } from "./active-release.js";
+import type { ActiveRelease } from "./active-release.js";
+import { dealCodeSearchDeck, dealReleaseTripDeck, dealsDeck, readCodeSearchBoards, readTripFlights } from "./trip-deck.js";
+import type { WireFlight } from "./trip-deck.js";
 import { completeFullTrip, completionChange, storedCompletion } from "./trip-completion.js";
 import type { CompletionLists } from "./trip-completion.js";
 
@@ -37,9 +41,14 @@ export type OpenTripInput = {
   contentVersion: string;
 };
 
+/** How a Trip was dealt (`trip.mode`, `trip.release` of the open response). A dealt Code Search Trip has no release. */
+export type TripDealing = { mode: "client" | "dealt"; release: { version: number; contentVersion: string } | null };
+
 export type OpenTripOutcome =
-  | { kind: "opened" | "replayed"; trip: TripView; player: LivePlayer; codeSearchBoards?: GridWireBoard[] }
+  | ({ kind: "opened" | "replayed"; trip: TripView; player: LivePlayer; codeSearchBoards?: GridWireBoard[]; flights?: WireFlight[] } & TripDealing)
   | { kind: "no_player" }
+  /** Military delivery is on, a release is active and the client sent another contentVersion (409; nothing was written). */
+  | { kind: "content_version_mismatch"; activeContentVersion: string }
   | { kind: "local_date_mismatch" }
   /** The Idempotency-Key was used before with a different request (U14: a key names one intent). */
   | { kind: "idempotency_key_reused" };
@@ -59,6 +68,13 @@ export type CompleteTripOutcome =
   | { kind: "expired" }
   /** Abandoned (or superseded): 410 trip_closed. */
   | { kind: "closed" };
+
+/** A dealt Trip's stored contentVersion always equals its release's `r<version>-<hash>` (the open check forced it). */
+function releaseVersionOf(contentVersion: string): number {
+  const match = /^r([1-9][0-9]{0,8})-/.exec(contentVersion);
+  if (!match) throw new Error("dealt Trip without a release contentVersion");
+  return Number(match[1]);
+}
 
 /**
  * Flight Segment lifecycle (Unity "Trip"): open, abandon and complete. Rounds join a segment in RoundsService. Every
@@ -95,9 +111,11 @@ export class TripsService {
    * is abandoned as before.
    */
   async openTrip(principal: string, idempotencyKey: string, input: OpenTripInput): Promise<OpenTripOutcome> {
+    type Dealt = TripDealing & { codeSearchBoards?: GridWireBoard[]; flights?: WireFlight[] };
     type Inner =
-      | { kind: "opened"; trip: TripView; codeSearchBoards?: GridWireBoard[] }
-      | { kind: "replayed"; trip: TripView; codeSearchBoards?: GridWireBoard[] }
+      | ({ kind: "opened"; trip: TripView } & Dealt)
+      | ({ kind: "replayed"; trip: TripView } & Dealt)
+      | { kind: "content_version_mismatch"; activeContentVersion: string }
       | { kind: "local_date_mismatch" }
       | { kind: "idempotency_key_reused" };
     const result = await this.balance.update<Inner>(principal, async ({ player, now, tx }): Promise<Step<Inner>> => {
@@ -118,16 +136,32 @@ export class TripsService {
         ) return { value: { kind: "idempotency_key_reused" } };
         // A replay answers the stored deck (if the Trip was dealt one), never a fresh draw.
         const boards = await readCodeSearchBoards(tx, existing.id);
+        // Fresh links for the stored Flights (the deck stores no URLs). The release version is the one in the echoed contentVersion (`r<n>-<hash>`).
+        const flights = existing.module === RELEASE_MODULE ? await readTripFlights(tx, existing.id, this.config.cdn, now) : undefined;
         return {
           value: {
             kind: "replayed",
             trip: await tripView(tx, existing, player.perfectStreak, now),
             ...(boards ? { codeSearchBoards: boards } : {}),
+            ...(flights ? { flights } : {}),
+            mode: boards || flights ? "dealt" : "client",
+            release: flights ? { version: releaseVersionOf(existing.contentVersion), contentVersion: existing.contentVersion } : null,
           },
         };
       }
 
       if (!localDateMatches(input.localDate, now, input.utcOffsetMinutes)) return { value: { kind: "local_date_mismatch" } };
+
+      // Release delivery (Military, dev switch): the ONE active release read here is also the one dealt from below (F5). It is checked
+      // before the previous Trip is abandoned, so a refusal writes nothing.
+      let release: ActiveRelease | null = null;
+      const since = this.config.releaseDeliverySince;
+      if (input.module === RELEASE_MODULE && since !== undefined && (this.config.dealFromReleases as readonly string[]).includes(input.module)) {
+        release = await readActiveRelease(tx, input.module, since);
+        if (release && input.contentVersion !== release.contentVersion) {
+          return { value: { kind: "content_version_mismatch", activeContentVersion: release.contentVersion } };
+        }
+      }
 
       const open = await lockOpenTrip(tx, principal);
       let change: BalanceChange | undefined = streakReset(player).change;
@@ -169,8 +203,20 @@ export class TripsService {
       if (dealsDeck(input.module, this.config.dealFromItems) && (await dealCodeSearchDeck(tx, tripId, rank, now))) {
         boards = await readCodeSearchBoards(tx, tripId);
       }
+      let flights: WireFlight[] | undefined;
+      if (release) {
+        await dealReleaseTripDeck(tx, tripId, rank, release, now);
+        flights = await readTripFlights(tx, tripId, this.config.cdn, now);
+      }
       return {
-        value: { kind: "opened", trip: await tripView(tx, row, 0, now), ...(boards ? { codeSearchBoards: boards } : {}) },
+        value: {
+          kind: "opened",
+          trip: await tripView(tx, row, 0, now),
+          ...(boards ? { codeSearchBoards: boards } : {}),
+          ...(flights ? { flights } : {}),
+          mode: boards || flights ? "dealt" : "client",
+          release: release ? { version: release.version, contentVersion: release.contentVersion } : null,
+        },
         ...(change ? { change } : {}),
         // The "write at Trip end" trigger: the completed segment's copy is due now (C3).
         ...(completed ? { republish: true as const, mirrorNow: true as const, logbook: true as const } : {}),
@@ -181,8 +227,16 @@ export class TripsService {
     if (result.kind === "insufficient") throw new Error("Opening a Flight Segment was refused for funds.");
     const value = result.value;
     if (value.kind === "opened" || value.kind === "replayed") {
-      const { kind, trip, codeSearchBoards } = value;
-      return { kind, trip, player: await this.live(result.player), ...(codeSearchBoards ? { codeSearchBoards } : {}) };
+      const { kind, trip, codeSearchBoards, flights, mode, release } = value;
+      return {
+        kind,
+        trip,
+        player: await this.live(result.player),
+        mode,
+        release,
+        ...(codeSearchBoards ? { codeSearchBoards } : {}),
+        ...(flights ? { flights } : {}),
+      };
     }
     return value;
   }

@@ -731,6 +731,36 @@ describe("openapi contract: real responses validate against the spec", () => {
     }
   });
 
+  it("server-dealt Military Trip (0.46.0): the golden fixture validates; a stripped or extended Flight, a bad mode and a bad manifest entry are refused", () => {
+    const fixture = JSON.parse(readFileSync(new URL("../contracts/trip-open.choice.v1.json", import.meta.url), "utf8"));
+    const first = fixture.cases[0];
+    check("Flight", first.flights[0]);
+    for (const c of fixture.cases) for (const f of c.flights) check("Flight", f);
+    expect(first.flights).toHaveLength(10);
+    // A no-CDN photo is a valid ImageRef too (the null link with its reason).
+    check("Flight", { ...first.flights[0], photo: { ...first.flights[0].photo, url: null, expiresAt: null, reason: "cdn_not_configured" } });
+    rejects("Flight", { ...first.flights[0], answer: "x" });
+    rejects("Flight", { ...first.flights[0], kind: "matching" });
+    rejects("Flight", { ...first.flights[0], options: first.flights[0].options.slice(1) });
+    const { correctIndex: _c, ...withoutIndex } = first.flights[0];
+    rejects("Flight", withoutIndex);
+    const trip = {
+      tripId: first.tripId, module: "aircraft-identifier-military", rank: "trainee", pleasureCruise: false, status: "open", flightCount: 10, roundsBanked: 0,
+      currentRoundId: null, perfectStreak: 0, localDate: "2026-12-08", utcOffsetMinutes: 0, contentVersion: fixture.release.contentVersion,
+      openedAt: "2026-12-08T12:00:00.000Z", expiresAt: "2026-12-08T12:30:00.000Z", closedAt: null,
+    };
+    check("FlightSegment", { ...trip, ...first.trip });
+    check("FlightSegment", trip); // abandon and complete carry neither field
+    check("FlightSegment", { ...trip, mode: "client", release: null });
+    rejects("FlightSegment", { ...trip, mode: "hybrid" });
+    rejects("FlightSegment", { ...trip, release: { version: 0, contentVersion: "r1-abc" } });
+    check("ManifestModule", { id: "aircraft-identifier-military", enabled: true, contentVersion: fixture.release.contentVersion, assetBundleUrl: null });
+    check("ManifestModule", { id: "aircraft-identifier-military", enabled: true, contentVersion: null, assetBundleUrl: null });
+    rejects("ManifestModule", { id: "aircraft-identifier-military", enabled: true, contentVersion: "has spaces", assetBundleUrl: null });
+    check("ContentVersionMismatch", { error: { code: "content_version_mismatch", message: "x", requestId: "r" }, activeContentVersion: fixture.release.contentVersion });
+    rejects("ContentVersionMismatch", { error: { code: "content_version_mismatch", message: "x", requestId: "r" } });
+  });
+
   it("Miles packs: a real purchase response, the product lists and a staff row validate against the spec", async () => {
     await seedDemoProducts(sql);
     // The purchase route needs the fake store, which the shared app does not have: a second app with STORE_VERIFIER=fake.

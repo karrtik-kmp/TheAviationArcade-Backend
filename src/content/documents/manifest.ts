@@ -5,7 +5,10 @@ import { canonicalJson, sha256Hex } from "./canonical.js";
 import type { DocumentMeta } from "./document-store.js";
 
 /** Unity `ApiWireModels.ModuleWire`: the four names and types are unchanged. */
-export type ManifestModule = { id: ModuleId; enabled: true; contentVersion: null; assetBundleUrl: null };
+export type ManifestModule = { id: ModuleId; enabled: true; contentVersion: string | null; assetBundleUrl: null };
+
+/** The delivery-eligible release version string (`r<n>-<12 hex>`) per module, from `readActiveRelease`. Absent = null (client mode). */
+export type ActiveContentVersions = Partial<Record<ModuleId, string>>;
 
 export type ManifestDocument = {
   name: string;
@@ -27,11 +30,15 @@ export type ContentManifest = {
 /** Fixed fallback for an empty store (never the case after the boot seed): a constant, not the clock, so the body stays stable. */
 export const EMPTY_GENERATED_AT = "1970-01-01T00:00:00.000Z";
 
-/** All eight modules, in Unity ticket order. The backend never disables a module (Remote Config is the kill switch); content releases (5.2+) fill the two nulls. */
-export function manifestModules(): ManifestModule[] {
+/**
+ * All eight modules, in Unity ticket order. The backend never disables a module (Remote Config is the kill switch). `contentVersion` is
+ * the module's active, delivery-eligible release or null (docs/plans/server-dealt-trips.md F4); with delivery off every one is null and
+ * the bytes (and `recipe.v` = 1) are exactly as before.
+ */
+export function manifestModules(active: ActiveContentVersions = {}): ManifestModule[] {
   const ids: readonly ModuleId[] = modulesInTicketOrder();
   if (ids.length !== MODULE_IDS.length) throw new Error("Module catalog and MODULE_IDS disagree.");
-  return ids.map((id) => ({ id, enabled: true, contentVersion: null, assetBundleUrl: null }));
+  return ids.map((id) => ({ id, enabled: true, contentVersion: active[id] ?? null, assetBundleUrl: null }));
 }
 
 /**
@@ -43,7 +50,7 @@ export function manifestModules(): ManifestModule[] {
  *    CHANGED. It is not the request time, so it cannot make two reads of one version differ (the ETag is strong).
  * `documents` is sorted by name.
  */
-export function buildManifest(latest: readonly DocumentMeta[]): ContentManifest {
+export function buildManifest(latest: readonly DocumentMeta[], active: ActiveContentVersions = {}): ContentManifest {
   const documents = [...latest]
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
     .map((d) => ({
@@ -54,7 +61,7 @@ export function buildManifest(latest: readonly DocumentMeta[]): ContentManifest 
       byteSize: d.byteSize,
       url: `/v1/content/documents/${d.name}/${d.version}`,
     }));
-  const modules = manifestModules();
+  const modules = manifestModules(active);
   const recipe = {
     v: 1,
     documents: documents.map((d) => ({ name: d.name, version: d.version, sha256: d.sha256 })),

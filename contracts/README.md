@@ -157,3 +157,25 @@ hand-written. Separate from `dealer.v2.json` (choice Modules), which does not li
 - `pool` items carry only `id` and `rank`: the draw ignores a board's content. Ids start with `FIXTURE-` so no importer
   accepts them as real boards.
 - Format: 2-space indent, LF, one trailing newline, keys in the order shown. Versioning rules are as for the catalog.
+
+## trip-open.choice.v1.json
+
+What `POST /v1/trips` carries for a Military Trip dealt from a content release (API 0.46.0, `docs/plans/server-dealt-trips.md`).
+Generated from `src/trips/trip-open-fixture.ts` by `npm run contracts:write`: the Flights are whatever `dealReleaseDeck` plus the
+route's own mapper (`deckToFlights`) produce over a synthetic `FIXTURE-` pool, with a fixed CDN host, signing key and `now`, so the signed
+links are reproducible. Never hand-edit it.
+
+```
+{ "format": "trip-open.choice.v1", "note": "..", "now": "<ISO>", "cdnHost": "fixture.b-cdn.net",
+  "release": { "version", "contentVersion" },                       // contentVersion = r<version>-<12 hex>
+  "cases": [{ "rank", "tripId",                                      // Trainee and Captain; tripId seeds the deal
+              "trip":    { "mode": "dealt", "release": { "version", "contentVersion" } },   // inside the response's `trip`
+              "flights": [{ "flightNumber", "kind": "choice", "itemId", "cardKey" | null, "photo": ImageRef,
+                            "credit" | null, "options": [{ "id": "A".."D", "label" }] x4, "correctIndex": 0..3, "repeat" }] }] }  // 10, root `flights`
+```
+
+- Vocabulary (ADR-0007): a backend Round is a Unity Flight; `flights[]` is the deck of the Trip's ten Rounds. An `itemId` can repeat
+  within a Trip (`repeat` true from the second sighting), so key by `flightNumber`.
+- `photo` is the full `ImageRef` of the release's frozen `(mediaId, version)`; links last 24 h and a replay of the open mints new ones.
+- Unity compares shape and deal against its own decoder; the signed `url` values depend on the fixture's key and are not a contract.
+- Format: 2-space indent, LF, one trailing newline. Versioning rules are as for the catalog.

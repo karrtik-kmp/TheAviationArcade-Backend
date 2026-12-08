@@ -1,10 +1,24 @@
 openapi: 3.1.0
 info:
   title: Airplane Games backend API
-  version: 0.45.0
+  version: 0.46.0
   description: |
     Contract for the Unity client. The code is the source of truth; `test/openapi.e2e.test.ts` fails when
     this file and the code drift (routes, error codes, enums, sample responses).
+
+    **Changelog 0.46.0 (server-dealt Military Trips; docs/plans/server-dealt-trips.md; migration 0041; ruling WB-5 "whole deck at open").**
+    Additive, plus one new 409. Vocabulary (ADR-0007): a backend **Round** is a Unity **Flight**, and a backend **Flight Segment** is a Unity
+    **Trip**; `flights[]` is the deck of the Trip's ten Rounds. `POST /v1/trips` (201 and 200) gains, inside `trip`, `mode` (`client` or
+    `dealt`) and `release` (`{ version, contentVersion }` or null), and, at the root, `flights`: ten `Flight`s (kind `choice`, with the
+    answer `correctIndex`) present ONLY when the Trip was dealt from a content release. Code Search keeps `codeSearchBoards` (`mode`
+    `dealt`, `release` null). The manifest's `modules[].contentVersion` for `aircraft-identifier-military` is the active, delivery-eligible
+    release's `r<version>-<12 hex>` (else null; `recipe.v` stays 1, so nothing changes with the switch off). On a Military open, when a
+    release is active and delivered, `contentVersion` must equal it, else 409 `content_version_mismatch` carrying `activeContentVersion`
+    and nothing is written; retry with it and a NEW `Idempotency-Key` (an old key still replays its Trip). A replay (200) returns the
+    stored deck with fresh photo links. On a dealt Round, `aircraftKey` on `POST /v1/rounds/{roundId}/result` may be null; when it is a string it
+    must be the dealt `itemId` (else 400), the Card key is the deck's, and `errorCount` is at most 3 and `attempts` at most 4
+    (ASSUMPTION: a four-option Flight). `IssuedRound` is unchanged. Planned, not built: `picks` (the tap order). Delivery is a dev switch
+    (`DEAL_FROM_RELEASES`, off by default and in production), so a 0.39.0 client sees no change until it is switched on.
 
     **Changelog 0.45.0 (Aviation Community site document; docs/plans/aviation-community.md; migration 0040; T26).** Additive. A second
     SITE document named `aviation-community` (format `aviation-community.v1`) beside `faq`: a flat, ordered list of entries
@@ -1449,8 +1463,13 @@ paths:
         `localDate` must be the calendar date of server time plus `utcOffsetMinutes` (within 15 minutes either side,
         so a request that straddles midnight passes); otherwise 422 `local_date_mismatch`. The server records the
         offset and judges every day-based rule itself from its own clock plus that offset (site-day ruling: a rewound
-        phone clock cannot earn a second grant). `contentVersion` is the app's bundled pack version; it is recorded,
-        and checked against releases only once releases exist.
+        phone clock cannot earn a second grant). `contentVersion` is the app's bundled pack version (or, for a delivered module, the
+        manifest's `modules[].contentVersion`); it is recorded. For `aircraft-identifier-military` with release delivery on and a release
+        active, it must equal the active release's `contentVersion` (the same value the manifest lists), else 409
+        `content_version_mismatch` (checked after the idempotency replay and the `localDate` check, before the previous segment is
+        abandoned; nothing is written). Then the segment is dealt from that release: the response carries `flights` (ten, with their
+        answers, by ruling WB-5), `trip.mode` is `dealt` and `trip.release` names the release. With no eligible active release the open
+        is as before (`mode` `client`). An internal failure to deal a deck is 503 `service_unavailable` and nothing is written.
 
         Requires an `Idempotency-Key` header (1-128 of `A-Z a-z 0-9 _ -`, U14, 2026-10-29): repeating a key this
         player already used answers 200 with the segment that key opened (and its current state) instead of opening
@@ -1492,6 +1511,15 @@ paths:
         "404": { $ref: "#/components/responses/PlayerNotFound" }
         "413": { $ref: "#/components/responses/BodyRejected" }
         "415": { $ref: "#/components/responses/BodyRejected" }
+        "409":
+          description: "`content_version_mismatch`: Military release delivery is on and `contentVersion` is not the active release's. The body also carries `activeContentVersion`. Nothing was written."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [content_version_mismatch]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ContentVersionMismatch" }
         "422":
           description: "`local_date_mismatch`: `localDate` does not match server time plus `utcOffsetMinutes`. `idempotency_key_reused`: the key already opened a segment with a different request."
           headers:
@@ -1629,8 +1657,9 @@ paths:
           document or module entry changes; the app caches it
           (`LocalContentManifestCache.SaveVersion`) and refetches only the documents whose `version` moved.
         - `modules` lists all eight modules with `enabled: true`. The backend never disables a module: Remote Config
-          is the kill switch. `contentVersion` and `assetBundleUrl` stay null until content releases exist (5.2+);
-          the app keeps playing its bundled packs.
+          is the kill switch. `assetBundleUrl` stays null. `contentVersion` is null except for `aircraft-identifier-military` while
+          release delivery is on (0.46.0) and a release is active: then it is that release's `r<version>-<12 hex>`, the value a Military
+          `POST /v1/trips` must echo. The manifest `version` and `ETag` change with it. Otherwise the app keeps playing its bundled packs.
         - `generatedAtUtc` is when the manifest last changed (the newest `createdAt` of the listed documents, database
           clock), not the time of the request, so equal versions are byte-identical.
         - `documents` lists the version IN FORCE of each document: the highest version whose body is valid and whose bytes match
@@ -6536,12 +6565,20 @@ components:
                 - end_date_required
                 - end_date_not_future
                 - contact_invalid
+                - content_version_mismatch
             message:
               type: string
               description: For logs, not for display or logic.
             requestId:
               type: string
               description: Same value as the `X-Request-Id` header.
+    ContentVersionMismatch:
+      type: object
+      additionalProperties: false
+      required: [error, activeContentVersion]
+      properties:
+        error: { $ref: "#/components/schemas/Error/properties/error" }
+        activeContentVersion: { $ref: "#/components/schemas/ContentVersion" }
     ContactCategory:
       type: string
       enum: [general, support, partnership]
@@ -8100,6 +8137,22 @@ components:
           oneOf:
             - { type: string, format: date-time }
             - { type: "null" }
+        mode:
+          type: string
+          enum: [client, dealt]
+          description: |
+            0.46.0. Present on `POST /v1/trips` (201 and 200) only. `dealt`: the server dealt this segment's deck (`flights` for a Military release,
+            `codeSearchBoards` for Code Search). `client`: the app deals from its bundled pack.
+        release:
+          description: 0.46.0. Present on `POST /v1/trips` only. The content release a Military segment was dealt from; null otherwise.
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [version, contentVersion]
+              properties:
+                version: { type: integer, minimum: 1 }
+                contentVersion: { $ref: "#/components/schemas/ContentVersion" }
+            - { type: "null" }
     FlightSegmentEnvelope:
       type: object
       additionalProperties: false
@@ -8118,6 +8171,44 @@ components:
             the rank has fewer than ten dealable boards). A replay (200) returns the same stored boards. A board reveals its answers
             (the targets), as the client's own bundled pack does.
           items: { $ref: "#/components/schemas/CodeSearchBoard" }
+        flights:
+          type: array
+          minItems: 10
+          maxItems: 10
+          description: |
+            0.46.0. The ten Flights (Unity Flights = backend Rounds) dealt to this Military Trip from the active content release, in deal order,
+            with their answers (ruling WB-5: the whole deck at open). Present ONLY for a Trip dealt from a release (`trip.mode` `dealt`,
+            `trip.release` set); absent in client mode and for every other module. A replay (200) returns the same stored deck with freshly
+            minted photo links (24 h). An `itemId` may repeat within a Trip (a thin pool repeats questions; `repeat` is true from the second
+            time), so key by `flightNumber`.
+          items: { $ref: "#/components/schemas/Flight" }
+    Flight:
+      type: object
+      additionalProperties: false
+      description: |
+        One dealt Flight, kind `choice` (Unity photo-choice). `photo` is the frozen `(mediaId, version)` of the release, never the item's newest
+        published version. `crop` and `durationSeconds` are reserved and omitted until the client rules on them (no timer comes from the server).
+      required: [flightNumber, kind, itemId, cardKey, photo, credit, options, correctIndex, repeat]
+      properties:
+        flightNumber: { type: integer, minimum: 1, maximum: 10 }
+        kind: { type: string, const: choice }
+        itemId: { type: string, minLength: 1, maxLength: 64, description: "The question id; send it as `aircraftKey` on the result, or send null." }
+        cardKey: { type: [string, "null"], description: "The Clipper Card key frozen in the release (`mil:` plus the normalised answer); null = no Card." }
+        photo: { $ref: "#/components/schemas/ImageRef" }
+        credit: { type: [string, "null"], description: The photographer credit frozen with the photo, or null. }
+        options:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, label]
+            properties:
+              id: { type: string, enum: [A, B, C, D] }
+              label: { type: string, minLength: 1 }
+        correctIndex: { type: integer, minimum: 0, maximum: 3, description: Index into `options` of the right answer. }
+        repeat: { type: boolean, description: True when this question already appeared earlier in the same Trip (D5). }
     CodeSearchBoard:
       type: object
       additionalProperties: false
@@ -8188,7 +8279,10 @@ components:
           nothing, so it can never create a second Card.
         - `aircraft-identifier-military`: `aircraftKey` is the content item id of the question (`mil-a4`), required (U3);
           the server maps it to the Card key frozen on the stored item (the client's answer text, design 3.5). An id the
-          content store does not hold is rejected; a retired item is accepted (A6).
+          content store does not hold is rejected; a retired item is accepted (A6). On a Round of a server-dealt Trip (0.46.0,
+          `trip.mode` `dealt` with `flights`) the identity is the stored deck's: `aircraftKey` may be null, a string must be the
+          dealt `itemId` (else 400), the Card key is the deck's (null = no Card), and `errorCount` is at most 3 and `attempts` at most 4
+          (ASSUMPTION: a four-option Flight).
         - every other module: `aircraftKey` is null.
         - `attempts` >= `errorCount`, and >= 1 when `finished`.
         - `answerMs` may not exceed the server's own issue-to-result time by more than 2,000 ms.
@@ -8971,7 +9065,9 @@ components:
         id: { $ref: "#/components/schemas/ModuleId" }
         enabled: { type: boolean, const: true, description: Always true; Remote Config is the kill switch. }
         contentVersion:
-          description: Null until content releases exist (5.2+).
+          description: |
+            0.46.0. For `aircraft-identifier-military`, the active content release that is delivered (`r<version>-<12 hex>`; the value a Military
+            `POST /v1/trips` must echo), else null (every other module, and Military when delivery is off or no eligible release is active).
           oneOf:
             - { $ref: "#/components/schemas/ContentVersion" }
             - { type: "null" }

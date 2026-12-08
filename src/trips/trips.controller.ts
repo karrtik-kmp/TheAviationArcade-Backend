@@ -84,6 +84,14 @@ export class TripsController {
           "local_date_mismatch",
           "localDate is not the date of server time plus utcOffsetMinutes (15 minutes either side).",
         );
+      case "content_version_mismatch":
+        throw new ApiError(
+          409,
+          "content_version_mismatch",
+          "contentVersion is not the active release's. Send activeContentVersion (or re-read the manifest) with a new Idempotency-Key.",
+          {},
+          { activeContentVersion: outcome.activeContentVersion },
+        );
       case "idempotency_key_reused":
         throw new ApiError(
           422,
@@ -94,9 +102,10 @@ export class TripsController {
       case "replayed":
         res.status(outcome.kind === "opened" ? 201 : 200);
         return {
-          trip: outcome.trip,
+          trip: { ...outcome.trip, mode: outcome.mode, release: outcome.release },
           progress: progressView(outcome.player),
           ...(outcome.codeSearchBoards ? { codeSearchBoards: outcome.codeSearchBoards } : {}),
+          ...(outcome.flights ? { flights: outcome.flights } : {}),
         };
     }
   }
