@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { aircraftSearchSql } from "../content/editorial/editorial-search-sql.js";
 import {
   type AnyPgColumn,
   bigint,
@@ -606,7 +607,8 @@ export const mediaUploadKeys = pgTable(
 /**
  * The private submission fields of a media item (docs/plans/photo-submission-v2.md D3): the photographer's full name and Instagram
  * handle with its display consent. One MUTABLE row per item, edited in place and erasable, because a published version row is frozen.
- * Staff views only; never part of an ImageRef. No freeze trigger.
+ * `full_name` and the Instagram handle stay private (the handle is served only with consent); `airport`, `public_name` and
+ * `public_link` (plane-of-the-day-gallery A10) are public. Never part of an ImageRef. No freeze trigger.
  */
 export const mediaSubmissions = pgTable(
   "media_submissions",
@@ -617,10 +619,25 @@ export const mediaSubmissions = pgTable(
     fullName: text("full_name"),
     instagramHandle: text("instagram_handle"),
     instagramDisplayConsent: boolean("instagram_display_consent").notNull().default(false),
+    airport: text("airport"),
+    publicName: text("public_name"),
+    publicLink: text("public_link"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
     updatedBy: text("updated_by").notNull(),
   },
   (t) => [
+    index("media_submissions_public_name_trgm").using("gin", t.publicName.op("gin_trgm_ops")).where(sql`${t.publicName} IS NOT NULL`),
+    index("media_submissions_airport").on(t.airport).where(sql`${t.airport} IS NOT NULL`),
+    check("media_submissions_airport_check", sql`${t.airport} IS NULL OR ${t.airport} ~ '^[A-Z]{3,4}$'`),
+    check(
+      "media_submissions_public_name_check",
+      sql`${t.publicName} IS NULL OR (length(${t.publicName}) BETWEEN 1 AND 100 AND ${t.publicName} !~ '[[:cntrl:]]')`,
+    ),
+    check(
+      "media_submissions_public_link_check",
+      sql`${t.publicLink} IS NULL OR (length(${t.publicLink}) <= 2048 AND ${t.publicLink} ~ '^https?://[^[:space:][:cntrl:]]+$')`,
+    ),
+    check("media_submissions_public_pair_check", sql`(${t.publicName} IS NULL) = (${t.publicLink} IS NULL)`),
     check("media_submissions_full_name_check", sql`${t.fullName} IS NULL OR length(${t.fullName}) BETWEEN 1 AND 200`),
     check("media_submissions_instagram_handle_check", sql`${t.instagramHandle} IS NULL OR ${t.instagramHandle} ~ '^[A-Za-z0-9._]{1,30}$'`),
     check("media_submissions_consent_check", sql`NOT ${t.instagramDisplayConsent} OR ${t.instagramHandle} IS NOT NULL`),
@@ -837,6 +854,9 @@ export const editorialItems = pgTable(
     index("editorial_items_kind_date").on(t.kind, t.dateKey.desc()).where(sql`${t.status} IN ('scheduled', 'published')`),
     index("editorial_items_kind_updated").on(t.kind, t.updatedAt.desc()),
     index("editorial_items_media_id").on(t.mediaId),
+    index("editorial_items_aircraft_trgm")
+      .using("gin", sql`(${aircraftSearchSql}) gin_trgm_ops`)
+      .where(sql`${t.kind} = 'plane-of-the-day'`),
     check("editorial_items_kind_check", sql`${t.kind} IN ('identifier', 'plane-of-the-day')`),
     check("editorial_items_status_check", sql`${t.status} IN ('draft', 'scheduled', 'published', 'archived')`),
     check("editorial_items_version_check", sql`${t.version} >= 1`),
