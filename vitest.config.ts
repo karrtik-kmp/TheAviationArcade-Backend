@@ -19,6 +19,7 @@ export default defineConfig({
       "test/catalog.test.ts",
       "test/contracts.test.ts",
       "test/economy-view.test.ts",
+      "test/grant-schemas.test.ts",
       "test/import-plan.test.ts",
       "test/ugs.test.ts",
       "test/mirror-worker.test.ts",

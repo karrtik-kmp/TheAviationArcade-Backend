@@ -269,6 +269,8 @@ describe("codes and audit actions", () => {
       "refresh_reuse",
       "marketplace_import",
       "marketplace_edit",
+      "rank_grant",
+      "pass_grant",
     ]);
   });
 });

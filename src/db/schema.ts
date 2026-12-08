@@ -698,6 +698,64 @@ export const contentItems = pgTable(
   ],
 );
 
+/**
+ * Staff rank grants (docs/plans/staff-grants.md, migration 0038). Append-only (triggers appended by hand, as in 0027), one row per grant, written only by
+ * `src/balance/rank-grant.ts` inside `PlayerBalance.update`. `sp_delta` is the Status Points credited to land exactly on the target rank's threshold.
+ * `actor` is the staff principal (text, no FK, like admin_audit); the reason text lives here only, never in the audit row.
+ */
+export const rankGrants = pgTable(
+  "rank_grants",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    playerId: text("player_id")
+      .notNull()
+      .references(() => players.id, { onDelete: "cascade" }),
+    fromRank: text("from_rank").notNull(),
+    toRank: text("to_rank").notNull(),
+    spDelta: bigint("sp_delta", { mode: "number" }).notNull(),
+    reason: text("reason").notNull(),
+    actor: text("actor").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("rank_grants_player_created").on(t.playerId, t.createdAt),
+    check("rank_grants_from_rank_check", sql`${t.fromRank} IN ${RANK_LIST}`),
+    check("rank_grants_to_rank_check", sql`${t.toRank} IN ${RANK_LIST}`),
+    check(
+      "rank_grants_order_check",
+      sql`array_position(ARRAY['trainee', 'first-officer', 'captain', 'check-airman', 'chief-pilot'], ${t.toRank}) > array_position(ARRAY['trainee', 'first-officer', 'captain', 'check-airman', 'chief-pilot'], ${t.fromRank})`,
+    ),
+    check("rank_grants_sp_delta_check", sql`${t.spDelta} > 0`),
+    check("rank_grants_reason_check", sql`length(${t.reason}) BETWEEN 1 AND 500`),
+    check("rank_grants_actor_check", sql`length(${t.actor}) BETWEEN 1 AND 256`),
+  ],
+);
+
+/**
+ * Staff First Class Pass grants (docs/plans/staff-grants.md, migration 0038). Append-only like `rank_grants`; written only by
+ * `src/purchases/pass-grant.ts`. `recomputeFirstClassUntil` keeps the greater of the subscription end and the latest `ends_at` here.
+ */
+export const passGrants = pgTable(
+  "pass_grants",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    playerId: text("player_id")
+      .notNull()
+      .references(() => players.id, { onDelete: "cascade" }),
+    endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+    previousUntil: timestamp("previous_until", { withTimezone: true }),
+    reason: text("reason").notNull(),
+    actor: text("actor").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("pass_grants_player_ends").on(t.playerId, t.endsAt),
+    check("pass_grants_ends_after_created_check", sql`${t.endsAt} > ${t.createdAt}`),
+    check("pass_grants_reason_check", sql`length(${t.reason}) BETWEEN 1 AND 500`),
+    check("pass_grants_actor_check", sql`length(${t.actor}) BETWEEN 1 AND 256`),
+  ],
+);
+
 /** Append-only record of staff actions. Principal only, never an email. */
 export const adminAudit = pgTable(
   "admin_audit",
@@ -712,7 +770,7 @@ export const adminAudit = pgTable(
   (t) => [
     check(
       "admin_audit_action_check",
-      sql`${t.action} IN ('content_import', 'content_publish', 'content_edit', 'content_retire', 'content_restore', 'role_request', 'role_approve', 'role_reject', 'role_grant', 'role_revoke', 'role_block', 'role_unblock', 'role_email_edit', 'media_upload', 'media_version', 'media_edit', 'media_publish', 'media_withdraw', 'content_media_link', 'media_rights', 'media_import', 'store_product_create', 'store_product_edit', 'store_product_retire', 'store_product_restore', 'editorial_create', 'editorial_save', 'content_prepare', 'release_create', 'release_activate', 'release_restore', 'media_review', 'role_self_activate', 'refresh_reuse', 'marketplace_import', 'marketplace_edit')`,
+      sql`${t.action} IN ('content_import', 'content_publish', 'content_edit', 'content_retire', 'content_restore', 'role_request', 'role_approve', 'role_reject', 'role_grant', 'role_revoke', 'role_block', 'role_unblock', 'role_email_edit', 'media_upload', 'media_version', 'media_edit', 'media_publish', 'media_withdraw', 'content_media_link', 'media_rights', 'media_import', 'store_product_create', 'store_product_edit', 'store_product_retire', 'store_product_restore', 'editorial_create', 'editorial_save', 'content_prepare', 'release_create', 'release_activate', 'release_restore', 'media_review', 'role_self_activate', 'refresh_reuse', 'marketplace_import', 'marketplace_edit', 'rank_grant', 'pass_grant')`,
     ),
   ],
 );

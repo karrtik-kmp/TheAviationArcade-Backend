@@ -106,6 +106,8 @@ export const EXPECTED_ENUM_CHECKS: Readonly<Record<string, readonly string[]>> =
   "admin_refresh_families.admin_refresh_families_revoke_reason_check": ADMIN_REFRESH_REVOKE_REASONS,
   "admin_refresh_tokens.admin_refresh_tokens_state_check": ADMIN_REFRESH_TOKEN_STATES,
   "marketplace_products.marketplace_products_retailer_check": MARKETPLACE_RETAILERS,
+  "rank_grants.rank_grants_from_rank_check": RANKS,
+  "rank_grants.rank_grants_to_rank_check": RANKS,
 };
 
 /**

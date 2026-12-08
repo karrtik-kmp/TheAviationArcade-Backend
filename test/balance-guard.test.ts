@@ -43,7 +43,7 @@ const STORE_TX = rawTable("store_transactions", "storeTransactions");
 const STORE_SUBS = rawTable("store_subscriptions", "storeSubscriptions");
 const STORE_CLAIMS = rawTable("store_claims", "storeClaims");
 const QUEUE = `(?:${rawTable("ugs_mirror_outbox", "ugsMirrorOutbox")}|${rawTable("ugs_mirror_deletions", "ugsMirrorDeletions")})`;
-const PROTECTED = id("players|milesLedger|hintLedger|ugsLinks|ugsMirrorOutbox|ugsMirrorDeletions|ugsMirrorPace");
+const PROTECTED = id("players|milesLedger|hintLedger|ugsLinks|ugsMirrorOutbox|ugsMirrorDeletions|ugsMirrorPace|rankGrants");
 const NOT_BACKTICK = "[^;`]";
 
 const R = (pattern: string, flags = "") => new RegExp(pattern, flags);

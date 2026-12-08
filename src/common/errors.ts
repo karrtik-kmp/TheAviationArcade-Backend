@@ -50,6 +50,13 @@ export const ERROR_CODES = [
   "callsign_change_too_soon",
   "family_exists",
   "client_answer_not_editable",
+  "rank_not_higher",
+  "pass_not_extended",
+  "grant_target_guest",
+  "reason_required",
+  "reason_invalid",
+  "end_date_required",
+  "end_date_not_future",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 

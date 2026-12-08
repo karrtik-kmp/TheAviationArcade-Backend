@@ -219,6 +219,8 @@ const DETAILS: Record<AdminAuditAction, { target: string; detail: Record<string,
   refresh_reuse: { target: principal, detail: { familyId: "3f0c9a52-6d1e-4b7a-9c58-0a1b2c3d4e5f" }, actor: "system:admin-refresh" },
   marketplace_import: { target: "bookshop", detail: { fileName: "Bookshop.xlsx", planHash: SHA, counts: { rows: 56, added: 56, changed: 0, unchanged: 0, rejected: 0, notInSheet: 0 }, categoriesAdded: 5 } },
   marketplace_edit: { target: "mkt-1", detail: { productId: 1, fromVersion: 1, version: 2, diff: [{ field: "published", from: false, to: true }] } },
+  rank_grant: { target: principal, detail: { grantId: 1, fromRank: "trainee", toRank: "captain", spDelta: 50000, version: 3, reasonLength: 24 } },
+  pass_grant: { target: principal, detail: { grantId: 1, endsAt: "2027-06-01T00:00:00.000Z", previousUntil: null, version: 4, reasonLength: 31 } },
 };
 
 /** Every key anywhere in the value, with the path to it. */
