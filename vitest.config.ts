@@ -45,7 +45,7 @@ export default defineConfig({
       "test/admin-refresh.test.ts", "test/marketplace-import.test.ts",
       "test/contact.test.ts", "test/community.test.ts",
       "test/release-deck.test.ts", "test/release-content-version.test.ts", "test/trip-flights-wire.test.ts", "test/config-deal-releases.test.ts",
-      "test/rounds-dealt-identity.test.ts", "test/manifest-delivery.test.ts",
+      "test/rounds-dealt-identity.test.ts", "test/manifest-delivery.test.ts", "test/player-search.test.ts",
     ],
   },
 });

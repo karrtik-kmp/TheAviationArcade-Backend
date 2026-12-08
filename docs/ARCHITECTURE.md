@@ -389,6 +389,11 @@ is the media version's frozen licence credit. Several features per date are allo
 principal (the backend never stores names or emails in audit rows). Photographer free text that lives only in audit rows is shown
 as a length: `media_import.rightsEvidence` and `media_edit.note`. No paging or filters.
 
+## Staff player search (T14, API 0.47.0, migration 0042; plan [player-search](plans/player-search.md))
+
+Two staff-only reads (admin, session cookie allowed, no audit row): `GET /v1/admin/players?q=&cursor=&limit=` and `GET /v1/admin/players/{principal}/awards`.
+`q` (3-16 characters after trim and upper-casing) is a Callsign prefix, matched with `LIKE` under `COLLATE "C"` through the partial index `players_callsign_prefix` (migration 0042). A `firebase:` principal of this project is an exact lookup, the only way to find a guest with no Callsign. Results are ordered by Callsign, with an opaque cursor bound to a digest of `q`; `limit` is 1-100, default 25. Rows carry the principal, Callsign, `anonymous` and `createdAt` only, never an email. The awards read returns Clipper Cards and Field Awards from `loadLogbook`, the loader `GET /v1/me/logbook` uses, so the two match.
+
 ## Purchases (design for the purchases slice)
 
 **As built, wave P (2026-11-04, API 0.20.0; plan `docs/plans/purchases.md`, contract from `../docs/briefs/commerce.md`).**

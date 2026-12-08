@@ -5,6 +5,7 @@ import { AccountsModule } from "./accounts/accounts.module.js";
 import { AdminRefreshModule } from "./admin-refresh/admin-refresh.module.js";
 import { AdminModule } from "./admin/admin.module.js";
 import { GrantsModule } from "./admin/grants/grants.module.js";
+import { PlayersAdminModule } from "./admin/players/players-admin.module.js";
 import { AccountRequiredGuard } from "./auth/account-required.js";
 import { FirebaseAuthGuard } from "./auth/firebase-auth.guard.js";
 import { RolesGuard, RolesService } from "./auth/roles.js";
@@ -53,6 +54,7 @@ import { UgsModule } from "./ugs/ugs.module.js";
     PurchasesModule,
     AdminModule,
     GrantsModule,
+    PlayersAdminModule,
     AdminRefreshModule,
     ContentModule,
     MediaModule,

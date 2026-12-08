@@ -533,7 +533,7 @@ are history.
 | AD-FCP-04 | Partner discounts | Backlog, blocked by OI-18 (waits on Josh, Q19) | |
 | AD-FCP-05 | In-app benefit configuration | Read-only at launch (OI-09, 2026-12-01); OI-11 is settled | Multiplier and hints stay code |
 | AD-MKT-01...07 | Marketplace desk | Backend reads built locally 2026-12-04 (6.11, API 0.38.0): Bookshop books only; the Admin desk itself is the Admin repo's | SH-11 decided 2026-12-04 (products in backend tables, user ruling) and built locally (6.11) |
-| AD-USR-01 | Find and view players | Partial | Staff reads exist by principal (`GET /v1/admin/store/players/{principal}/entitlements`, purchases list); no player search or list route |
+| AD-USR-01 | Find and view players | Done (local) 2026-12-08, T14 | `GET /v1/admin/players?q=` (Callsign prefix or exact principal, keyset cursor) and `GET /v1/admin/players/{principal}/awards` (Clipper Cards and Field Awards, same loader as the Logbook), API 0.47.0, migration 0042, plan [player-search](plans/player-search.md). Also by principal: `GET /v1/admin/store/players/{principal}/entitlements`, purchases list. The Admin page itself is T15 |
 | AD-USR-02 | Manage a rank | **Done (local) 2026-12-08, API 0.43.0 / migration 0038; not deployed, plan [staff-grants](plans/staff-grants.md)** (was: Backlog; decided 2026-12-01 (OI-25): logged grants with a reason and audit, nothing edited in place; not built ("Final scope" item 7a)) | Ledger entry with a reason only; no route. The plan adds the staff rank grant route `POST /v1/admin/players/{principal}/grants/rank`, append-only with a reason and an audit row |
 | AD-USR-03 | Monitor achievements | Backlog | A staff read of a player's awards |
 | AD-USR-04 | Statistics dashboard | Backlog, blocked by OI-22 (metrics) | |
@@ -802,6 +802,7 @@ are history.
 - 2026-12-08 (user, plan [contact-form](plans/contact-form.md)): C1 the honeypot is an optional `website` field that must be absent or empty; a filled one answers 202 `queued` and writes nothing (the website form hides it). C2 an invalid body is 422 `contact_invalid` with `fields[]` (field names only, never values); malformed JSON stays 400 and an oversize body 413, both `invalid_request`. C3 limits are 5 per IP per hour and 200 global per hour (`CONTACT_PER_IP_PER_HOUR`, `CONTACT_GLOBAL_PER_HOUR`), on top of the public tier. Mailer `nodemailer` 10.6.1, pinned exactly, with no `@types/nodemailer` (ships its own types).
 - 2026-12-08 Aviation Community (T26): category ids are the client's seven (CQ-3, SRS 5.7); no cap on `featured`; links https only (user rulings A1-A3).
 - 2026-12-08 Wave B (server-dealt Trips): user ruling WB-5 "Whole deck at open": `POST /v1/trips` returns all ten dealt Flights and their answers for every module, as R-6 does for Code Search; the one-Flight-per-Round reveal (R-1) is withdrawn. Delivery is behind `DEAL_FROM_RELEASES`, dev only until Unity ships the server deck path (U-1). Plan [server-dealt-trips](plans/server-dealt-trips.md).
+- 2026-12-08 Staff player search (T14): defaults Q1-Q4 of plan [player-search](plans/player-search.md) taken as written (Callsign prefix match only; no bare-uid search in `q`; no read audit; awards read returns Clipper Cards and Field Awards only, no recent Trips or counters).
 
 ## Open questions for Josh
 
@@ -814,6 +815,21 @@ Open (staff grants, plan [staff-grants](plans/staff-grants.md)): does a staff St
 Open (staff grants, plan [staff-grants](plans/staff-grants.md) B11): should a granted rank show the rank-up screen in the game?
 
 ## Verification log
+
+- 2026-12-08 (local, staff player search T14, plan [player-search](plans/player-search.md), API 0.47.0, migration 0042).
+  Full run from PowerShell, cwd `H:\Work\TheAviationArcade\Backend`:
+  - `npm run typecheck`: clean.
+  - `npm test`: 73 files, 1710/1710.
+  - `npm run build`: clean.
+  - `npm run db:generate`: "No schema changes".
+  - `npm run contracts:write`: `contracts/` unchanged.
+  - `npm run test:e2e`: 93 files, 1874/1874. The review's added tests (openapi real-response checks for both routes, demo 403 and
+    session-cookie 200 on awards) were rerun alone: `openapi`, `player-awards`, `player-search` e2e, 79/79.
+
+  Plan gate: senior-lead and backend-expert (G1-G8). Logbook suites stayed green right after the `loadLogbook` extraction.
+  Code-reviewer: ship with fixes (the added tests above). Not added: a 503 `unavailable` test for the awards route (same code path as
+  the Logbook's, which is tested). Route count 97. For T15: search shares the per-principal auth rate bucket, so the Admin type-ahead
+  must debounce (G8).
 
 - 2026-12-08 (local, Wave B server-dealt Trips, plan [server-dealt-trips](plans/server-dealt-trips.md), API 0.46.0, migration 0041).
   Full run from PowerShell, cwd `H:\Work\TheAviationArcade\Backend`:

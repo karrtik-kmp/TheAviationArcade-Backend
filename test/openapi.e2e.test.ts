@@ -821,6 +821,53 @@ describe("openapi contract: real responses validate against the spec", () => {
     }
   });
 
+  it("admin routes: staff player search and awards validate against the spec", async () => {
+    const staff = { Authorization: `Bearer ${emulatorToken("staff")}` };
+    const tag = `Q${Array.from({ length: 5 }, () => String.fromCharCode(65 + Math.floor(Math.random() * 26))).join("")}`;
+    const mk = async (callsign: string) => {
+      const principal = `firebase:demo-airplane-games:spec-ps-${randomUUID()}`;
+      await sql.query("INSERT INTO players (id, created_at, updated_at, callsign, callsign_claimed_at) VALUES ($1, now(), now(), $2, now())", [principal, callsign]);
+      return principal;
+    };
+    const ids = [await mk(`${tag}ONE`), await mk(`${tag}TWO`)];
+    try {
+      const base = `/v1/admin/players?q=${tag}&limit=1`;
+      const page = await request(server).get(base).set(staff);
+      expect(page.status).toBe(200);
+      check("AdminPlayerPage", page.body);
+      expect(page.body.players).toHaveLength(1);
+      expect(page.body.nextCursor).toEqual(expect.any(String));
+      const next = await request(server).get(`${base}&cursor=${page.body.nextCursor}`).set(staff);
+      expect(next.status).toBe(200);
+      check("AdminPlayerPage", next.body);
+      expect(next.body.players).toHaveLength(1);
+      expect(next.body.nextCursor).toBeNull();
+      for (const row of [...page.body.players, ...next.body.players]) check("AdminPlayerRow", row);
+      rejects("AdminPlayerRow", { ...page.body.players[0], email: "a@b.co" });
+      rejects("AdminPlayerPage", { ...page.body, extra: 1 });
+
+      const badSearch = await request(server).get("/v1/admin/players?q=a@b.co").set(staff);
+      expect(badSearch.status).toBe(400);
+      check("Error", badSearch.body);
+
+      const awardsUrl = (principal: string) => `/v1/admin/players/${encodeURIComponent(principal)}/awards`;
+      const awards = await request(server).get(awardsUrl(ids[0] as string)).set(staff);
+      expect(awards.status).toBe(200);
+      check("AdminPlayerAwards", awards.body);
+      rejects("AdminPlayerAwards", { ...awards.body, email: "a@b.co" });
+
+      const missing = await request(server).get(awardsUrl(`firebase:demo-airplane-games:nobody-${randomUUID()}`)).set(staff);
+      expect(missing.status).toBe(404);
+      check("Error", missing.body);
+      expect(missing.body.error.code).toBe("player_not_found");
+      const badAwards = await request(server).get(`${awardsUrl(ids[0] as string)}?x=1`).set(staff);
+      expect(badAwards.status).toBe(400);
+      check("Error", badAwards.body);
+    } finally {
+      await sql.query("DELETE FROM players WHERE id = ANY($1::text[])", [ids]);
+    }
+  });
+
   it("admin routes: staff purchases and entitlements validate against the spec", async () => {
     const staff = { Authorization: `Bearer ${emulatorToken("staff")}` };
     await seedDemoProducts(sql);

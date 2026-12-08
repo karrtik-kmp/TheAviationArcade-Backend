@@ -1,10 +1,17 @@
 openapi: 3.1.0
 info:
   title: Airplane Games backend API
-  version: 0.46.0
+  version: 0.47.0
   description: |
     Contract for the Unity client. The code is the source of truth; `test/openapi.e2e.test.ts` fails when
     this file and the code drift (routes, error codes, enums, sample responses).
+
+    **Changelog 0.47.0 (staff player search; docs/plans/player-search.md; migration 0042; T14).** Additive: two admin read routes, no change
+    to any existing response. `GET /v1/admin/players?q=` finds players by Callsign prefix or by exact principal (`searchAdminPlayers`), and
+    `GET /v1/admin/players/{principal}/awards` returns a player's Clipper Cards and Field Awards exactly as the player's own Logbook
+    shows them (`getAdminPlayerAwards`). Both are staff only, read only, write no audit row, accept the Admin's session cookie (at most 24 h
+    old) and are exempt from the client version gate. No email appears in either response, and search never matches one. Search shares the
+    per-principal auth rate bucket, so a type-ahead must debounce.
 
     **Changelog 0.46.0 (server-dealt Military Trips; docs/plans/server-dealt-trips.md; migration 0041; ruling WB-5 "whole deck at open").**
     Additive, plus one new 409. Vocabulary (ADR-0007): a backend **Round** is a Unity **Flight**, and a backend **Flight Segment** is a Unity
@@ -2424,6 +2431,85 @@ paths:
         "400": { $ref: "#/components/responses/InvalidRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/players:
+    get:
+      tags: [admin]
+      operationId: searchAdminPlayers
+      summary: Find players by Callsign prefix or principal
+      description: |
+        Admin only; read only; writes no audit row. `q` (required, once, trimmed) is either an exact principal of this project
+        (`firebase:<project>:<uid>`: a point lookup returning 0 or 1 row, the only way to find a guest with no Callsign) or a Callsign prefix
+        of 3 to 16 letters or digits, matched case-insensitively from the start of the Callsign. Email addresses are not searched and a bare
+        Firebase uid is not accepted (400). A principal of another project is 400; a principal of this project that does not exist is 200
+        with an empty list. Rows are ordered by Callsign (a player without one appears only in a principal lookup). `limit` is 1 to 100
+        (default 25). `nextCursor` is opaque and bound to the prefix (case-folded) it was made under: pass it back as `cursor` with the same
+        `q`; another `q`, or an edited or foreign cursor, is 400 `invalid_request`. A player created while paging shows up on a fresh traversal.
+        Accepts the Admin's session cookie (at most 24 h old). Exempt from the client version gate.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: A Callsign prefix (3 to 16 of A-Z, a-z, 0-9) or an exact principal of this project.
+          schema: { type: string, minLength: 1, maxLength: 200 }
+        - name: cursor
+          in: query
+          required: false
+          description: Opaque; only a `nextCursor` this route returned for the same `q` is accepted (otherwise 400). Ignored for a principal lookup.
+          schema: { type: string, pattern: "^[A-Za-z0-9_-]{1,100}$" }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      responses:
+        "200":
+          description: A page of players (possibly none).
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminPlayerPage" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/players/{principal}/awards:
+    get:
+      tags: [admin]
+      operationId: getAdminPlayerAwards
+      summary: A player's Clipper Cards and Field Awards
+      description: |
+        Admin only; read only; writes no audit row. The same `clipperCards` and `fieldAwards` the player's own `GET /v1/me/logbook` returns
+        (built by the same code, from one consistent snapshot, against the catalog in force), plus who they belong to. No ETag and no
+        conditional request; recent Trips and counters are not included. A guest works. 404 `player_not_found` for an unknown or deleted
+        player; 400 for a malformed principal or any query parameter; 503 `service_unavailable` when the content documents are not seeded
+        yet. Accepts the Admin's session cookie (at most 24 h old). Exempt from the client version gate.
+      parameters:
+        - $ref: "#/components/parameters/AccountPrincipal"
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      responses:
+        "200":
+          description: The player's Cards and awards.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminPlayerAwards" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/PlayerNotFound" }
         "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
 
@@ -8556,6 +8642,40 @@ components:
         clipperCards:
           type: array
           description: Every collected Card, oldest first.
+          items: { $ref: "#/components/schemas/ClipperCardRecord" }
+        fieldAwards: { $ref: "#/components/schemas/FieldAwardBoard" }
+    AdminPlayerRow:
+      type: object
+      additionalProperties: false
+      required: [principal, callsign, anonymous, createdAt]
+      description: "One search hit. Exactly these four fields, no email, balances, rank or versions."
+      properties:
+        principal: { type: string, description: "`firebase:<project>:<uid>`." }
+        callsign: { type: [string, "null"], pattern: "^[A-Z0-9]{3,16}$", description: "Null for a player who has not claimed one (a guest, for instance)." }
+        anonymous: { type: boolean, description: True while the player is a Firebase Anonymous guest that has not linked an account. }
+        createdAt: { type: string, format: date-time }
+    AdminPlayerPage:
+      type: object
+      additionalProperties: false
+      required: [players, nextCursor]
+      properties:
+        players:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/AdminPlayerRow" }
+        nextCursor: { type: [string, "null"], description: Null on the last page and for a principal lookup. }
+    AdminPlayerAwards:
+      type: object
+      additionalProperties: false
+      required: [principal, callsign, anonymous, logbookVersion, clipperCards, fieldAwards]
+      properties:
+        principal: { type: string }
+        callsign: { type: [string, "null"], pattern: "^[A-Z0-9]{3,16}$" }
+        anonymous: { type: boolean }
+        logbookVersion: { type: integer, minimum: 1, description: "`Logbook.version` of this player (players.logbook_version)." }
+        clipperCards:
+          type: array
+          description: Every collected Card, oldest first (as `Logbook.clipperCards`).
           items: { $ref: "#/components/schemas/ClipperCardRecord" }
         fieldAwards: { $ref: "#/components/schemas/FieldAwardBoard" }
     LogbookEnvelope:

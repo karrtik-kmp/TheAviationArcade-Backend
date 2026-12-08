@@ -100,6 +100,7 @@ const CALLS: Array<[string, (auth: Record<string, string>) => request.Test]> = [
   ["GET /v1/admin/editorial/:kind/items", (a) => request(server).get("/v1/admin/editorial/plane-of-the-day/items").set(a)],
   ["GET /v1/admin/store/products", (a) => request(server).get("/v1/admin/store/products").set(a)],
   ["GET /v1/admin/store/purchases", (a) => request(server).get("/v1/admin/store/purchases").set(a)],
+  ["GET /v1/admin/players", (a) => request(server).get("/v1/admin/players?q=abc").set(a)],
   ["POST /v1/admin/media/:mediaId/publish", (a) => request(server).post(`${MEDIA}/med-1/publish`).set(a).send({})],
 ];
 
