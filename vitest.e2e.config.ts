@@ -25,6 +25,9 @@ delete process.env.DEMO_ACCOUNT_UID;
 delete process.env.DEV_DEMO_WAIVER;
 // Nor the dev-only Code Search dealing switch (docs/plans/code-search.md): test/code-search-trips.e2e.test.ts sets it per app.
 delete process.env.DEAL_FROM_ITEMS;
+// Nor release delivery (docs/plans/server-dealt-trips.md): test/military-dealt-trips.e2e.test.ts sets it per app.
+delete process.env.DEAL_FROM_RELEASES;
+delete process.env.RELEASE_DELIVERY_SINCE;
 
 // Local throwaway default (matches docker-compose.yml). Never the dev database.
 const DEFAULT_TEST_DATABASE_URL =

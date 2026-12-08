@@ -91,6 +91,16 @@ export type AppConfig = {
    */
   dealFromItems: readonly DealFromItemsModule[];
   /**
+   * DEAL_FROM_RELEASES (docs/plans/server-dealt-trips.md D-5, F12): modules whose Trips are dealt from their ACTIVE content release at
+   * open. Dev only until Unity ships the server deck path; only `aircraft-identifier-military`. Empty = off, the default everywhere.
+   */
+  dealFromReleases: readonly DealFromReleasesModule[];
+  /**
+   * RELEASE_DELIVERY_SINCE: an ISO instant, required with DEAL_FROM_RELEASES. Only an activation row created at or after it counts
+   * (R3: activations made before delivery was switched on are never honoured). Undefined when delivery is off.
+   */
+  releaseDeliverySince: Date | undefined;
+  /**
    * MEDIA_PENDING_CAP_PER_ACCOUNT (docs/plans/self-serve-photographer.md S7): the most items a non-admin owner may have that are
    * `unverified` and not `declined`; a new upload over it is 429 `submission_limit`. Admins and media:import are exempt.
    */
@@ -127,6 +137,9 @@ export const MIN_INTERNAL_KEY_BYTES = 32;
 
 export type DealFromItemsModule = "code-search";
 export const DEAL_FROM_ITEMS_MODULES: readonly DealFromItemsModule[] = ["code-search"];
+
+export type DealFromReleasesModule = "aircraft-identifier-military";
+export const DEAL_FROM_RELEASES_MODULES: readonly DealFromReleasesModule[] = ["aircraft-identifier-military"];
 
 export type AppleStoreConfig = {
   bundleId: string;
@@ -267,6 +280,10 @@ const EMAIL_SHAPE = /^[^\s\p{Cc}\p{Cf}"',<>@]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9.-]{
 const envSchema = z.object({
   /** Comma list of modules dealt from content items at Trip open. Only code-search; any other entry refuses to boot. Default empty = off. */
   DEAL_FROM_ITEMS: optionalText,
+  /** Comma list of modules dealt from their active content release at Trip open. Only aircraft-identifier-military. Default empty = off. */
+  DEAL_FROM_RELEASES: optionalText,
+  /** ISO instant (with a zone); required with DEAL_FROM_RELEASES. Only activations created at or after it are delivered. */
+  RELEASE_DELIVERY_SINCE: optionalText,
   /** Where this process runs. Required, so a deployment can never fall back to local behaviour. */
   APP_ENV: z.enum(["local", "test", "production"]),
   DATABASE_URL: z.string().min(1),
@@ -409,6 +426,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     DEV_DEMO_WAIVER,
     MEDIA_PENDING_CAP_PER_ACCOUNT,
     DEAL_FROM_ITEMS,
+    DEAL_FROM_RELEASES,
+    RELEASE_DELIVERY_SINCE,
     API_DOCS,
     FIREBASE_ADMIN_SERVICE_ACCOUNT_FILE,
     FIREBASE_AUTH_EMULATOR_HOST,
@@ -580,6 +599,27 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     }
     if (!dealFromItems.includes(entry as DealFromItemsModule)) dealFromItems.push(entry as DealFromItemsModule);
   }
+  // Same pattern as DEAL_FROM_ITEMS: names only, every APP_ENV, de-duplicated. The CDN pair is already required in production above.
+  const dealFromReleases: DealFromReleasesModule[] = [];
+  for (const entry of (DEAL_FROM_RELEASES === undefined ? [] : DEAL_FROM_RELEASES.split(",")).map((part) => part.trim())) {
+    if (!(DEAL_FROM_RELEASES_MODULES as readonly string[]).includes(entry)) {
+      throw new Error("Invalid environment configuration: DEAL_FROM_RELEASES");
+    }
+    if (!dealFromReleases.includes(entry as DealFromReleasesModule)) dealFromReleases.push(entry as DealFromReleasesModule);
+  }
+  let releaseDeliverySince: Date | undefined;
+  if (RELEASE_DELIVERY_SINCE !== undefined) {
+    const text = RELEASE_DELIVERY_SINCE.trim();
+    const instant = new Date(text);
+    // An instant with an explicit zone (Z or an offset), so the value cannot depend on the server's local zone.
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(text) || Number.isNaN(instant.getTime())) {
+      throw new Error("Invalid environment configuration: RELEASE_DELIVERY_SINCE");
+    }
+    releaseDeliverySince = instant;
+  }
+  if (dealFromReleases.length > 0 && releaseDeliverySince === undefined) {
+    throw new Error("Invalid environment configuration: RELEASE_DELIVERY_SINCE required when DEAL_FROM_RELEASES is set");
+  }
   return {
     appEnv: APP_ENV,
     databaseUrl: DATABASE_URL,
@@ -612,6 +652,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     devDemoWaiver: DEV_DEMO_WAIVER,
     apiDocs,
     dealFromItems,
+    dealFromReleases,
+    releaseDeliverySince,
     mediaPendingCapPerAccount: MEDIA_PENDING_CAP_PER_ACCOUNT,
     adminRefreshInternalKeyDigest: parseInternalKey(ADMIN_REFRESH_INTERNAL_KEY_FILE, APP_ENV),
     smtp,

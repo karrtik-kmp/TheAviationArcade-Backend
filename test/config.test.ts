@@ -57,6 +57,7 @@ describe("loadConfig", () => {
       bunny: undefined,
       apiDocs: true,
       dealFromItems: [],
+      dealFromReleases: [],
       mediaPendingCapPerAccount: 20,
       contactTo: "atc@playairplanegames.com",
       contactPerIpPerHour: 5,
