@@ -442,7 +442,7 @@ below are the original design; the store lifecycle section records what was buil
   once used it stays. Implies a boost is held as an unused item and applied when the player uses it, so
   "Certified Rank never drops" holds. (Interpretation of "used" to confirm when the boost slice starts.)
 
-**Store lifecycle (T33-T35, built locally, not deployed; provisional API 0.4x.0, migration `0042_store_lifecycle`; plan [store-lifecycle](plans/store-lifecycle.md)).**
+**Store lifecycle (T33-T35, built locally, not deployed; API 0.50.0, migration `0044_store_lifecycle`; plan [store-lifecycle](plans/store-lifecycle.md)).**
 
 Built:
 - Receivers: `POST /v1/store/notifications/apple` (Apple ASSN v2; `src/store/apple-notifications*.ts`) and `POST /v1/store/notifications/google`

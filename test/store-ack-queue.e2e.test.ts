@@ -90,6 +90,8 @@ describe("StoreAckQueue", () => {
 
   it("two workers claiming at once never take the same row", async () => {
     const tokens = await Promise.all(Array.from({ length: 12 }, () => enqueue()));
+    // The test database is shared with other files: park any foreign due row so only this test's 12 can be claimed.
+    await sql.query("UPDATE store_ack_queue SET next_attempt_at = now() + interval '1 day' WHERE purchase_token <> ALL($1::text[])", [tokens]);
     const calls: string[] = [];
     const client: AckClient = {
       acknowledgeToken: async (input) => {

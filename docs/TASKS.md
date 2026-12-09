@@ -233,7 +233,7 @@ Verified: typecheck clean; `npm test` 45 files / 1116; `npm run test:e2e` 43 fil
 ### Store lifecycle (T33-T35), built locally, not deployed
 
 Plan [docs/plans/store-lifecycle.md](plans/store-lifecycle.md); its "Gate amendments" section overrides the body. Branch `claude/store-refunds-t33-t35-297785`
-(worktree), from `main` a1f0f06 (API 0.46.0, migration 0041). Provisional numbers: API `0.4x.0 (provisional)`, migration `0042_store_lifecycle`
+(worktree), from `main` a1f0f06 (API 0.46.0, migration 0041). Provisional numbers: API 0.50.0, migration `0044_store_lifecycle` (renumbered at the rebase onto main 4f3c1a8)
 (drizzle-kit numbering; regenerated on rebase, never hand-renumbered), route count +2. Local only: not pushed, not deployed, no cloud calls made.
 
 Built: `POST /v1/store/notifications/apple` (App Store Server Notifications v2; JWS verified by the library; hourly catch-up of failed
@@ -248,12 +248,12 @@ sweep stays on.
 | Check | Command | Result |
 |---|---|---|
 | OpenAPI and API docs (this docs pass) | `npx vitest run --config vitest.e2e.config.ts test/openapi.e2e.test.ts test/api-docs.e2e.test.ts` (PowerShell) | 2 files, 77/77 passed |
-| Typecheck | `npm run typecheck` | TBD (filled after final checks) |
-| Unit tests | `npm test` | TBD (filled after final checks) |
-| E2E | `npm run test:e2e` | TBD (filled after final checks) |
-| Build | `npm run build` | TBD (filled after final checks) |
-| Migration | `npm run db:generate` | TBD (filled after final checks) |
-| Contracts | `npm run contracts:write` | TBD (filled after final checks) |
+| Typecheck | `npm run typecheck` | Clean, after the rebase onto main 4f3c1a8 (2026-12-09) |
+| Unit tests | `npm test` | 75 files, 1738 passed, 11 skipped |
+| E2E | `npm run test:e2e` | Own DB `airplane_games_s8_test`: 98 of 99 files pass, 2013 tests passed, 7 skipped. The one failing file, `field-awards-import.e2e.test.ts`, cannot find the client's `Field Awards #1.xlsx` from inside a worktree (path depth), not a code failure. One earlier full run had a single flaky failure in the Apple catch-up test (passes alone and in the rerun; cause not found) and one in the ack-queue two-worker test (a foreign due row in the shared DB; the test now parks foreign rows) |
+| Build | `npm run build` | Clean |
+| Migration | `npm run db:generate` | `0044_store_lifecycle` (hand edits: backfill, append-only triggers); a second run says No schema changes |
+| Contracts | `npm run contracts:write` | No diff in `contracts/` |
 
 **Not proven here:** the real Apple JWS chain against Apple's live roots and sandbox; real Pub/Sub delivery to the push endpoint; a real
 refund or voided purchase from Play; hosted dev. Only the signed fixtures and the fake clients run in tests.
@@ -558,7 +558,7 @@ are history.
 | MG-IAP-02 | Status Point boosts | **Out of scope** (OI-24, 2026-12-01; overrides the proposal) | P5 dropped; no boost kind in the catalog or ledgers. IAP-2/IAP-3 closed |
 | MG-IAP-04 | No paywall on core content | Done (by absence) | No route gates play on a purchase |
 | MG-IAP-05 | Bought Miles never touch SP, rank, awards; no Pass multiplier | Done | P-E ASSUMPTION tests |
-| MG-IAP-06 | Refunds | Built locally (T33-T35, branch `claude/store-refunds-t33-t35-297785`, not deployed; provisional API 0.4x.0 and migration 0042); SP-boost part dropped (OI-24) | Miles-pack clawback `min(granted, held)`, never below 0 (MP-3, applied). Hint packs use the same rule (inferred from the purchases plan, open ruling). A reversed consumable refund is not re-credited. Not proven: Apple sandbox and real JWS chain, real Pub/Sub delivery; needs the user's cloud steps (see "Store lifecycle (T33-T35)") |
+| MG-IAP-06 | Refunds | Built locally (T33-T35, branch `claude/store-refunds-t33-t35-297785`, not deployed; API 0.50.0 and migration 0044); SP-boost part dropped (OI-24) | Miles-pack clawback `min(granted, held)`, never below 0 (MP-3, applied). Hint packs use the same rule (inferred from the purchases plan, open ruling). A reversed consumable refund is not re-credited. Not proven: Apple sandbox and real JWS chain, real Pub/Sub delivery; needs the user's cloud steps (see "Store lifecycle (T33-T35)") |
 | SH-05 (part) | Apple ASSN v2 and Google RTDN receivers, acknowledge sweeper, refund / revoke after grant | Built locally (T33-T35), not deployed | Routes `POST /v1/store/notifications/{apple,google}`; needs the owner's store and Pub/Sub setup (see "Store lifecycle (T33-T35)") |
 
 ### 3.9 Advertising (MG-ADS), server side

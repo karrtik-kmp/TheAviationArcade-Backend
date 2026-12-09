@@ -3,7 +3,7 @@
 Branch `claude/store-refunds-t33-t35-297785`, from `main` a1f0f06 (API 0.46.0, migration 0041). SRS: MG-IAP-06, SH-05.
 Research facts (Apple/Google docs, library versions): `side-session-notes/.../store-notifications-research.md`.
 
-**Provisional numbers (rebase renumbers them):** API `0.4x.0 (provisional)`, migration `00NN_store_lifecycle`, route count +2 in
+**Numbers after the rebase onto main 4f3c1a8:** API 0.50.0, migration 0044_store_lifecycle, route count +2 in
 `test/api.test.ts`. `main` is building T14 (0.47.0, 0042), T30 and more; do not guess a number. The openapi changelog entry is one
 self-contained block; store code lives in new files.
 
