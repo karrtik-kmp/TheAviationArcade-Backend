@@ -748,6 +748,7 @@ describe("a seeded history, re-derived from the stored segments, Rounds and Card
         flights,
         miles: rs.reduce((n, r) => n + r.miles_awarded, 0),
         completedLocal: localDateTimeOf(rs[rs.length - 1].completed_at, t.utc_offset_minutes),
+        firstClassPass: false,
       });
       rs.forEach((r, i) => {
         if (!r.finished || !r.card_key) return;

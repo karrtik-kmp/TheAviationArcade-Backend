@@ -12,7 +12,7 @@ import {
   STREAK_MILES_CAP,
   STREAK_MILES_PER_ROUND,
 } from "../rules/scoring.js";
-import { DAYS_PER_HINT, FLIGHTS_PER_TRIP, TRIPS_PER_HINT } from "../rules/trips.js";
+import { DAYS_PER_HINT, FLIGHTS_PER_TRIP, MEMBER_HINTS_PER_DAY, TRIPS_PER_HINT, TRIPS_PER_HINT_MEMBER } from "../rules/trips.js";
 
 /** The read-only economy settings shown on the Admin (OI-09). Built only from the rule constants, never from copied literals. */
 export type EconomySettings = {
@@ -38,7 +38,9 @@ export type EconomySettings = {
   readonly trips: {
     readonly flightsPerTrip: number;
     readonly tripsPerEarnedHint: number;
+    readonly tripsPerEarnedHintWithPass: number;
     readonly daysPerEarnedHint: number;
+    readonly memberHintsPerDay: number;
   };
   readonly dealing: {
     readonly maxFlightsAtOwnRank: number;
@@ -67,7 +69,13 @@ export function economyView(): EconomySettings {
       milesHintPackHints: MILES_HINT_PACK.hints,
       milesHintPackPriceMiles: MILES_HINT_PACK.priceMiles,
     },
-    trips: { flightsPerTrip: FLIGHTS_PER_TRIP, tripsPerEarnedHint: TRIPS_PER_HINT, daysPerEarnedHint: DAYS_PER_HINT },
+    trips: {
+      flightsPerTrip: FLIGHTS_PER_TRIP,
+      tripsPerEarnedHint: TRIPS_PER_HINT,
+      tripsPerEarnedHintWithPass: TRIPS_PER_HINT_MEMBER,
+      daysPerEarnedHint: DAYS_PER_HINT,
+      memberHintsPerDay: MEMBER_HINTS_PER_DAY,
+    },
     dealing: { maxFlightsAtOwnRank: MAX_FLIGHTS_AT_OWN_RANK, maxFlightsPerAirport: MAX_FLIGHTS_PER_AIRPORT },
   };
 }

@@ -432,7 +432,7 @@ describe("the allowlist is pinned", () => {
     "/v1/admin/editorial/",
     "/v1/admin/marketplace/",
     "/v1/admin/media",
-    "/v1/admin/players", // T11/T12, API 0.43.0: staff rank and Pass grants; T14, API 0.47.0: search and awards (no trailing slash: the bare list path); API 0.48.0 and 0.49.0 add no route
+    "/v1/admin/players", // T11/T12, API 0.43.0: staff rank and Pass grants; T14, API 0.47.0: search and awards (no trailing slash: the bare list path); API 0.48.0 and 0.49.0 add no route; API 0.51.0 adds no admin route
     "/v1/admin/role-requests",
     "/v1/admin/store/players/",
     "/v1/admin/store/products",

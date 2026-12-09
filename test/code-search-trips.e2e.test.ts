@@ -91,7 +91,7 @@ describe.skipIf(!records)("Code Search Trip open", () => {
     expect(res.status).toBe(201);
     expect(res.body.trip.module).toBe("code-search");
     expect(res.body).not.toHaveProperty("codeSearchBoards");
-    expect(Object.keys(res.body).sort()).toEqual(["progress", "trip"]);
+    expect(Object.keys(res.body).sort()).toEqual(["hintGrants", "progress", "trip"]); // 0.51.0: hintGrants (empty without a Pass) is on every open
     expect(await deckRows(res.body.trip.tripId)).toEqual([]);
   });
 

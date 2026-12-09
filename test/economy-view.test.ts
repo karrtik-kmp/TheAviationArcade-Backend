@@ -4,7 +4,7 @@ import { MAX_FLIGHTS_AT_OWN_RANK, MAX_FLIGHTS_PER_AIRPORT } from "../src/rules/c
 import { HINTS_PER_ROUND, MILES_HINT_PACK, STARTER_HINTS } from "../src/rules/hints.js";
 import { RANKS, RANK_THRESHOLDS } from "../src/rules/ranks.js";
 import * as scoring from "../src/rules/scoring.js";
-import { DAYS_PER_HINT, FLIGHTS_PER_TRIP, TRIPS_PER_HINT } from "../src/rules/trips.js";
+import { DAYS_PER_HINT, FLIGHTS_PER_TRIP, MEMBER_HINTS_PER_DAY, TRIPS_PER_HINT, TRIPS_PER_HINT_MEMBER } from "../src/rules/trips.js";
 
 describe("economyView", () => {
   it("is identity-equal to the rule constants", () => {
@@ -24,7 +24,14 @@ describe("economyView", () => {
     expect(view.ranks.map((r) => r.rank)).toEqual([...RANKS]);
     for (const { rank, minStatusPoints } of view.ranks) expect(minStatusPoints).toBe(RANK_THRESHOLDS[rank]);
     expect(view.hints).toEqual({ starterHints: STARTER_HINTS, hintsPerRound: HINTS_PER_ROUND, milesHintPackHints: MILES_HINT_PACK.hints, milesHintPackPriceMiles: MILES_HINT_PACK.priceMiles });
-    expect(view.trips).toEqual({ flightsPerTrip: FLIGHTS_PER_TRIP, tripsPerEarnedHint: TRIPS_PER_HINT, daysPerEarnedHint: DAYS_PER_HINT });
+    expect(view.trips).toEqual({
+      flightsPerTrip: FLIGHTS_PER_TRIP,
+      tripsPerEarnedHint: TRIPS_PER_HINT,
+      tripsPerEarnedHintWithPass: TRIPS_PER_HINT_MEMBER,
+      daysPerEarnedHint: DAYS_PER_HINT,
+      memberHintsPerDay: MEMBER_HINTS_PER_DAY,
+    });
+    expect([view.trips.tripsPerEarnedHintWithPass, view.trips.memberHintsPerDay]).toEqual([2, 1]);
     expect(view.dealing).toEqual({ maxFlightsAtOwnRank: MAX_FLIGHTS_AT_OWN_RANK, maxFlightsPerAirport: MAX_FLIGHTS_PER_AIRPORT });
   });
 });

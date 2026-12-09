@@ -1704,6 +1704,7 @@ describe("T3: the stored counters equal a re-derivation from stored segments and
         flights,
         miles: rs.reduce((n, r) => n + r.miles_awarded, 0),
         completedLocal: localDateTimeOf(lastAt, t.utc_offset_minutes),
+        firstClassPass: false,
       };
       // The counters as they stood when this segment completed: the trips before it plus the days played up to its last Round.
       const before = deriveTripCounters(history, deriveDayLog(dayRows.filter((d) => d.completed_at <= lastAt).map((d) => d.day)));

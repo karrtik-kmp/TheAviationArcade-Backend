@@ -13,17 +13,21 @@ import {
   isNightHour,
   liveDayStreak,
   localDateTimeOf,
+  MEMBER_HINTS_PER_DAY,
+  memberDayHintGrant,
   nextTripStreak,
   OPENING_TRIP_STREAK,
   recordPlayedDay,
   tripHintGrant,
   tripOutcome,
   TRIPS_PER_HINT,
+  TRIPS_PER_HINT_MEMBER,
   withTrip,
 } from "../src/rules/trips.js";
 import type { CompletedTrip, FlightFact, PlayerCounters } from "../src/rules/trips.js";
 import type { ModuleId } from "../src/rules/modules.js";
 import { bankRound } from "../src/rules/banking.js";
+import { hasFirstClassPass } from "../src/rules/first-class.js";
 
 // Names mirror Unity: FieldAwardsTests (AwardCounters), HintBankTests, DailyFlightLogTests. Rules the user or the
 // client did not state are named "ASSUMPTION: ..." and tied to design section 12 (A-items, J-items).
@@ -38,7 +42,7 @@ const hinted: FlightFact = { correct: true, perfect: false, hintUsed: true };
 const miss: FlightFact = { correct: false, perfect: false, hintUsed: false };
 
 function trip(flights: readonly FlightFact[], module: ModuleId = COM, over: Partial<CompletedTrip> = {}): CompletedTrip {
-  return { module, flights, miles: 100, completedLocal: NOON, ...over };
+  return { module, flights, miles: 100, completedLocal: NOON, firstClassPass: false, ...over };
 }
 const many = (n: number, f: FlightFact = perfect) => Array.from({ length: n }, () => f);
 const fullTrip = (module: ModuleId = COM, f: FlightFact = perfect) => trip(many(FLIGHTS_PER_TRIP, f), module);
@@ -47,6 +51,7 @@ const notGreen = (module: ModuleId = COM) => trip([...many(9), miss], module);
 describe("constants", () => {
   it("a Trip is ten Flights, a hint every 4 Trips and every 7 days (TripProfiles, HintBank)", () => {
     expect([FLIGHTS_PER_TRIP, TRIPS_PER_HINT, DAYS_PER_HINT]).toEqual([10, 4, 7]);
+    expect([TRIPS_PER_HINT_MEMBER, MEMBER_HINTS_PER_DAY]).toEqual([2, 1]);
   });
 });
 
@@ -276,7 +281,7 @@ describe("Trip hint grant (HintBank.CompleteTrip)", () => {
       c = r.counters;
     }
     expect(grants).toEqual([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]);
-    expect(tripHintGrant(0)).toBe(0);
+    expect(tripHintGrant(0, false)).toBe(0);
   });
 
   it("ASSUMPTION A1: every completed Trip counts for the hint cadence, any module, Pleasure Cruise included", () => {
@@ -405,5 +410,97 @@ describe("Day log and the 7-day hint", () => {
   it("rejects dates that are not calendar dates", () => {
     expect(() => addDays("2026-02-30", 1)).toThrow(RangeError);
     expect(() => addDays("not-a-date", 1)).toThrow(RangeError);
+  });
+});
+
+describe("First Class Pass hints (T31, MG-FCP-03)", () => {
+  const grants = (passAt: (tripNumber: number) => boolean, trips: number) => {
+    const out: number[] = [];
+    let c = EMPTY_COUNTERS;
+    for (let i = 1; i <= trips; i += 1) {
+      const r = applyCompletedTrip(c, { ...fullTrip(), firstClassPass: passAt(i) });
+      out.push(r.hintGrant);
+      c = r.counters;
+    }
+    return out;
+  };
+
+  it("A_non_member_gets_a_trip_hint_every_4_trips", () => {
+    expect(grants(() => false, 8)).toEqual([0, 0, 0, 1, 0, 0, 0, 1]);
+  });
+
+  it("A_member_gets_a_trip_hint_every_2_trips", () => {
+    expect(grants(() => true, 8)).toEqual([0, 1, 0, 1, 0, 1, 0, 1]);
+  });
+
+  it("A_member_gets_no_trip_hint_on_an_odd_trip", () => {
+    for (const n of [1, 3, 5, 7, 9]) expect(tripHintGrant(n, true), `trip ${n}`).toBe(0);
+    expect(tripHintGrant(0, true)).toBe(0);
+  });
+
+  it("ASSUMPTION: the trip hint cadence counts the total trips completed when the pass starts mid count, with no catch-up", () => {
+    expect(grants((i) => i >= 4, 4)).toEqual([0, 0, 0, 1]); // 3 done, Pass at the 4th: 4 % 2 = 0, the same hint a non-member gets
+    expect(grants((i) => i >= 6, 6)).toEqual([0, 0, 0, 1, 0, 1]); // 5 done, Pass at the 6th: a hint (a non-member gets none)
+    expect(grants(() => false, 6)[5]).toBe(0);
+    expect(grants((i) => i === 5, 5)).toEqual([0, 0, 0, 1, 0]); // buying the Pass pays nothing by itself
+  });
+
+  it("A_lapsed_member_returns_to_every_4_trips", () => {
+    expect(grants((i) => i <= 6, 10)).toEqual([0, 1, 0, 1, 0, 1, 0, 1, 0, 0]);
+    expect(grants((i) => i <= 6, 12)).toEqual([0, 1, 0, 1, 0, 1, 0, 1, 0, 0, 0, 1]);
+  });
+
+  it("A_member_gets_one_hint_for_a_new_local_date", () => {
+    expect(memberDayHintGrant(true, "2026-12-09", null)).toBe(MEMBER_HINTS_PER_DAY);
+    expect(memberDayHintGrant(true, "2026-12-09", "2026-12-08")).toBe(1);
+    expect(memberDayHintGrant(true, "2026-12-20", "2026-12-08")).toBe(1); // a gap pays one hint, not the missed days
+  });
+
+  it("A_member_gets_no_day_hint_on_the_same_local_date", () => {
+    expect(memberDayHintGrant(true, "2026-12-09", "2026-12-09")).toBe(0);
+  });
+
+  it("A_member_gets_no_day_hint_for_an_earlier_local_date", () => {
+    expect(memberDayHintGrant(true, "2026-12-08", "2026-12-09")).toBe(0);
+    expect(memberDayHintGrant(true, "2025-12-31", "2026-01-01")).toBe(0);
+  });
+
+  it("A_non_member_gets_no_day_hint", () => {
+    expect(memberDayHintGrant(false, "2026-12-09", null)).toBe(0);
+    expect(memberDayHintGrant(false, "2026-12-09", "2026-12-01")).toBe(0);
+  });
+
+  it("The_day_hint_and_the_seven_day_streak_hint_are_independent", () => {
+    // Day 7 of a streak pays the streak hint AND the member's day hint; neither rule reads the other.
+    let c = EMPTY_COUNTERS;
+    let streakHint = 0;
+    for (const day of ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06", "2026-12-07"]) {
+      const r = recordPlayedDay(c, day);
+      c = r.counters;
+      streakHint = r.hintGrant;
+    }
+    expect(streakHint).toBe(1);
+    expect(memberDayHintGrant(true, "2026-12-07", "2026-12-06") + streakHint).toBe(2);
+  });
+
+  it("A_pass_that_expires_exactly_now_gives_no_day_hint", () => {
+    const now = new Date("2026-12-09T12:00:00.000Z");
+    expect(hasFirstClassPass(now, now)).toBe(false);
+    expect(memberDayHintGrant(hasFirstClassPass(now, now), "2026-12-09", null)).toBe(0);
+    expect(memberDayHintGrant(hasFirstClassPass(new Date(now.getTime() + 1), now), "2026-12-09", null)).toBe(1);
+  });
+
+  it("ASSUMPTION: a date earlier than the last granted date pays nothing even for a traveller who moved west", () => {
+    expect(memberDayHintGrant(true, "2026-12-09", "2026-12-10")).toBe(0);
+  });
+
+  it("ASSUMPTION: missed days are never back-filled", () => {
+    expect(memberDayHintGrant(true, "2026-12-09", "2026-11-01")).toBe(MEMBER_HINTS_PER_DAY);
+  });
+
+  it("ASSUMPTION: the Trip hint cadence uses the Pass at the 10th Round's bank time", () => {
+    // The rule takes the Pass as an input; the caller (trip-completion) passes the value judged at the 10th Round's completedAt.
+    expect(applyCompletedTrip({ ...EMPTY_COUNTERS, tripsCompleted: 1 }, { ...fullTrip(), firstClassPass: true }).hintGrant).toBe(1);
+    expect(applyCompletedTrip({ ...EMPTY_COUNTERS, tripsCompleted: 1 }, { ...fullTrip(), firstClassPass: false }).hintGrant).toBe(0);
   });
 });

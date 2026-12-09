@@ -94,7 +94,7 @@ in one `PlayerBalance.update` transaction, in the lock order player → trip →
 the ten banked Rounds are folded in flight order through the pure `applyCompletedTrip` (counters, Go Around, Red-Eye), each
 finished Round with a Card key upserts `player_clipper_cards`, all 28 awards are evaluated against `catalogInForce(tx)` (the highest valid
 `field-awards` and `aircraft-tags` versions in `content_documents`, slice T4) and the new ones are inserted into `player_field_awards`, the segment row gets its
-result columns, and the Trip hint is the only hint posting (`trip_grant`, UNIQUE (player, kind, ref = tripId)). The step is
+result columns, and the Trip hint is the only Trip-completion hint posting (`trip_grant`, UNIQUE (player, kind, ref = tripId)); the member daily hint (`member_day_grant`, T31) is posted by `POST /v1/me/daily-hint` and on Trip open. The step is
 `republish` + `mirrorNow`; `players.version` bumps only when a hint is granted or the streak was not already 0 (U2). The answer
 is read back from the tables (Cards by `first_trip_id`, awards by `trip_id`, the hint from the ledger), so the first answer and
 every replay are the same lists. `player_clipper_cards` and `player_field_awards` are written only by

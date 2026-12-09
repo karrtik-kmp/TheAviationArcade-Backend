@@ -67,7 +67,7 @@ export type RoundResultInput = {
   picks?: readonly string[];
 };
 
-export type HintGrant = { kind: "trip_grant" | "day_streak_grant"; hints: number; ref: string };
+export type HintGrant = { kind: "trip_grant" | "day_streak_grant" | "member_day_grant"; hints: number; ref: string };
 
 export type RoundTripState = { tripId: string; roundsBanked: number; perfectStreak: number };
 

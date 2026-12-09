@@ -190,7 +190,9 @@ export async function completeFullTrip(
   // First Class is judged at the 10th Round's bank time, not at /complete, so the timing of the call cannot move it (G2).
   // shortcut: players keeps only first_class_until, so a Pass bought after the 10th Round (before /complete) reads as active
   // then and pays 1,500; add a Pass start time if that window ever matters.
-  const bonus = perfectTripBonus(flights, hasFirstClassPass(player.firstClassUntil, last.completedAt));
+  // The same value sets the Trip hint cadence (every 2nd Trip with the Pass, every 4th without), so /complete and the implicit completion agree.
+  const firstClassPass = hasFirstClassPass(player.firstClassUntil, last.completedAt);
+  const bonus = perfectTripBonus(flights, firstClassPass);
   const completedLocal = localDateTimeOf(last.completedAt, trip.utcOffsetMinutes);
 
   // Counters (Unity WithTrip). The day fields were kept up to date by the Round results; the row exists once a Round banked.
@@ -200,6 +202,7 @@ export async function completeFullTrip(
     flights,
     miles,
     completedLocal,
+    firstClassPass,
   });
   const c = applied.counters;
   const fields = {

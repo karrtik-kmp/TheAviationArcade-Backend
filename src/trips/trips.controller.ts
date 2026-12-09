@@ -46,6 +46,39 @@ class TripIdPipe implements PipeTransform<string, string> {
   }
 }
 
+const dailyHintBody = z.strictObject({
+  localDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isCalendarDate),
+  utcOffsetMinutes: z.int().min(-720).max(840),
+});
+type DailyHintBody = z.infer<typeof dailyHintBody>;
+
+/** The First Class Pass day hint. Guests may call it; with no Pass it simply answers an empty list. */
+@Controller("v1/me")
+export class DailyHintController {
+  constructor(private readonly trips: TripsService) {}
+
+  @Post("daily-hint")
+  @HttpCode(200)
+  async claim(
+    @Principal() principal: string,
+    @Body(new ZodValidationPipe(dailyHintBody, "Expected { localDate, utcOffsetMinutes }.")) body: DailyHintBody,
+  ) {
+    const outcome = await this.trips.claimDailyHint(principal, body.localDate, body.utcOffsetMinutes);
+    switch (outcome.kind) {
+      case "no_player":
+        throw new ApiError(404, "player_not_found", "Call PUT /v1/me first.");
+      case "local_date_mismatch":
+        throw new ApiError(
+          422,
+          "local_date_mismatch",
+          "localDate is not the date of server time plus utcOffsetMinutes (15 minutes either side).",
+        );
+      case "ok":
+        return { hintGrants: outcome.hintGrants, progress: progressView(outcome.player) };
+    }
+  }
+}
+
 @Controller("v1/trips")
 export class TripsController {
   constructor(private readonly trips: TripsService) {}
@@ -103,6 +136,7 @@ export class TripsController {
         res.status(outcome.kind === "opened" ? 201 : 200);
         return {
           trip: { ...outcome.trip, mode: outcome.mode, release: outcome.release },
+          hintGrants: outcome.hintGrants,
           progress: progressView(outcome.player),
           ...(outcome.codeSearchBoards ? { codeSearchBoards: outcome.codeSearchBoards } : {}),
           ...(outcome.flights ? { flights: outcome.flights } : {}),

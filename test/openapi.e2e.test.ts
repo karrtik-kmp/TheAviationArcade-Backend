@@ -241,6 +241,7 @@ describe("openapi contract: real responses validate against the spec", () => {
     const opened = await request(server).post("/v1/trips").set(auth).set("Idempotency-Key", key).send(openBody("identifier"));
     expect(opened.status).toBe(201);
     check("FlightSegmentEnvelope", opened.body);
+    expect(opened.body.hintGrants).toEqual([]); // 0.51.0: present on the open, empty without a First Class Pass
     const tripId = opened.body.trip.tripId as string;
     const reopened = await request(server).post("/v1/trips").set(auth).set("Idempotency-Key", key).send(openBody("identifier"));
     expect(reopened.status).toBe(200);
@@ -349,6 +350,35 @@ describe("openapi contract: real responses validate against the spec", () => {
     check("Error", unknown.body);
 
     expect((await request(server).delete("/v1/me").set(auth)).status).toBe(204);
+  });
+
+  it("member day hint (0.51.0): the daily-hint response and the Trip open of a Pass member validate against the spec", async () => {
+    const uid = `uid-${randomUUID()}`;
+    const member = { Authorization: `Bearer ${emulatorToken(uid)}` };
+    await request(server).put("/v1/me").set(member);
+    await sql.query("UPDATE players SET first_class_until = now() + interval '30 days' WHERE id = $1", [`firebase:demo-airplane-games:${uid}`]);
+    const body = { localDate: new Date().toISOString().slice(0, 10), utcOffsetMinutes: 0 };
+    const first = await request(server).post("/v1/me/daily-hint").set(member).send(body);
+    expect(first.status).toBe(200);
+    check("DailyHintResponse", first.body);
+    expect(first.body.hintGrants).toHaveLength(1);
+    const again = await request(server).post("/v1/me/daily-hint").set(member).send(body);
+    check("DailyHintResponse", again.body);
+    expect(again.body.hintGrants).toEqual([]);
+    rejects("DailyHintResponse", { ...first.body, extra: 1 });
+    const bad = await request(server).post("/v1/me/daily-hint").set(member).send({ ...body, localDate: "2001-01-01" });
+    expect(bad.status).toBe(422);
+    check("Error", bad.body);
+    expect(bad.body.error.code).toBe("local_date_mismatch");
+
+    const otherUid = `uid-${randomUUID()}`;
+    const other = { Authorization: `Bearer ${emulatorToken(otherUid)}` };
+    await request(server).put("/v1/me").set(other);
+    await sql.query("UPDATE players SET first_class_until = now() + interval '30 days' WHERE id = $1", [`firebase:demo-airplane-games:${otherUid}`]);
+    const opened = await request(server).post("/v1/trips").set(other).set("Idempotency-Key", newKey()).send(openBody("identifier"));
+    expect(opened.status).toBe(201);
+    check("FlightSegmentEnvelope", opened.body);
+    expect(opened.body.hintGrants).toEqual([{ kind: "member_day_grant", hints: 1, ref: opened.body.trip.localDate }]);
   });
 
   it("callsigns (0.34.0): availability for each status, claim, replay, taken, invalid, too soon validate against the spec", async () => {
@@ -542,6 +572,8 @@ describe("openapi contract: real responses validate against the spec", () => {
     rejects("EconomySettings", { ...economy.body, scoring: { ...economy.body.scoring, extra: 1 } });
     rejects("EconomySettings", { ...economy.body, ranks: [{ ...economy.body.ranks[0], extra: 1 }] });
     rejects("EconomySettings", { ...economy.body, format: "economy.v2" });
+    expect(economy.body.trips).toMatchObject({ tripsPerEarnedHintWithPass: 2, memberHintsPerDay: 1 }); // 0.51.0
+    rejects("EconomySettings", { ...economy.body, trips: { ...economy.body.trips, memberHintsPerDay: undefined } });
   });
 
   it("staff grants (0.43.0): both 200 bodies and every refusal validate against the spec", async () => {
@@ -1236,6 +1268,22 @@ describe("openapi contract: planned schemas are coherent (not served yet)", () =
     expect(valid("FlightSegmentCompletion", { ...completion, perfectTripBonus: { statusPoints: 1000.5, miles: 1000 } })).toBe(false);
     expect(valid("FlightSegmentCompletion", { ...completion, hintGrants: [{ kind: "starter", hints: 5, ref: "x" }] })).toBe(false);
     expect(valid("ProgressEnvelope", { progress })).toBe(true);
+
+    // 0.51.0 (T31): the member day hint.
+    const dayGrant = { kind: "member_day_grant", hints: 1, ref: "2026-12-09" };
+    expect(valid("HintGrant", dayGrant)).toBe(true);
+    expect(valid("HintGrant", { ...dayGrant, kind: "starter" })).toBe(false);
+    expect(valid("HintGrant", { ...dayGrant, extra: 1 })).toBe(false);
+    expect(valid("DailyHintResponse", { hintGrants: [dayGrant], progress })).toBe(true);
+    expect(valid("DailyHintResponse", { hintGrants: [], progress })).toBe(true);
+    expect(valid("DailyHintResponse", { progress })).toBe(false);
+    expect(valid("DailyHintResponse", { hintGrants: [{ ...dayGrant, kind: "bogus" }], progress })).toBe(false);
+    expect(valid("DailyHintRequest", { localDate: "2026-12-09", utcOffsetMinutes: 330 })).toBe(true);
+    expect(valid("DailyHintRequest", { localDate: "2026-12-09", utcOffsetMinutes: 841 })).toBe(false);
+    expect(valid("DailyHintRequest", { localDate: "09/12/2026", utcOffsetMinutes: 0 })).toBe(false);
+    expect(valid("DailyHintRequest", { localDate: "2026-12-09", utcOffsetMinutes: 0, extra: 1 })).toBe(false);
+    expect(valid("DailyHintRequest", { localDate: "2026-12-09" })).toBe(false);
+    expect(spec.components.schemas.FlightSegmentEnvelope.required).not.toContain("hintGrants"); // optional
   });
 });
 

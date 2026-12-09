@@ -11,6 +11,7 @@ import type { Completion } from "./scoring.js";
  * Flight Segment ("Trip" in Unity) rules, pure. Ports of Unity:
  *   - TripProfiles.cs                    (10 Flights per Trip)
  *   - HintBank.cs                        (+1 hint per 4 completed Trips, +1 per 7 consecutive played days)
+ *   - First Class Pass (MG-FCP-03):      +1 hint per 2 Trips instead of 4, and +1 hint per local day (backend rule, docs/plans/member-hints.md)
  *   - DailyFlightLog.cs                  (the local-day log and day streak)
  *   - AwardCounters.cs                   (WithTrip: the Field Award counters, Go Around, Red-Eye window)
  * Design: docs/design/trips-awards-logbook.md sections 3.1, 3.3, 3.4, 3.7. No database, no clock, no Nest:
@@ -21,6 +22,10 @@ import type { Completion } from "./scoring.js";
  */
 export const FLIGHTS_PER_TRIP = 10;
 export const TRIPS_PER_HINT = 4;
+/** First Class Pass: the Trip hint comes every 2nd completed Trip instead of every 4th (MG-FCP-03). */
+export const TRIPS_PER_HINT_MEMBER = 2;
+/** First Class Pass: hints banked for each new local day (MG-FCP-03, BLK-14). */
+export const MEMBER_HINTS_PER_DAY = 1;
 export const DAYS_PER_HINT = 7;
 /** Red-Eye window: 22:00 inclusive to 05:00 exclusive, local time (AwardCounters.NightStartHour/NightEndHour). */
 export const NIGHT_START_HOUR = 22;
@@ -253,9 +258,22 @@ export function deriveDayLog(roundLocalDays: readonly LocalDate[], start: Player
 
 // ---- Trip hint grant (HintBank.CompleteTrip) ---------------------------------------------------------------
 
-/** 1 when `tripsCompleted` (after counting this Trip) is a multiple of 4. Ref for the ledger row = the tripId. */
-export function tripHintGrant(tripsCompleted: number): 0 | 1 {
-  return tripsCompleted > 0 && tripsCompleted % TRIPS_PER_HINT === 0 ? 1 : 0;
+/**
+ * 1 when `tripsCompleted` (after counting this Trip) is a multiple of 4, or of 2 with a First Class Pass. Judged on the cumulative
+ * count only: no catch-up when the Pass starts mid-count. Ref for the ledger row = the tripId.
+ */
+export function tripHintGrant(tripsCompleted: number, firstClassPass: boolean): 0 | 1 {
+  const every = firstClassPass ? TRIPS_PER_HINT_MEMBER : TRIPS_PER_HINT;
+  return tripsCompleted > 0 && tripsCompleted % every === 0 ? 1 : 0;
+}
+
+/**
+ * The member's day hint: MEMBER_HINTS_PER_DAY when the Pass is active and `localDate` is later than the last date paid
+ * (`lastGrantDate`, null = never paid), else 0. Mirrors `recordPlayedDay`: a date on or before the last one pays nothing, so a
+ * rewound clock or a lower offset cannot pay twice, and missed days are never back-filled. Ref for the ledger row = the local date.
+ */
+export function memberDayHintGrant(firstClassPass: boolean, localDate: LocalDate, lastGrantDate: LocalDate | null): number {
+  return firstClassPass && (lastGrantDate === null || daysBetween(lastGrantDate, localDate) > 0) ? MEMBER_HINTS_PER_DAY : 0;
 }
 
 // ---- A completed Trip (AwardCounters.WithTrip + LifetimeFlightStats.RecordTrip) ---------------------------
@@ -268,6 +286,8 @@ export type CompletedTrip = {
   miles: number;
   /** The completion time on the segment's local clock (design A3: server time of the last Round + offset). */
   completedLocal: LocalDateTime;
+  /** First Class Pass judged at the 10th Round's bank time (T30 G2); sets the Trip hint cadence. */
+  firstClassPass: boolean;
 };
 
 export type CompletedTripResult = {
@@ -277,7 +297,7 @@ export type CompletedTripResult = {
   goAround: boolean;
   nightTrip: boolean;
   hintFree: boolean;
-  /** 1 when this Trip makes `tripsCompleted` a multiple of 4. */
+  /** 1 when this Trip makes `tripsCompleted` a multiple of 4 (2 with a First Class Pass). */
   hintGrant: 0 | 1;
   bestStreak: number;
 };
@@ -334,7 +354,7 @@ export function applyCompletedTrip(counters: PlayerCounters, trip: CompletedTrip
     goAround,
     nightTrip,
     hintFree,
-    hintGrant: tripHintGrant(tripsCompleted),
+    hintGrant: tripHintGrant(tripsCompleted, trip.firstClassPass),
     bestStreak,
   };
 }

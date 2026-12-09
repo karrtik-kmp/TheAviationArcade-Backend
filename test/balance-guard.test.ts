@@ -128,6 +128,7 @@ export const RULES: { name: string; pattern: RegExp }[] = [
 export const READ_ONLY_IMPORTERS: Record<string, string> = {
   "src/ugs/mirror-queue.ts":
     "claims and finishes its own ugs_mirror_outbox / ugs_mirror_deletions rows (update/delete only; inserts are PlayerBalance's). The Postgres MirrorQueue adapters; the worker itself no longer touches the tables",
+  "src/trips/member-day-hint.ts": "reads max(ref) of the player's member_day_grant rows (a plain SELECT) to apply the monotonic date rule; the posting itself is PlayerBalance's (T31)",
 };
 
 /** Files outside src/balance that may write ugs_mirror_pace, and why. */

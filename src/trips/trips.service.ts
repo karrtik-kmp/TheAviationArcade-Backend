@@ -9,9 +9,10 @@ import { DatabaseService } from "../database/database.module.js";
 import type { BalanceChange, Step } from "../balance/player-balance.js";
 import { trips } from "../db/schema.js";
 import type { PlayerRow } from "../db/schema.js";
+import type { HintGrant } from "../rounds/rounds.service.js";
 import type { ModuleId } from "../rules/modules.js";
 import { activeRankFor, certifiedRankFor, isPleasureCruise } from "../rules/ranks.js";
-import { FLIGHTS_PER_TRIP, localDateMatches } from "../rules/trips.js";
+import { FLIGHTS_PER_TRIP, MEMBER_HINTS_PER_DAY, localDateMatches } from "../rules/trips.js";
 import {
   abandonOpenRounds,
   abandonTrip,
@@ -32,6 +33,7 @@ import type { ActiveRelease } from "./active-release.js";
 import { dealCodeSearchDeck, dealReleaseTripDeck, dealsDeck, readCodeSearchBoards, readTripFlights } from "./trip-deck.js";
 import type { WireFlight } from "./trip-deck.js";
 import { completeFullTrip, completionChange, storedCompletion } from "./trip-completion.js";
+import { memberDayHint, withPostings } from "./member-day-hint.js";
 import type { CompletionLists } from "./trip-completion.js";
 
 export type OpenTripInput = {
@@ -45,13 +47,18 @@ export type OpenTripInput = {
 export type TripDealing = { mode: "client" | "dealt"; release: { version: number; contentVersion: string } | null };
 
 export type OpenTripOutcome =
-  | ({ kind: "opened" | "replayed"; trip: TripView; player: LivePlayer; codeSearchBoards?: GridWireBoard[]; flights?: WireFlight[] } & TripDealing)
+  | ({ kind: "opened" | "replayed"; trip: TripView; player: LivePlayer; hintGrants: HintGrant[]; codeSearchBoards?: GridWireBoard[]; flights?: WireFlight[] } & TripDealing)
   | { kind: "no_player" }
   /** Military delivery is on, a release is active and the client sent another contentVersion (409; nothing was written). */
   | { kind: "content_version_mismatch"; activeContentVersion: string }
   | { kind: "local_date_mismatch" }
   /** The Idempotency-Key was used before with a different request (U14: a key names one intent). */
   | { kind: "idempotency_key_reused" };
+
+export type DailyHintOutcome =
+  | { kind: "ok"; hintGrants: HintGrant[]; player: LivePlayer }
+  | { kind: "no_player" }
+  | { kind: "local_date_mismatch" };
 
 export type AbandonTripOutcome =
   | { kind: "abandoned"; trip: TripView; replayed: boolean; player: LivePlayer }
@@ -111,7 +118,7 @@ export class TripsService {
    * is abandoned as before.
    */
   async openTrip(principal: string, idempotencyKey: string, input: OpenTripInput): Promise<OpenTripOutcome> {
-    type Dealt = TripDealing & { codeSearchBoards?: GridWireBoard[]; flights?: WireFlight[] };
+    type Dealt = TripDealing & { hintGrants: HintGrant[]; codeSearchBoards?: GridWireBoard[]; flights?: WireFlight[] };
     type Inner =
       | ({ kind: "opened"; trip: TripView } & Dealt)
       | ({ kind: "replayed"; trip: TripView } & Dealt)
@@ -142,6 +149,8 @@ export class TripsService {
           value: {
             kind: "replayed",
             trip: await tripView(tx, existing, player.perfectStreak, now),
+            // What this open paid, read back from its own row (a replay pays nothing).
+            hintGrants: existing.memberDayGrant ? [{ kind: "member_day_grant", hints: MEMBER_HINTS_PER_DAY, ref: existing.localDate }] : [],
             ...(boards ? { codeSearchBoards: boards } : {}),
             ...(flights ? { flights } : {}),
             mode: boards || flights ? "dealt" : "client",
@@ -178,6 +187,9 @@ export class TripsService {
       }
       // A stray open Round of a pre-segment dev row would break the one-open-Round index.
       await abandonOpenRounds(tx, principal, now);
+      // The First Class Pass day hint (G1): the same function as POST /v1/me/daily-hint, merged into this one balance change (G4).
+      const day = await memberDayHint(tx, player, input.localDate, now);
+      change = withPostings(change, day.postings);
 
       const rank = activeRankFor(statusPoints, player.activeRank);
       const tripId = randomUUID();
@@ -196,6 +208,7 @@ export class TripsService {
           localDate: input.localDate,
           utcOffsetMinutes: input.utcOffsetMinutes,
           contentVersion: input.contentVersion,
+          memberDayGrant: day.grants.length > 0,
           openedAt: now,
           expiresAt: newExpiry(now),
         })
@@ -215,6 +228,7 @@ export class TripsService {
         value: {
           kind: "opened",
           trip: await tripView(tx, row, 0, now),
+          hintGrants: day.grants,
           ...(boards ? { codeSearchBoards: boards } : {}),
           ...(flights ? { flights } : {}),
           mode: boards || flights ? "dealt" : "client",
@@ -230,10 +244,11 @@ export class TripsService {
     if (result.kind === "insufficient") throw new Error("Opening a Flight Segment was refused for funds.");
     const value = result.value;
     if (value.kind === "opened" || value.kind === "replayed") {
-      const { kind, trip, codeSearchBoards, flights, mode, release } = value;
+      const { kind, trip, hintGrants, codeSearchBoards, flights, mode, release } = value;
       return {
         kind,
         trip,
+        hintGrants,
         player: await this.live(result.player),
         mode,
         release,
@@ -242,6 +257,26 @@ export class TripsService {
       };
     }
     return value;
+  }
+
+  /**
+   * `POST /v1/me/daily-hint` (T31 G1): pays the First Class Pass day hint on any day the app opens, with no Trip. The same
+   * `localDate` window as the Trip open (U12), the same grant function, the same ledger row. Nothing due (no Pass, already paid,
+   * a date not later than the last one paid) is an empty list and changes nothing: no version bump, no mirror write.
+   */
+  async claimDailyHint(principal: string, localDate: string, utcOffsetMinutes: number): Promise<DailyHintOutcome> {
+    type Inner = { kind: "ok"; hintGrants: HintGrant[] } | { kind: "local_date_mismatch" };
+    const result = await this.balance.update<Inner>(principal, async ({ player, now, tx }): Promise<Step<Inner>> => {
+      if (!localDateMatches(localDate, now, utcOffsetMinutes)) return { value: { kind: "local_date_mismatch" } };
+      const day = await memberDayHint(tx, player, localDate, now);
+      const change = withPostings(undefined, day.postings);
+      return { value: { kind: "ok", hintGrants: day.grants }, ...(change ? { change } : {}) };
+    });
+    if (result.kind === "no_player") return { kind: "no_player" };
+    // Only an addition posts, so the step can never be refused for funds.
+    if (result.kind === "insufficient") throw new Error("The daily hint was refused for funds.");
+    if (result.value.kind === "local_date_mismatch") return result.value;
+    return { kind: "ok", hintGrants: result.value.hintGrants, player: await this.live(result.player) };
   }
 
   /**
@@ -277,7 +312,7 @@ export class TripsService {
   /**
    * Complete the player's own segment (slice T3). All ten Rounds banked: in this one transaction the outcome, the
    * counters (Go Around, Red-Eye ...), the Clipper Cards, all 28 Field Awards and the Trip hint (+1 on every 4th
-   * completed segment, `trip_grant`, ref = tripId) are written, the Perfect Streak returns to 0, and the UGS copy is
+   * completed segment, every 2nd with a First Class Pass, `trip_grant`, ref = tripId) are written, the Perfect Streak returns to 0, and the UGS copy is
    * republished at once (`mirrorNow`, the "write at Trip end" trigger). The player lock serialises concurrent calls:
    * exactly one completes, the rest find it completed and replay.
    *

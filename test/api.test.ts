@@ -698,9 +698,10 @@ describe("authorization header and global guard", () => {
     // 0.47.0 adds the staff player search and the staff awards read (both 401 without a token).
     // 0.48.0 (perfect-Trip bonus, T30) adds no route: the count stays at 97.
     // 0.49.0 (dealt Flight picks) adds no route: the count stays at 97.
+    // 0.51.0 (member hints) adds POST /v1/me/daily-hint (guarded: 401): the count is 100.
     // 0.50.0 (store lifecycle) adds the two store notification routes, public and server to server: Apple's answers the probe's
     // empty body 400 (strict schema); Google's answers 503 here because the test app has no Pub/Sub push settings (a token would be 401 once set).
-    expect(routes.length).toBe(99);
+    expect(routes.length).toBe(100);
     for (const { method, path } of routes) {
       const concrete = path.replace(":roundId", randomUUID()).replace(":tripId", randomUUID()).replace(":module", "aircraft-identifier-military").replace(":name", "field-awards").replace(":version", "1").replace(":principal", "firebase:demo-airplane-games:x").replace(":role", "admin");
       const response = await send(method, concrete, {});

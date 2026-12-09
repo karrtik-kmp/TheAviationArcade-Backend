@@ -1,10 +1,23 @@
 openapi: 3.1.0
 info:
   title: Airplane Games backend API
-  version: 0.50.0
+  version: 0.51.0
   description: |
     Contract for the Unity client. The code is the source of truth; `test/openapi.e2e.test.ts` fails when
     this file and the code drift (routes, error codes, enums, sample responses).
+
+    **Changelog 0.51.0 (First Class Pass hints: a daily hint and a faster Trip hint; docs/plans/member-hints.md; migration 0045; T31).**
+    Additive. (Vocabulary: a backend Round is one Unity Flight, and a Flight Segment is a Unity Trip, ADR-0007; this text says Flight and Trip.)
+    A First Class Pass member gets (a) +1 hint for each new local day, banked, no expiry, and (b) the Trip hint every 2nd completed Trip
+    instead of every 4th (judged with the Pass at the 10th Flight's bank time, on the cumulative Trip count, with no catch-up when the Pass starts
+    mid-count). New route `POST /v1/me/daily-hint` (body `{ localDate, utcOffsetMinutes }`, strict; 200 `{ hintGrants, progress }`; 422
+    `local_date_mismatch` with the same 15 minute window as the Trip open): the app calls it on Home load, and `POST /v1/trips` (open) pays the same
+    grant, so a client that skips the call still gets it. Both share one rule: pay when the Pass is active at the server's clock and `localDate` is
+    later than the last date ever paid (`member_day_grant`, ref = the local date); a day the app is never opened pays nothing (no back-fill), and
+    nothing due is an empty `hintGrants`, never an error. Guests may call it and get `[]`. New hint ledger kind and `HintGrant.kind` value
+    `member_day_grant`. `FlightSegmentEnvelope` gains optional `hintGrants` (`POST /v1/trips` only; a replay repeats what that open paid). The Trip
+    hint of an implicitly completed previous Trip shows only in `progress.hints`. `GET /v1/admin/economy` gains `tripsPerEarnedHintWithPass` and
+    `memberHintsPerDay`.
 
     **Changelog 0.50.0 (store lifecycle: store notifications, refunds, acknowledge queue; docs/plans/store-lifecycle.md; migration `00NN_store_lifecycle`; T33-T35).**
     Additive; the version and migration number are renumbered on rebase, and `info.version` stays until then. Built: `POST /v1/store/notifications/apple`
@@ -1032,6 +1045,52 @@ paths:
         "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
 
+  /v1/me/daily-hint:
+    post:
+      tags: [player]
+      operationId: claimDailyHint
+      summary: Collect the First Class Pass day hint
+      description: |
+        The app calls this when Home loads. A First Class Pass member is paid +1 hint (`member_day_grant`, ref = `localDate`) once per
+        new local day; `POST /v1/trips` pays the same grant, so whichever call comes first on a day pays it. Nothing due (no Pass, already paid for
+        this date, or a date not later than the last one paid) answers 200 with `hintGrants: []`, writes nothing and does not move `progress.version`. A day on
+        which the app is never opened pays nothing and is never back-filled. The server judges the Pass with its own clock; `localDate` must be the date of server time plus
+        `utcOffsetMinutes` (15 minutes either side, as for `POST /v1/trips`), else 422 `local_date_mismatch` and nothing is written. Guests may call
+        it (they have no Pass, so they get `[]`).
+      parameters:
+        - $ref: "#/components/parameters/XClientVersion"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DailyHintRequest" }
+      responses:
+        "200":
+          description: The grants this call paid (possibly none), and the current progress.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DailyHintResponse" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/PlayerNotFound" }
+        "413": { $ref: "#/components/responses/BodyRejected" }
+        "415": { $ref: "#/components/responses/BodyRejected" }
+        "422":
+          description: "`local_date_mismatch`: `localDate` does not match server time plus `utcOffsetMinutes`."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [local_date_mismatch]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "426": { $ref: "#/components/responses/ClientUpdateRequired" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
   /v1/me/active-rank:
     put:
       tags: [player]
@@ -1493,7 +1552,12 @@ paths:
         completes it in the same transaction (its Clipper Cards, Award counters, Field Awards and Trip hint are recorded,
         exactly as `POST /v1/trips/{tripId}/complete` would) and then opens the new segment. The response here carries only
         the new segment; the app reads the completed one's lists by calling `complete` on its `tripId`, which replays the
-        stored answer (`replayed: true`). A segment with fewer than ten banked Rounds is abandoned as before.
+        stored answer (`replayed: true`). A segment with fewer than ten banked Rounds is abandoned as before. That Trip's own hint, if due,
+        shows only in `progress.hints`.
+
+        **First Class Pass day hint (0.51.0).** For a Pass member the open also pays the day hint (`member_day_grant`, +1, ref = `localDate`) when
+        `localDate` is later than the last date paid, in the same transaction; it is listed in `hintGrants` (otherwise `[]`), and the replay (200) of that
+        open repeats it. `POST /v1/me/daily-hint` pays the same grant without opening a Trip.
 
         When a full segment must be completed and the server's content documents are not seeded yet (a window right after a
         first start), this answers 503 `service_unavailable` with `Retry-After`, and nothing is written: retry the same request.
@@ -1581,7 +1645,7 @@ paths:
         the outcome (all correct or not, hint use, Go Around against the previous completed segment, the Red-Eye
         window), collects Clipper Cards from the correct Rounds, updates the Field Award counters, evaluates all 28
         Field Awards against the catalog in force, and grants the Trip hint (+1 on every 4th completed segment, Unity
-        `HintBank`). Field Awards pay no Miles or Status Points. The Rounds were already paid when they were banked.
+        `HintBank`; every 2nd with a First Class Pass held at the 10th Flight's bank time). Field Awards pay no Miles or Status Points. The Rounds were already paid when they were banked.
 
         The first call answers `replayed: false`. Idempotent: a repeat returns the stored outcome, the same `fieldAwards`,
         `clipperCards` and `hintGrants` (read back from what the first call stored), with `replayed: true`, and pays and
@@ -6881,11 +6945,13 @@ components:
         trips:
           type: object
           additionalProperties: false
-          required: [flightsPerTrip, tripsPerEarnedHint, daysPerEarnedHint]
+          required: [flightsPerTrip, tripsPerEarnedHint, tripsPerEarnedHintWithPass, daysPerEarnedHint, memberHintsPerDay]
           properties:
             flightsPerTrip: { type: integer, description: Flights (Rounds) in one Trip. }
             tripsPerEarnedHint: { type: integer, description: Trips that earn one hint. }
+            tripsPerEarnedHintWithPass: { type: integer, description: Trips that earn one hint for a First Class Pass member. }
             daysPerEarnedHint: { type: integer, description: Days of play that earn one hint. }
+            memberHintsPerDay: { type: integer, description: Hints a First Class Pass member is paid for each new local day. }
         dealing:
           type: object
           additionalProperties: false
@@ -8314,6 +8380,13 @@ components:
       properties:
         trip: { $ref: "#/components/schemas/FlightSegment" }
         progress: { $ref: "#/components/schemas/Progress" }
+        hintGrants:
+          type: array
+          description: |
+            0.51.0. Present on `POST /v1/trips` only. Hints this open paid: one `member_day_grant` for a First Class Pass member's new local day,
+            else empty. A replay (200) repeats what that open paid. The Trip hint of an implicitly completed previous Trip is not listed here
+            (read `progress.hints`, or call `complete`, which replays it).
+          items: { $ref: "#/components/schemas/HintGrant" }
         codeSearchBoards:
           type: array
           minItems: 10
@@ -8472,6 +8545,23 @@ components:
           items: { type: string, enum: [A, B, C, D] }
           description: "Option ids tapped on a dealt Military Flight, in tap order, effective taps only (no repeat or post-settle taps); `[]` is a timeout with no tap. Send only when `trip.mode` is `dealt`; on any other Round it is 400."
 
+    DailyHintRequest:
+      type: object
+      additionalProperties: false
+      required: [localDate, utcOffsetMinutes]
+      properties:
+        localDate: { $ref: "#/components/schemas/LocalDate" }
+        utcOffsetMinutes: { type: integer, minimum: -720, maximum: 840 }
+    DailyHintResponse:
+      type: object
+      additionalProperties: false
+      required: [hintGrants, progress]
+      properties:
+        hintGrants:
+          type: array
+          description: Empty when nothing was due (no Pass, already paid, or a date not later than the last one paid).
+          items: { $ref: "#/components/schemas/HintGrant" }
+        progress: { $ref: "#/components/schemas/Progress" }
     HintGrant:
       type: object
       additionalProperties: false
@@ -8480,8 +8570,8 @@ components:
       properties:
         kind:
           type: string
-          enum: [trip_grant, day_streak_grant]
-          description: "`trip_grant`: every 4th completed Flight Segment (ref = tripId; emitted by `complete`). `day_streak_grant`: every 7th consecutive local day with a banked Round (ref = that local date; built in T2)."
+          enum: [trip_grant, day_streak_grant, member_day_grant]
+          description: "`trip_grant`: every 4th completed Trip, every 2nd with a First Class Pass (ref = tripId; emitted by `complete`). `day_streak_grant`: every 7th consecutive local day with a banked Flight (ref = that local date; built in T2). `member_day_grant` (0.51.0): the First Class Pass hint for a new local day (ref = that local date; emitted by `POST /v1/me/daily-hint` and `POST /v1/trips`). All three can arrive on one day and stack."
         hints: { type: integer, minimum: 1 }
         ref: { type: string }
 

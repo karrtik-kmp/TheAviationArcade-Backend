@@ -381,7 +381,7 @@ describe("segment history to awards", () => {
     const flights = Array.from({ length: 10 }, () => ({ correct: true, perfect: true, hintUsed: false }));
     const bad = [...flights.slice(0, 9), { correct: false, perfect: false, hintUsed: false }];
     let c = EMPTY_COUNTERS;
-    const log = { module: "identifier", miles: 500, completedLocal: { date: "2026-10-29", hour: 23, minute: 0 } } as const;
+    const log = { module: "identifier", miles: 500, completedLocal: { date: "2026-10-29", hour: 23, minute: 0 }, firstClassPass: false } as const;
     c = withTrip(c, { ...log, flights: bad });
     const afterBad = progress(inputs({ counters: c, cards: [com("787")] }));
     expect(afterBad.newlyEarned).toEqual(["first-flight", "five-in-a-row", "first-card", "red-eye-special"]);
