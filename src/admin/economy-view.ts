@@ -4,6 +4,8 @@ import { RANKS, RANK_THRESHOLDS, type Rank } from "../rules/ranks.js";
 import {
   FIRST_CLASS_MULTIPLIER,
   PERFECT_COMPLETION,
+  PERFECT_TRIP_BONUS_MILES,
+  PERFECT_TRIP_BONUS_STATUS_POINTS,
   PLEASURE_CRUISE_CAP,
   SPEED_BONUS,
   STANDARD_COMPLETION,
@@ -23,6 +25,8 @@ export type EconomySettings = {
     readonly streakMilesCap: number;
     readonly firstClassMultiplier: number;
     readonly pleasureCruiseCapPerRound: number;
+    readonly perfectTripBonusStatusPoints: number;
+    readonly perfectTripBonusMiles: number;
   };
   readonly ranks: readonly { readonly rank: Rank; readonly minStatusPoints: number }[];
   readonly hints: {
@@ -53,6 +57,8 @@ export function economyView(): EconomySettings {
       streakMilesCap: STREAK_MILES_CAP,
       firstClassMultiplier: FIRST_CLASS_MULTIPLIER,
       pleasureCruiseCapPerRound: PLEASURE_CRUISE_CAP,
+      perfectTripBonusStatusPoints: PERFECT_TRIP_BONUS_STATUS_POINTS,
+      perfectTripBonusMiles: PERFECT_TRIP_BONUS_MILES,
     },
     ranks: RANKS.map((rank) => ({ rank, minStatusPoints: RANK_THRESHOLDS[rank] })),
     hints: {

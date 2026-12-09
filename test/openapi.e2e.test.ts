@@ -423,7 +423,11 @@ describe("openapi contract: real responses validate against the spec", () => {
     });
     expect(Date.parse(replay.body.progress.evaluatedAt)).toBeGreaterThanOrEqual(Date.parse(done.body.progress.evaluatedAt));
     expect(done.headers["cache-control"]).toBe("no-store");
+    expect(done.body.perfectTripBonus).toEqual({ statusPoints: 1000, miles: 1000 }); // ten perfect Flights (T30)
     rejects("FlightSegmentCompletion", { ...done.body, extra: 1 });
+    rejects("FlightSegmentCompletion", { ...done.body, perfectTripBonus: { ...done.body.perfectTripBonus, extra: 1 } });
+    rejects("FlightSegmentCompletion", { ...done.body, perfectTripBonus: { statusPoints: 1000 } });
+    rejects("FlightSegmentCompletion", { ...done.body, perfectTripBonus: undefined });
     rejects("FlightSegmentCompletion", { ...done.body, fieldAwards: [{ id: "made-up", earnedAt: "2026-10-29T12:00:00Z" }] });
 
     const fourth = await request(server).post("/v1/trips").set(player).set("Idempotency-Key", newKey()).send(openBody("identifier"));
@@ -1211,10 +1215,17 @@ describe("openapi contract: planned schemas are coherent (not served yet)", () =
       fieldAwards: [{ id: "go-around", earnedAt: "2026-10-29T12:00:00Z" }],
       clipperCards: [{ key: "eurofighter typhoon", module: "aircraft-identifier-military", firstCollectedAt: "2026-10-29T12:00:00Z" }],
       hintGrants: [{ kind: "trip_grant", hints: 1, ref: trip.tripId }],
+      perfectTripBonus: { statusPoints: 1000, miles: 1000 },
       replayed: false,
       progress,
     };
     expect(valid("FlightSegmentCompletion", completion)).toBe(true);
+    expect(valid("FlightSegmentCompletion", { ...completion, perfectTripBonus: null })).toBe(true);
+    const { perfectTripBonus: _omitted, ...withoutBonus } = completion;
+    expect(valid("FlightSegmentCompletion", withoutBonus)).toBe(false); // required, nullable
+    expect(valid("FlightSegmentCompletion", { ...completion, perfectTripBonus: { statusPoints: 1000, miles: 1000, extra: 1 } })).toBe(false);
+    expect(valid("FlightSegmentCompletion", { ...completion, perfectTripBonus: { statusPoints: 1000 } })).toBe(false);
+    expect(valid("FlightSegmentCompletion", { ...completion, perfectTripBonus: { statusPoints: 1000.5, miles: 1000 } })).toBe(false);
     expect(valid("FlightSegmentCompletion", { ...completion, hintGrants: [{ kind: "starter", hints: 5, ref: "x" }] })).toBe(false);
     expect(valid("ProgressEnvelope", { progress })).toBe(true);
   });

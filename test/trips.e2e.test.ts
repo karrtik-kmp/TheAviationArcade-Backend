@@ -1824,3 +1824,149 @@ describe("T3: integrity", () => {
     ).rejects.toMatchObject({ code: "23514", constraint: "trips_completed_check" });
   });
 });
+
+// T30 (docs/plans/perfect-trip-bonus.md, API 0.48.0, migration 0043): the perfect-Trip set bonus, 1,000 SP and 1,000 Miles (x1.5 with a Pass).
+describe("T30: the perfect-Trip bonus", () => {
+  const bonusLedger = (tripId: string) =>
+    count("SELECT COUNT(*) AS n FROM miles_ledger WHERE kind = 'trip_bonus' AND ref = $1", [tripId]);
+  const roundSums = (tripId: string) =>
+    row<{ sp: number; miles: number }>(
+      "SELECT SUM(sp_awarded)::int AS sp, SUM(miles_awarded)::int AS miles FROM rounds WHERE trip_id = $1 AND status = 'completed'",
+      [tripId],
+    );
+  const playerRow = (p: Player) => row("SELECT status_points, miles, version FROM players WHERE id = $1", [p.principal]);
+
+  it("ASSUMPTION (Q5): pays once: one ledger row, the Trip columns, SP and Miles credited, milesEarned and Coast to Coast untouched; a replay returns it and writes nothing", async () => {
+    const p = await newPlayer();
+    await sql.query("INSERT INTO player_counters (player_id, miles_earned, updated_at) VALUES ($1, 8500, now())", [p.principal]);
+    const tripId = await play(p, "atc-match", tenOf());
+    const before = await playerRow(p);
+    const first = await completeOk(p, tripId);
+    const sums = await roundSums(tripId);
+
+    expect(first.replayed).toBe(false);
+    expect(first.perfectTripBonus).toEqual({ statusPoints: 1000, miles: 1000 });
+    expect(first.trip).toMatchObject({ miles: sums.miles, statusPoints: sums.sp }); // Rounds only
+    expect(await tripRow(tripId)).toMatchObject({ bonus_status_points: 1000, bonus_miles: 1000 });
+    expect(await bonusLedger(tripId)).toBe(1);
+    expect(await row("SELECT delta FROM miles_ledger WHERE kind = 'trip_bonus' AND ref = $1", [tripId])).toEqual({ delta: 1000 });
+    const after = await playerRow(p);
+    expect(after).toMatchObject({ status_points: before.status_points + 1000, miles: before.miles + 1000, version: before.version + 1 });
+    // The bonus Miles are not Rounds' Miles: milesEarned (Coast to Coast, 10,000) counts the Rounds only. 8,500 + Rounds < 10,000 <= with the bonus.
+    expect(Number((await counters(p)).miles_earned)).toBe(8500 + sums.miles);
+    expect(8500 + sums.miles).toBeLessThan(10000);
+    expect(8500 + sums.miles + 1000).toBeGreaterThanOrEqual(10000);
+    expect(awardIds(first)).not.toContain("coast-to-coast");
+    await expectLedgersBalanced(p);
+
+    const replay = await completeOk(p, tripId);
+    expect(replay.replayed).toBe(true);
+    expect(replay.perfectTripBonus).toEqual({ statusPoints: 1000, miles: 1000 });
+    expect(await bonusLedger(tripId)).toBe(1);
+    expect(await playerRow(p)).toEqual(after);
+  });
+
+  it("concurrent completes pay once", async () => {
+    const p = await newPlayer();
+    const tripId = await play(p, "atc-match", tenOf());
+    const before = await playerRow(p);
+    const results = await Promise.all(Array.from({ length: 5 }, () => complete(p, tripId)));
+    for (const res of results) {
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(res.body.perfectTripBonus).toEqual({ statusPoints: 1000, miles: 1000 });
+    }
+    expect(results.filter((r) => r.body.replayed === false)).toHaveLength(1);
+    expect(await bonusLedger(tripId)).toBe(1);
+    expect(await playerRow(p)).toMatchObject({ status_points: before.status_points + 1000, miles: before.miles + 1000 });
+    await expectLedgersBalanced(p);
+  });
+
+  it("a hinted Trip pays no bonus: null, columns 0, no ledger row", async () => {
+    const p = await newPlayer();
+    const tripId = await play(p, "atc-match", [{ usedHint: true }, ...tenOf().slice(1)]);
+    const before = await playerRow(p);
+    const done = await completeOk(p, tripId);
+    expect(done.perfectTripBonus).toBeNull();
+    expect(await tripRow(tripId)).toMatchObject({ bonus_status_points: 0, bonus_miles: 0 });
+    expect(await bonusLedger(tripId)).toBe(0);
+    expect(await playerRow(p)).toMatchObject({ status_points: before.status_points, miles: before.miles });
+    expect((await completeOk(p, tripId)).perfectTripBonus).toBeNull();
+  });
+
+  it("a Trip with an error pays no bonus", async () => {
+    const p = await newPlayer();
+    const tripId = await play(p, "atc-match", [{ errorCount: 1, attempts: 2 }, ...tenOf().slice(1)]);
+    expect((await completeOk(p, tripId)).perfectTripBonus).toBeNull();
+    expect(await bonusLedger(tripId)).toBe(0);
+  });
+
+  it("a replay of a Trip stored with 0/0 (a pre-0043 Trip) reports null", async () => {
+    const p = await newPlayer();
+    const tripId = await play(p, "atc-match", tenOf());
+    await completeOk(p, tripId);
+    await sql.query("UPDATE trips SET bonus_status_points = 0, bonus_miles = 0 WHERE id = $1", [tripId]);
+    expect((await completeOk(p, tripId)).perfectTripBonus).toBeNull();
+  });
+
+  it("complete-then-open pays the bonus, the replay reports it, and a threshold crossing sets the next Trip's rank (G3)", async () => {
+    // 9,000 + the Rounds (<= 10 x 70) stays under 10,000; the 1,000 bonus carries it over, so the next Trip is a First Officer Trip.
+    const p = await newPlayer({ statusPoints: 9000 });
+    const tripId = await play(p, "atc-match", tenOf());
+    expect((await progress(p)).certifiedRank).toBe("trainee");
+    const opened = await open(p, "identifier");
+    expect(opened.status, JSON.stringify(opened.body)).toBe(201);
+    expect(opened.body.trip).toMatchObject({ rank: "first-officer", pleasureCruise: false });
+    expect(opened.body.progress).toMatchObject({ certifiedRank: "first-officer" });
+    expect(await bonusLedger(tripId)).toBe(1);
+    const replay = await completeOk(p, tripId);
+    expect(replay.replayed).toBe(true);
+    expect(replay.perfectTripBonus).toEqual({ statusPoints: 1000, miles: 1000 });
+    expect(replay.progress.certifiedRank).toBe("first-officer");
+    await expectLedgersBalanced(p);
+  });
+
+  it("the /complete progress shows the rank the bonus reached", async () => {
+    const p = await newPlayer({ statusPoints: 9000 });
+    const tripId = await play(p, "atc-match", tenOf());
+    const done = await completeOk(p, tripId);
+    expect(done.progress).toMatchObject({ certifiedRank: "first-officer" });
+  });
+
+  it("a First Class Pass holder gets 1,500 and 1,500", async () => {
+    const p = await newPlayer();
+    await sql.query("UPDATE players SET first_class_until = now() + interval '1 day' WHERE id = $1", [p.principal]);
+    const tripId = await play(p, "atc-match", tenOf());
+    const done = await completeOk(p, tripId);
+    expect(done.perfectTripBonus).toEqual({ statusPoints: 1500, miles: 1500 });
+    expect(await tripRow(tripId)).toMatchObject({ bonus_status_points: 1500, bonus_miles: 1500 });
+    await expectLedgersBalanced(p);
+  });
+
+  it("the Pass is judged at the 10th Round's bank time (G2): active then but lapsed by /complete still pays 1,500; lapsed before it pays 1,000", async () => {
+    const active = await newPlayer();
+    const activeTrip = await play(active, "atc-match", tenOf());
+    await sql.query(
+      "UPDATE players SET first_class_until = (SELECT MAX(completed_at) FROM rounds WHERE trip_id = $2) + interval '1 millisecond' WHERE id = $1",
+      [active.principal, activeTrip],
+    );
+    await sleep(20); // /complete runs after the Pass ended
+    expect((await completeOk(active, activeTrip)).perfectTripBonus).toEqual({ statusPoints: 1500, miles: 1500 });
+
+    const lapsed = await newPlayer();
+    const lapsedTrip = await play(lapsed, "atc-match", tenOf());
+    await sql.query(
+      "UPDATE players SET first_class_until = (SELECT MAX(completed_at) FROM rounds WHERE trip_id = $2) - interval '1 millisecond' WHERE id = $1",
+      [lapsed.principal, lapsedTrip],
+    );
+    expect((await completeOk(lapsed, lapsedTrip)).perfectTripBonus).toEqual({ statusPoints: 1000, miles: 1000 });
+  });
+
+  it("the database refuses a second trip_bonus row for one Trip", async () => {
+    const p = await newPlayer();
+    const tripId = await play(p, "atc-match", tenOf());
+    await completeOk(p, tripId);
+    await expect(
+      sql.query("INSERT INTO miles_ledger (player_id, delta, kind, ref, created_at) VALUES ($1, 1000, 'trip_bonus', $2, now())", [p.principal, tripId]),
+    ).rejects.toMatchObject({ constraint: "miles_ledger_idempotency" });
+  });
+});

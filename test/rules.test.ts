@@ -10,8 +10,15 @@ import { HINTS_PER_ROUND, MILES_HINT_PACK, STARTER_HINTS } from "../src/rules/hi
 import { bankRound } from "../src/rules/banking.js";
 import type { BankInput, BankState } from "../src/rules/banking.js";
 import { hasFirstClassPass } from "../src/rules/first-class.js";
-import { nextPerfectStreak, scoreRound } from "../src/rules/scoring.js";
+import {
+  nextPerfectStreak,
+  PERFECT_TRIP_BONUS_MILES,
+  PERFECT_TRIP_BONUS_STATUS_POINTS,
+  scoreRound,
+} from "../src/rules/scoring.js";
 import type { RoundInput } from "../src/rules/scoring.js";
+import { perfectTripBonus } from "../src/rules/trips.js";
+import type { FlightFact } from "../src/rules/trips.js";
 
 // Test names mirror the Unity ScoreCalculatorTests so a spec ruling breaks the same-named test in both.
 function round(overrides: Partial<RoundInput> = {}): RoundInput {
@@ -72,14 +79,16 @@ describe("scoreRound", () => {
     expect(scoreRound(round({ firstClassPass: true }))).toMatchObject({ statusPoints: 75, miles: 75 });
   });
 
-  it("pleasure cruise caps the base payout at 10", () => {
-    expect(scoreRound(round({ pleasureCruise: true, timeRemainingFraction: 0.9 }))).toMatchObject({
+  it("Pleasure cruise caps the base payout at 10 and the streak is added after", () => {
+    expect(
+      scoreRound(round({ pleasureCruise: true, timeRemainingFraction: 0.9, perfectStreak: 5 })),
+    ).toMatchObject({
       statusPoints: 10,
-      miles: 10,
+      miles: 35,
     });
   });
 
-  it("ASSUMPTION: pleasure cruise cap is applied before the first class multiplier", () => {
+  it("Pleasure cruise cap is applied before the first class multiplier", () => {
     expect(scoreRound(round({ pleasureCruise: true, firstClassPass: true }))).toMatchObject({
       statusPoints: 15,
       miles: 15,
@@ -107,21 +116,98 @@ describe("scoreRound", () => {
 });
 
 describe("scoreRound edge cases", () => {
-  it("standard round with streak 1 and First Class rounds miles half-up to 53 and pays 45 SP", () => {
-    // 30 SP; Miles 30 + 5 streak = 35; x1.5 = 52.5 -> 53, SP 45.
+  it("The streak bonus is added after the first class multiplier", () => {
+    // 30 x1.5 = 45 SP and Miles, then + 5 streak = 50.
     expect(scoreRound(round({ errorCount: 1, perfectStreak: 1, firstClassPass: true }))).toMatchObject({
       completion: "standard",
       statusPoints: 45,
-      miles: 53,
+      miles: 50,
     });
   });
 
-  it("Pleasure Cruise caps both SP and Miles at 10 even with a streak of 3", () => {
+  it("The streak bonus is added after the pleasure cruise cap", () => {
     expect(scoreRound(round({ perfectStreak: 3, pleasureCruise: true }))).toMatchObject({
       streakMiles: 15,
       statusPoints: 10,
-      miles: 10,
+      miles: 25,
     });
+  });
+
+  it("The first class multiplier does not apply to the streak bonus", () => {
+    expect(scoreRound(round({ perfectStreak: 2, firstClassPass: true }))).toMatchObject({
+      streakMiles: 10,
+      statusPoints: 75,
+      miles: 85,
+    });
+  });
+
+  it("Cap then first class then streak in one round", () => {
+    expect(scoreRound(round({ perfectStreak: 5, pleasureCruise: true, firstClassPass: true }))).toMatchObject({
+      streakMiles: 25,
+      statusPoints: 15,
+      miles: 40,
+    });
+  });
+
+  it("The base payout is unchanged without a pass or a streak", () => {
+    expect(scoreRound(round({ timeRemainingFraction: 0.9 }))).toMatchObject({ statusPoints: 70, miles: 70 });
+    expect(scoreRound(round({ errorCount: 1 }))).toMatchObject({ statusPoints: 30, miles: 30 });
+  });
+
+  it("Pleasure cruise without a streak pays 10 and 10", () => {
+    expect(scoreRound(round({ pleasureCruise: true }))).toMatchObject({ statusPoints: 10, miles: 10 });
+  });
+});
+
+describe("perfectTripBonus", () => {
+  const flight = (over: Partial<FlightFact> = {}): FlightFact => ({
+    correct: true,
+    perfect: true,
+    hintUsed: false,
+    ...over,
+  });
+  const trip = (n = 10, over: Partial<FlightFact> = {}) => Array.from({ length: n }, () => flight(over));
+
+  it("A perfect trip pays 1000 status points and 1000 miles", () => {
+    expect(PERFECT_TRIP_BONUS_STATUS_POINTS).toBe(1000);
+    expect(PERFECT_TRIP_BONUS_MILES).toBe(1000);
+    expect(perfectTripBonus(trip(), false)).toEqual({ statusPoints: 1000, miles: 1000 });
+  });
+
+  it("A perfect trip bonus gets the first class multiplier", () => {
+    expect(perfectTripBonus(trip(), true)).toEqual({ statusPoints: 1500, miles: 1500 });
+  });
+
+  it("A hint breaks the perfect trip bonus", () => {
+    const flights = [...trip(9), flight({ perfect: false, hintUsed: true })];
+    expect(perfectTripBonus(flights, false)).toBeNull();
+  });
+
+  it("An error breaks the perfect trip bonus", () => {
+    const flights = [...trip(9), flight({ perfect: false })];
+    expect(perfectTripBonus(flights, true)).toBeNull();
+  });
+
+  it("An unfinished flight breaks the perfect trip bonus", () => {
+    const flights = [...trip(9), flight({ correct: false, perfect: false })];
+    expect(perfectTripBonus(flights, false)).toBeNull();
+  });
+
+  it("The perfect trip bonus ignores pleasure cruise", () => {
+    // The function has no Pleasure Cruise input: the 10-point Round cap never reaches the Trip bonus.
+    expect(perfectTripBonus(trip(), false)).toEqual({ statusPoints: 1000, miles: 1000 });
+  });
+
+  it("The perfect trip bonus does not need the speed bonus", () => {
+    // FlightFact carries no timing; perfect Rounds scored with no speed bonus still earn it.
+    expect(scoreRound(round()).speedBonus).toBe(false);
+    expect(perfectTripBonus(trip(), false)).not.toBeNull();
+  });
+
+  it("needs exactly ten flights", () => {
+    expect(perfectTripBonus(trip(9), false)).toBeNull();
+    expect(perfectTripBonus(trip(11), false)).toBeNull();
+    expect(perfectTripBonus([], false)).toBeNull();
   });
 });
 

@@ -18,6 +18,8 @@ describe("economyView", () => {
       streakMilesCap: scoring.STREAK_MILES_CAP,
       firstClassMultiplier: scoring.FIRST_CLASS_MULTIPLIER,
       pleasureCruiseCapPerRound: scoring.PLEASURE_CRUISE_CAP,
+      perfectTripBonusStatusPoints: scoring.PERFECT_TRIP_BONUS_STATUS_POINTS,
+      perfectTripBonusMiles: scoring.PERFECT_TRIP_BONUS_MILES,
     });
     expect(view.ranks.map((r) => r.rank)).toEqual([...RANKS]);
     for (const { rank, minStatusPoints } of view.ranks) expect(minStatusPoints).toBe(RANK_THRESHOLDS[rank]);

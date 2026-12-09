@@ -9,7 +9,8 @@ import { FIELD_AWARD_IDS, evaluateFieldAwards } from "../rules/field-awards.js";
 import type { FieldAwardId } from "../rules/field-awards.js";
 import type { ModuleId } from "../rules/modules.js";
 import type { Rank } from "../rules/ranks.js";
-import { EMPTY_COUNTERS, FLIGHTS_PER_TRIP, applyCompletedTrip, flightFact, localDateTimeOf } from "../rules/trips.js";
+import { hasFirstClassPass } from "../rules/first-class.js";
+import { EMPTY_COUNTERS, FLIGHTS_PER_TRIP, applyCompletedTrip, flightFact, localDateTimeOf, perfectTripBonus } from "../rules/trips.js";
 import type { FlightFact, TripOutcome } from "../rules/trips.js";
 import { catalogInForce } from "./catalog-in-force.js";
 import { toCounters } from "./counters-store.js";
@@ -52,6 +53,8 @@ export type CompletionLists = {
   fieldAwards: { id: FieldAwardId; earnedAt: string }[];
   clipperCards: { key: string; module: CardModule; firstCollectedAt: string }[];
   hintGrants: HintGrantView[];
+  /** The perfect-Trip set bonus, read from the Trip's own columns; null when the Trip paid none (also every pre-0043 Trip). */
+  perfectTripBonus: { statusPoints: number; miles: number } | null;
 };
 
 function cardRecord(row: ClipperCardRow): CardRecord {
@@ -136,6 +139,10 @@ async function readCompletion(
       .map((c) => ({ key: c.cardKey, module: c.module as CardModule, firstCollectedAt: c.firstCollectedAt.toISOString() }))
       .sort(byKey),
     hintGrants: grantedHints === null ? [] : [{ kind: "trip_grant", hints: grantedHints, ref: trip.id }],
+    perfectTripBonus:
+      trip.bonusStatusPoints === 0 && trip.bonusMiles === 0
+        ? null
+        : { statusPoints: trip.bonusStatusPoints, miles: trip.bonusMiles },
   };
 }
 
@@ -145,8 +152,10 @@ export async function storedCompletion(locked: LockedPlayer, principal: string, 
 }
 
 export type FullTripCompletion = {
-  /** The postings PlayerBalance must apply with the step (the Trip hint). */
+  /** The postings PlayerBalance must apply with the step (the Trip hint, the perfect-Trip Miles). */
   postings: Posting[];
+  /** The perfect-Trip Status Points PlayerBalance must credit with the step (0 when none). */
+  bonusStatusPoints: number;
   completion: CompletionLists;
 };
 
@@ -156,7 +165,13 @@ export type FullTripCompletion = {
  * flight order (Unity `WithTrip`). Reached once per segment: afterwards it is `completed`, and a second caller finds that
  * under the player lock.
  */
-export async function completeFullTrip(tx: Tx, principal: string, trip: TripRow, now: Date): Promise<FullTripCompletion> {
+export async function completeFullTrip(
+  tx: Tx,
+  principal: string,
+  player: Pick<PlayerRow, "firstClassUntil">,
+  trip: TripRow,
+  now: Date,
+): Promise<FullTripCompletion> {
   const banked = await tx
     .select()
     .from(rounds)
@@ -172,6 +187,10 @@ export async function completeFullTrip(tx: Tx, principal: string, trip: TripRow,
   );
   const miles = banked.reduce((n, r) => n + (r.milesAwarded ?? 0), 0);
   const statusPoints = banked.reduce((n, r) => n + (r.spAwarded ?? 0), 0);
+  // First Class is judged at the 10th Round's bank time, not at /complete, so the timing of the call cannot move it (G2).
+  // shortcut: players keeps only first_class_until, so a Pass bought after the 10th Round (before /complete) reads as active
+  // then and pays 1,500; add a Pass start time if that window ever matters.
+  const bonus = perfectTripBonus(flights, hasFirstClassPass(player.firstClassUntil, last.completedAt));
   const completedLocal = localDateTimeOf(last.completedAt, trip.utcOffsetMinutes);
 
   // Counters (Unity WithTrip). The day fields were kept up to date by the Round results; the row exists once a Round banked.
@@ -284,6 +303,8 @@ export async function completeFullTrip(tx: Tx, principal: string, trip: TripRow,
       bestStreak: applied.bestStreak,
       miles,
       statusPoints,
+      bonusStatusPoints: bonus?.statusPoints ?? 0,
+      bonusMiles: bonus?.miles ?? 0,
       goAround: applied.goAround,
       nightTrip: applied.nightTrip,
       completionLocalDate: completedLocal.date,
@@ -293,17 +314,26 @@ export async function completeFullTrip(tx: Tx, principal: string, trip: TripRow,
     .returning();
   if (!done) throw new Error("Flight Segment vanished under its lock.");
 
-  const postings: Posting[] =
-    applied.hintGrant === 1 ? [{ account: "hints", delta: 1, kind: "trip_grant", ref: trip.id }] : [];
-  return { postings, completion: await readCompletion(tx, principal, done, postings.length > 0 ? 1 : null) };
+  const postings: Posting[] = [];
+  if (applied.hintGrant === 1) postings.push({ account: "hints", delta: 1, kind: "trip_grant", ref: trip.id });
+  if (bonus) postings.push({ account: "miles", delta: bonus.miles, kind: "trip_bonus", ref: trip.id });
+  const hinted = applied.hintGrant === 1;
+  return { postings, bonusStatusPoints: bonus?.statusPoints ?? 0, completion: await readCompletion(tx, principal, done, hinted ? 1 : null) };
 }
 
 /**
- * The balance change of a completion: the Trip hint and the Perfect Streak back to 0 (D-3). Undefined when neither moves,
- * so a completion that grants nothing and finds the streak already 0 does not bump `players.version` (U2).
+ * The balance change of a completion: the Trip hint, the perfect-Trip bonus and the Perfect Streak back to 0 (D-3). Undefined
+ * when none moves, so a completion that grants nothing and finds the streak already 0 does not bump `players.version` (U2).
  */
-export function completionChange(player: Pick<PlayerRow, "perfectStreak">, postings: Posting[]): BalanceChange | undefined {
+export function completionChange(
+  player: Pick<PlayerRow, "perfectStreak">,
+  done: Pick<FullTripCompletion, "postings" | "bonusStatusPoints">,
+): BalanceChange | undefined {
   const reset = streakReset(player).change;
-  if (postings.length === 0) return reset;
-  return { postings, ...(reset ?? {}) };
+  if (done.postings.length === 0 && done.bonusStatusPoints === 0) return reset;
+  return {
+    postings: done.postings,
+    ...(done.bonusStatusPoints > 0 ? { statusPoints: done.bonusStatusPoints } : {}),
+    ...(reset ?? {}),
+  };
 }

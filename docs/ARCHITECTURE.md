@@ -94,12 +94,13 @@ in one `PlayerBalance.update` transaction, in the lock order player → trip →
 the ten banked Rounds are folded in flight order through the pure `applyCompletedTrip` (counters, Go Around, Red-Eye), each
 finished Round with a Card key upserts `player_clipper_cards`, all 28 awards are evaluated against `catalogInForce(tx)` (the highest valid
 `field-awards` and `aircraft-tags` versions in `content_documents`, slice T4) and the new ones are inserted into `player_field_awards`, the segment row gets its
-result columns, and the Trip hint is the only posting (`trip_grant`, UNIQUE (player, kind, ref = tripId)). The step is
+result columns, and the Trip hint is the only hint posting (`trip_grant`, UNIQUE (player, kind, ref = tripId)). The step is
 `republish` + `mirrorNow`; `players.version` bumps only when a hint is granted or the streak was not already 0 (U2). The answer
 is read back from the tables (Cards by `first_trip_id`, awards by `trip_id`, the hint from the ledger), so the first answer and
 every replay are the same lists. `player_clipper_cards` and `player_field_awards` are written only by
 `src/trips/trip-completion.ts` (`AWARD_WRITERS` in the balance guard). `player_counters` is a cache: `test/trips.e2e.test.ts`
 rebuilds it from stored segments and Rounds (`deriveDayLog`, `deriveTripCounters`) and compares.
+Status Points now have a non-Round source: a perfect Trip's bonus is stored in `trips.bonus_status_points` (with `trips.bonus_miles` and a `trip_bonus` Miles row, T30, migration 0043), so reconciliation is `SUM(rounds.sp_awarded) + SUM(trips.bonus_status_points)`; the Trip's `miles` / `statusPoints` stay Rounds-only.
 
 `PlayerBalance` is a deep module with one Postgres adapter, not a seam. Player creation (`open`: INSERT ... ON CONFLICT
 DO NOTHING, the one write that cannot lock first), deletion (`erase`) and the UGS link records (`linkUgs`) live in it too.

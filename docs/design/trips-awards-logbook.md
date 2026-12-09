@@ -76,6 +76,8 @@ Rules:
    abandoned by every route that touches it, and is marked so by the next write (U4).
 7. **Account deletion** cascades segments with the player, like Rounds.
 
+A perfect Trip (10 Flights finished, 0 errors, no hint paid or claimed) also pays a Trip bonus of 1,000 SP / 1,000 Miles, or 1,500 SP / 1,500 Miles with the First Class Pass, evaluated at the 10th Round's bank time (plan [perfect-trip-bonus](../plans/perfect-trip-bonus.md), T30). It is stored in `trips.bonus_status_points` / `trips.bonus_miles` with a `trip_bonus` Miles ledger row, returned as `perfectTripBonus` on completion, and not counted in `trip.miles` / `statusPoints`.
+
 Unity mapping: `TripSession.StartAsync` → `POST /v1/trips`; `SubmitAsync` → issue + result; `CompleteAsync` →
 `complete`. `StartAsync` already flushes the outbox before starting, so a pending `complete` reaches the server before
 the next `POST /v1/trips` (and rule 4 covers it if it does not).

@@ -44,7 +44,7 @@ below is built yet unless the State column says so. Rows elsewhere in this file 
 - B-1B Cards already held are kept if `mil-a7` is ever retired.
 
 In an empty module the importer numbers Military rows as Unity does, so a fresh database gets the `military-v2` ids. The B-1B's later return on a new file name will need a manual step or a new ruling. The new C-130 shares `mil-a12`'s answer; the distinct-answer rule keeps them apart within a Trip, and coverage counts them as one distinct answer. Changes the frozen `military-v1` pool in `contracts/dealer.v2.json` (29 rows today), so Unity's parity test changes with it: a new pool in the same contract version, agreed with Unity first. Also the demo seed and dev content (a staff sheet import on dev). Q10 is trimmed to match |
-| 5 | Economy: Pleasure Cruise cap, then +50%, then streak bonus; bought Miles get no +50% and do not count toward Coast to Coast / Globe Trotter (MP-1, MP-2); refunded Miles pack claws back what is left, never below 0 (MP-3); perfect-Trip bonus +1,000 SP / +1,000 Miles per game at Trip completion, broken by a hint (OI-30); drop P5 | Partly built | Already in place: no +50% on bought Miles and bought Miles never touch SP, ranks, Trip counters or Field Awards (P-E ASSUMPTION tests); the cap applies before the Pass multiplier (`scoring.ts`, ASSUMPTION 2). To do: pin the order (cap, +50%, then streak bonus) in `src/rules/scoring.ts` with named tests (⚠️ today the streak Miles may be added before the multiplier: check); confirm MP-2 against the Coast to Coast / Globe Trotter metrics; refund clawback (R5, with P4 notifications, not built); the perfect-Trip bonus is **not built** (MG-PRG-08; no code adds it) and needs a Trip-completion write, a ledger kind and the results data for Unity item 5. P5 dropped (below) |
+| 5 | Economy: Pleasure Cruise cap, then +50%, then streak bonus; bought Miles get no +50% and do not count toward Coast to Coast / Globe Trotter (MP-1, MP-2); refunded Miles pack claws back what is left, never below 0 (MP-3); perfect-Trip bonus +1,000 SP / +1,000 Miles per game at Trip completion, broken by a hint (OI-30); drop P5 | Partly built; the order and the perfect-Trip bonus **Done (local) 2026-12-08, T30, API 0.48.0, migration 0043, plan [perfect-trip-bonus](plans/perfect-trip-bonus.md)**; refund clawback not built | Already in place: no +50% on bought Miles and bought Miles never touch SP, ranks, Trip counters or Field Awards (P-E ASSUMPTION tests); the cap applies before the Pass multiplier (`scoring.ts`, ASSUMPTION 2). Built in T30: the order (cap, +50%, then streak bonus) is pinned in `src/rules/scoring.ts` with named tests, and the perfect-Trip bonus has its Trip-completion write, `trip_bonus` ledger kind and `perfectTripBonus` result. To do: confirm MP-2 against the Coast to Coast / Globe Trotter metrics; refund clawback (R5, with P4 notifications, not built); the Unity port and its results data for Unity item 5. P5 dropped (below) |
 | 6 | Stripe (B1, OI-21): Checkout + Billing under Josh's account; verify webhook signatures; grant into the same entitlements table as store subscriptions; same price as the stores | **Design now; build waits for prices** (waits on Josh, Q1) | New route and webhook receiver beside the store ones; one Pass window per principal (`first_class_until`) as MG-FCP-12. The 7-day trial is stores only. Needs Josh's Stripe account details (not a questionnaire item) |
 | 7a | Staff grants (B5, OI-25): rank and Pass changes only as ledger grants with a reason and audit; Pass grants carry an end date | **Done (local) 2026-12-08, API 0.43.0 / migration 0038; not deployed, plan [staff-grants](plans/staff-grants.md)** (was: Not started) | Replaces the blocked AD-USR-02 / AD-USR-05 manual grants: no route today. Nothing edited in place. The plan adds two staff-only append-only grant routes, each with a reason, an audit row and a version bump: a rank grant credits Status Points up to the threshold, and a Pass grant takes an absolute end date. Revocation is out of scope; future refund/webhook work must keep the GREATEST(subscriptions, grants) rule for first_class_until. |
 | 7b | Economy settings: a read-only view for the Admin (B3, OI-09) | **Done (local) 2026-12-08, API 0.42.0; not deployed** (T9): `GET /v1/admin/economy`, admin only, `economy.v1` built from the `src/rules` constants (`src/admin/economy-view.ts`) | Values stay in `src/rules`; expose a read of the numbers (AD-PRG-01...05, AD-FCP-05). Versioned editable settings are later |
@@ -134,7 +134,7 @@ Module IDs on the wire are the Unity `ModuleRegistry` BackendIds. Unity split Co
 |---|---|---|---|
 | 3.1 | Miles ledger [MG-PRG-01, SH-02] | Done (local) | `miles_ledger`, UNIQUE(player, kind, ref); Round awards and hint-pack debits written as entries; backfilled from completed Rounds (migration 0003) |
 | 3.2 | Spending (hints, skips) [MG-PRG-02/03, SH-02] | Partial (local) | Server hint bank: 5 starter hints, `POST /v1/rounds/:id/hint` (1 per Round, idempotent), `POST /v1/shop/miles-hint-pack` 5,000 Miles → 10 hints (CF-53), `hint_ledger`. Numbers from Unity `HintBank`/`MilesHintPack`. Not built: Trip/7-day hint grants (need a server Trip concept), skips (no price anywhere) |
-| 3.3 | Flight Segment set bonuses [MG-ECO-06, MG-PRG-07/08] | **Ruled 2026-12-01 (OI-30), not built** | Perfect-Trip bonus +1,000 SP / +1,000 Miles, counted per game, broken by a hint, shown on the results screen. Build: "Final scope" item 5 |
+| 3.3 | Flight Segment set bonuses [MG-ECO-06, MG-PRG-07/08] | **Done (local) 2026-12-08, T30, API 0.48.0, migration 0043, plan [perfect-trip-bonus](plans/perfect-trip-bonus.md)** (was: ruled 2026-12-01 (OI-30), not built) | Perfect-Trip bonus +1,000 SP / +1,000 Miles per perfect Trip, broken by a hint, shown on the results screen as `perfectTripBonus`. Build: "Final scope" item 5. Standard Manifest +250 is unruled and not built |
 | 3.4 | Rule rulings | Blocked | Josh: per-Module/rank minimum Round time (the app still owes the timer table; 3 s floor stays). Hint vs streak: the app now agrees with the server (a hinted Round is Standard and breaks the streak, Unity `9576a63`); the ruling itself is still Josh's |
 | 3.5 | Field Awards | Not started | Client source is now `../docs/Field Awards #1.xlsx` (2026-10-28, 28 rows; supersedes `Draft_for_FieldAwards v2.xlsx`: Go Around is redefined as a full green Trip after a non-full one, Quad-Engine Royalty lists military types). Awards pay no Miles or Status Points. Use exactly the client's rows; the backend owns the catalog and progress (C12, 2026-10-28), delivered to Unity as data |
 
@@ -219,7 +219,7 @@ Verified: typecheck clean; `npm test` 45 files / 1116; `npm run test:e2e` 43 fil
   bought, when the player applies it, or when its SP certify a new rank?
 - **IAP-3 bought SP.** Do purchased Status Points count toward rank promotion exactly like earned SP
   (`points-progression.md` Q5)? Can a boost skip a rank?
-- **IAP-4 First Class multiplier.** (Settled 2026-12-01: order is Pleasure Cruise cap, then +50%, then the streak bonus; see "Final scope" item 5.) User ruling 2026-11-04 (R2): the +50% stays on. Still for Josh (Unity CQ1): does +50% stack with the Perfect Streak Miles bonus (Q2), and does it apply
+- **IAP-4 First Class multiplier.** (Settled 2026-12-01: order is Pleasure Cruise cap, then +50%, then the streak bonus; see "Final scope" item 5.) Built (local) 2026-12-08, T30, API 0.48.0, migration 0043, plan [perfect-trip-bonus](plans/perfect-trip-bonus.md); user answer 2026-12-08 (Q4) confirms the order, so streak Miles get no +50%. User ruling 2026-11-04 (R2): the +50% stays on. Still for Josh (Unity CQ1): does +50% stack with the Perfect Streak Miles bonus (Q2), and does it apply
   before or after the Pleasure Cruise 10 SP/Miles cap (Q4)?
 - **IAP-5 First Class hints — settled on the Unity side:** +1 hint per day, banked, no expiry (BLK-14 / CF-30); a
   bonus hint every 2 Trips with the Pass, every 4 for everyone (BLK-24, closed). The deck's "3 free daily hints" is
@@ -439,8 +439,8 @@ are history.
 | MG-PRG-03 | Spend Miles on skips | Backlog | No skip price anywhere (3.2); client question |
 | MG-PRG-04, 05 | Miles on cosmetics and themes | Cosmetics not at launch (OI-15); themes = the liveries, bought with Miles ("Final scope" item 8, waits on Josh, Q3) | No catalog or prices; no ledger kind |
 | MG-PRG-06 | SP accumulate, never spent | Done | Rules and ledgers: no SP debit path exists |
-| MG-PRG-07 | Trip completion reward | Partial | `POST /v1/trips/:id/complete` returns Field Awards, Clipper Cards and the Trip hint (5.F). There is no Trip-level Miles / SP reward; set bonuses wait on 3.3. SRS says Built |
-| MG-PRG-08 | Perfect Manifest +1,000 SP / +1,000 Miles | **Ruled 2026-12-01 (OI-30): per game, a hint breaks it; not built** ("Final scope" item 5) | **Not built.** No code adds it (`src/rules/scoring.ts` has only the per-Round 50 SP/Miles Perfect Completion). SRS says Built. Open client questions: per Module? does a hint break it? |
+| MG-PRG-07 | Trip completion reward | Partial; perfect-Trip bonus **Done (local) 2026-12-08, T30, API 0.48.0, migration 0043, plan [perfect-trip-bonus](plans/perfect-trip-bonus.md)** | `POST /v1/trips/:id/complete` returns Field Awards, Clipper Cards, the Trip hint (5.F) and `perfectTripBonus` (T30). Other set bonuses wait on 3.3. SRS says Built |
+| MG-PRG-08 | Perfect Manifest +1,000 SP / +1,000 Miles | **Done (local) 2026-12-08, T30, API 0.48.0, migration 0043, plan [perfect-trip-bonus](plans/perfect-trip-bonus.md)** (was: ruled 2026-12-01 (OI-30), not built; "Final scope" item 5) | Built in `src/trips/trip-completion.ts` with the pure rule `perfectTripBonus` in `src/rules/trips.ts`: any Module, no limit, broken by a hint, an error or an unfinished Flight (user answers 2026-12-08, Q1-Q2). The per-Round 50 SP/Miles Perfect Completion is unchanged. Not ported to Unity. SRS says Built |
 | MG-PRG-09 | Streak rewards, per-Trip Perfect Streak | Done | +5 Miles per Round, cap 25 (`scoring.ts:14-15`); per-Trip streak D-3 (5.D, 5.E) |
 | MG-PRG-10 | Rank ladder | Done | `src/rules/ranks.ts`, thresholds 0 / 10k / 50k / 100k / 400k |
 | MG-PRG-11 | Pleasure Cruise | Done (server) | `PUT /v1/me/active-rank`, `isPleasureCruise`; the app sets and sends it |
@@ -462,7 +462,7 @@ are history.
 | SRS ID | Requirement | State | Evidence / next |
 |---|---|---|---|
 | MG-ECO-01...05 | Scoring, speed bonus, accuracy, streak, Pass +50% | Done | `src/rules/scoring.ts` (speed +20, Perfect 50 vs Standard 30, streak Miles, `FIRST_CLASS_MULTIPLIER 1.5`). The spec has no separate "accuracy bonus"; MG-ECO-03 is the Perfect vs Standard completion award |
-| MG-ECO-06 | Trip bonuses | Blocked on client rulings (3.3) | Per Module? does a hint break Perfect Manifest? |
+| MG-ECO-06 | Trip bonuses | **Done (local) 2026-12-08, T30, API 0.48.0, migration 0043, plan [perfect-trip-bonus](plans/perfect-trip-bonus.md)** (was: blocked on client rulings, 3.3) | Perfect-Trip bonus only: any Module; a hint breaks it (user answers 2026-12-08). Standard Manifest unruled, not built |
 
 ### 3.7 First Class Pass (MG-FCP), server side
 
@@ -803,6 +803,10 @@ are history.
 - 2026-12-08 Aviation Community (T26): category ids are the client's seven (CQ-3, SRS 5.7); no cap on `featured`; links https only (user rulings A1-A3).
 - 2026-12-08 Wave B (server-dealt Trips): user ruling WB-5 "Whole deck at open": `POST /v1/trips` returns all ten dealt Flights and their answers for every module, as R-6 does for Code Search; the one-Flight-per-Round reveal (R-1) is withdrawn. Delivery is behind `DEAL_FROM_RELEASES`, dev only until Unity ships the server deck path (U-1). Plan [server-dealt-trips](plans/server-dealt-trips.md).
 - 2026-12-08 Staff player search (T14): defaults Q1-Q4 of plan [player-search](plans/player-search.md) taken as written (Callsign prefix match only; no bare-uid search in `q`; no read audit; awards read returns Clipper Cards and Field Awards only, no recent Trips or counters).
+- 2026-12-08 (user, plan [perfect-trip-bonus](plans/perfect-trip-bonus.md), T30): Q1 every perfect Trip pays, in any Module, with no limit. Q2 a perfect Trip is 10 Flights finished, 0 errors, no hint (paid or claimed); speed is not required. Q3 the Pleasure Cruise cap is not applied to the Trip bonus (1,000 SP / 1,000 Miles, or 1,500 with the First Class Pass). Q4 the ruled order stands: Pleasure Cruise cap, then +50%, then the streak Miles, so a Pleasure Cruise Round pays 10 plus its streak Miles and streak Miles get no +50%.
+- 2026-12-08 (plan [perfect-trip-bonus](plans/perfect-trip-bonus.md) decisions, not client-sourced; `ASSUMPTION:` tests): Q5 bonus Miles do not count toward Coast to Coast / Globe Trotter (`milesEarned` stays Rounds-only). Q6 there is no `promotion` field; clients read rank from `progress`.
+- 2026-12-08 (T30): the 12-01 order ruling answers `points-progression.md` open questions 2 (does the +50% stack with the streak Miles bonus) and 4 (does the Pleasure Cruise cap apply before or after the Pass multiplier). Recorded here, not in the client Markdown.
+- 2026-12-08 (rules-sync divergence, T30): Backend scoring order (cap, then ×1.5, then streak Miles) and the perfect-Trip bonus are ahead of Unity until Unity ports (Unity `ScoreCalculator` still adds streak Miles before the cap and multiplier, and has no perfect-Trip logic). The server is authoritative; the client's prediction differs until ported, and the in-process mock pays the bonus too.
 
 ## Open questions for Josh
 
@@ -813,8 +817,25 @@ Unity client revokes (Firebase `revokeAccessToken` with the authorization code) 
 Open: Backend `CLAUDE.md`, the root `CLAUDE.md` and `website/AGENTS.md` still list only email/password and Google as providers.
 Open (staff grants, plan [staff-grants](plans/staff-grants.md)): does a staff Status Points grant fit the "competence" framing (points-progression open question 5)?
 Open (staff grants, plan [staff-grants](plans/staff-grants.md) B11): should a granted rank show the rank-up screen in the game?
+Open (perfect-trip-bonus, plan [perfect-trip-bonus](plans/perfect-trip-bonus.md)): Standard Manifest +250 SP / +250 Miles (`points-progression.md:43`) has no ruling and is not built.
+Open (perfect-trip-bonus): the "Flawless Dispatch" Logbook Endorsement is not in `../docs/Field Awards #1.xlsx` and is not built; it waits on the Perfect Manifest (MG-PRG-08).
 
 ## Verification log
+
+- 2026-12-09 (local, T30 bonus order and perfect-Trip bonus, plan [perfect-trip-bonus](plans/perfect-trip-bonus.md), API 0.48.0,
+  migration 0043). Full run from PowerShell, cwd `H:\Work\TheAviationArcade\Backend` (Docker Desktop restarted first; Postgres had
+  stopped):
+  - `npm run typecheck`: clean.
+  - `npm test`: 73 files, 1722/1722.
+  - `npm run build`: clean.
+  - `npm run db:generate`: "No schema changes".
+  - `npm run contracts:write`: `contracts/` unchanged.
+  - `npm run test:e2e`: 94 files, 1885/1885.
+
+  Plan gate: senior-lead, backend-expert, game-domain-expert (G1-G10); user answers Q1-Q4 on 2026-12-08. Code-reviewer: ship after
+  fixes. Applied after the run: a `shortcut:` comment and the `ASSUMPTION (Q5)` test label (no logic change); typecheck clean and `trips.e2e` 100/100 rerun.
+  Known limit: `players` keeps only `first_class_until`, so a Pass bought after the 10th Round but before `/complete` pays 1,500.
+  Unity has not ported the order or the bonus yet (rules-sync divergence, server authoritative).
 
 - 2026-12-08 (local, staff player search T14, plan [player-search](plans/player-search.md), API 0.47.0, migration 0042).
   Full run from PowerShell, cwd `H:\Work\TheAviationArcade\Backend`:

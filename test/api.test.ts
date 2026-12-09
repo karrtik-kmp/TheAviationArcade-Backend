@@ -122,7 +122,10 @@ async function playRound(
 async function expectLedgerBalanced(principal: string, baseline = { statusPoints: 0, miles: 0 }) {
   const sums = (
     await sql.query<{ sp: number; miles: number }>(
-      `SELECT COALESCE(SUM(sp_awarded), 0)::int AS sp, COALESCE(SUM(miles_awarded), 0)::int AS miles
+      // SP has no ledger: the Rounds' sp_awarded plus the perfect-Trip bonus stored on the Trips (0.48.0, T30).
+      `SELECT COALESCE(SUM(sp_awarded), 0)::int
+                + (SELECT COALESCE(SUM(bonus_status_points), 0)::int FROM trips WHERE player_id = $1) AS sp,
+              COALESCE(SUM(miles_awarded), 0)::int AS miles
        FROM rounds WHERE player_id = $1 AND status = 'completed'`,
       [principal],
     )
@@ -693,6 +696,7 @@ describe("authorization header and global guard", () => {
     // 0.45.0 adds the public Aviation Community read (404 until the first publish) and its admin export and import (both 401 without a token).
     // 0.46.0 (server-dealt Military Trips) adds no route: the count stays at 95.
     // 0.47.0 adds the staff player search and the staff awards read (both 401 without a token).
+    // 0.48.0 (perfect-Trip bonus, T30) adds no route: the count stays at 97.
     expect(routes.length).toBe(97);
     for (const { method, path } of routes) {
       const concrete = path.replace(":roundId", randomUUID()).replace(":tripId", randomUUID()).replace(":module", "aircraft-identifier-military").replace(":name", "field-awards").replace(":version", "1").replace(":principal", "firebase:demo-airplane-games:x").replace(":role", "admin");

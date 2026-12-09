@@ -1,10 +1,22 @@
 openapi: 3.1.0
 info:
   title: Airplane Games backend API
-  version: 0.47.0
+  version: 0.48.0
   description: |
     Contract for the Unity client. The code is the source of truth; `test/openapi.e2e.test.ts` fails when
     this file and the code drift (routes, error codes, enums, sample responses).
+
+    **Changelog 0.48.0 (perfect-Trip bonus and the ruled bonus order; docs/plans/perfect-trip-bonus.md; migration 0043; T30).** A Trip of ten
+    Flights, all finished with 0 errors and no hint, pays +1,000 Status Points and +1,000 Miles once (1,500 each for a First Class Pass
+    holder, judged at the 10th Round's bank time, so the timing of `/complete` cannot move it; no Pleasure Cruise cap, any Module). It is
+    paid by whichever call completes the Trip and reported as the required nullable `perfectTripBonus` on `FlightSegmentCompletion` (null
+    when none, and on every Trip completed before this version). The Miles are a `trip_bonus` ledger row (ref = tripId) and do not count
+    toward `milesEarned`; the Status Points have no ledger and are stored on the Trip. `trip.miles` and `trip.statusPoints` stay the Rounds' sum
+    and exclude the bonus. A perfect Trip now bumps `players.version` (it credits Status Points and Miles), and the bonus can cross a rank
+    threshold: `progress` in the completion shows the new rank, and the next Trip opened by a complete-then-open uses it. Also changed: the per-Round
+    order is now base (completion plus speed), Pleasure Cruise cap, First Class x1.5, then the streak Miles are added (so a Pleasure Cruise Round
+    pays up to 10 Status Points and 10 Miles plus streak Miles, and streak Miles get no x1.5). `GET /v1/admin/economy` gains
+    `perfectTripBonusStatusPoints` and `perfectTripBonusMiles`. No new route.
 
     **Changelog 0.47.0 (staff player search; docs/plans/player-search.md; migration 0042; T14).** Additive: two admin read routes, no change
     to any existing response. `GET /v1/admin/players?q=` finds players by Callsign prefix or by exact principal (`searchAdminPlayers`), and
@@ -2410,12 +2422,13 @@ paths:
       description: |
         Admin only (a photographer or player is 403). No query parameters: any key is 400 `invalid_request`. Read only; nothing here
         is editable. The values are the constants the rules use, so they cannot drift from what the server awards. Order of
-        application for one Round: (1) the per-Round award, the Perfect or Standard completion points plus the speed bonus when
-        strictly more than half the clock is left; Miles equal that sum plus the streak Miles, `min(streak x streakMilesPerPerfectRound,
-        streakMilesCap)` on the streak carried INTO the Round (Miles only, never Status Points); an unfinished Round pays nothing;
-        (2) on a Pleasure Cruise Round, Status Points and Miles are each capped at `pleasureCruiseCapPerRound`; (3) for a First Class
-        Pass holder, each is multiplied by `firstClassMultiplier` and rounded half up. Only what exists is listed: there is no
-        perfect-Trip bonus and no daily member hint yet. Exempt from the client version gate.
+        application for one Round: (1) the base award, the Perfect or Standard completion points plus the speed bonus when strictly
+        more than half the clock is left (Status Points and Miles are equal at this step); an unfinished Round pays nothing; (2) on a
+        Pleasure Cruise Round, each is capped at `pleasureCruiseCapPerRound`; (3) for a First Class Pass holder, each is multiplied by
+        `firstClassMultiplier` and rounded half up; (4) the streak Miles, `min(streak x streakMilesPerPerfectRound, streakMilesCap)` on
+        the streak carried INTO the Round, are added to Miles only (never Status Points), after the cap and the multiplier. A Trip of ten
+        perfect Flights also pays `perfectTripBonusStatusPoints` and `perfectTripBonusMiles` once (x`firstClassMultiplier` for a Pass
+        holder, no Pleasure Cruise cap). Only what exists is listed: there is no daily member hint yet. Exempt from the client version gate.
       security:
         - firebaseBearer: []
         - firebaseSessionCookie: []
@@ -6782,15 +6795,17 @@ components:
         scoring:
           type: object
           additionalProperties: false
-          required: [perfectCompletionStatusPoints, standardCompletionStatusPoints, speedBonusStatusPoints, streakMilesPerPerfectRound, streakMilesCap, firstClassMultiplier, pleasureCruiseCapPerRound]
+          required: [perfectCompletionStatusPoints, standardCompletionStatusPoints, speedBonusStatusPoints, streakMilesPerPerfectRound, streakMilesCap, firstClassMultiplier, pleasureCruiseCapPerRound, perfectTripBonusStatusPoints, perfectTripBonusMiles]
           properties:
             perfectCompletionStatusPoints: { type: integer, description: "Status Points (and Miles) for a finished Round with no error and no hint." }
             standardCompletionStatusPoints: { type: integer, description: "Status Points (and Miles) for any other finished Round." }
             speedBonusStatusPoints: { type: integer, description: "Added to Status Points and Miles when a finished Round has strictly more than half the clock left." }
             streakMilesPerPerfectRound: { type: integer, description: "Miles (never Status Points) per Perfect Completion in the streak carried into the Round." }
             streakMilesCap: { type: integer, description: "The most streak Miles one Round can add." }
-            firstClassMultiplier: { type: number, description: "Applied to both Status Points and Miles of a Round for a First Class Pass holder, after the Pleasure Cruise cap, rounded half up." }
-            pleasureCruiseCapPerRound: { type: integer, description: "Ceiling on one Pleasure Cruise Round's Status Points and on its Miles (streak Miles included), applied before the First Class multiplier." }
+            firstClassMultiplier: { type: number, description: "Applied to both Status Points and Miles of a Round for a First Class Pass holder, after the Pleasure Cruise cap, rounded half up. Not applied to the streak Miles, which are added after it." }
+            pleasureCruiseCapPerRound: { type: integer, description: "Ceiling on one Pleasure Cruise Round's base Status Points and base Miles, applied before the First Class multiplier. The streak Miles are added after it, so a Pleasure Cruise Round can pay more Miles than this." }
+            perfectTripBonusStatusPoints: { type: integer, description: "Status Points a perfect Trip (ten Flights, all finished, 0 errors, no hint) pays once, before the First Class multiplier; no Pleasure Cruise cap." }
+            perfectTripBonusMiles: { type: integer, description: "Miles a perfect Trip pays once, before the First Class multiplier; not counted toward milesEarned." }
         ranks:
           type: array
           description: The five ranks in ladder order, lowest first.
@@ -8425,8 +8440,8 @@ components:
         goAround: { type: boolean, description: "All correct, and the previous completed segment was not (Go Around)." }
         nightTrip: { type: boolean, description: "Completed 22:00 up to 05:00 local (Red-Eye Special). Local = server time of the 10th banked Round + utcOffsetMinutes." }
         bestStreak: { type: integer, minimum: 0, maximum: 10, description: Longest Perfect Streak inside the segment. }
-        miles: { type: integer, minimum: 0, description: Miles its Rounds earned. }
-        statusPoints: { type: integer, minimum: 0, description: Status Points its Rounds earned. }
+        miles: { type: integer, minimum: 0, description: Miles its Rounds earned (excludes the perfect-Trip bonus; see `perfectTripBonus` on the completion). }
+        statusPoints: { type: integer, minimum: 0, description: Status Points its Rounds earned (excludes the perfect-Trip bonus). }
         localDate: { $ref: "#/components/schemas/LocalDate" }
         completedAt: { type: string, format: date-time }
         catalogVersion: { type: integer, minimum: 1, description: The Field Award catalog version it was judged against. }
@@ -8448,7 +8463,7 @@ components:
     FlightSegmentCompletion:
       type: object
       additionalProperties: false
-      required: [trip, fieldAwards, clipperCards, hintGrants, replayed, progress]
+      required: [trip, fieldAwards, clipperCards, hintGrants, perfectTripBonus, replayed, progress]
       properties:
         trip: { $ref: "#/components/schemas/FlightSegmentSummary" }
         fieldAwards:
@@ -8462,8 +8477,21 @@ components:
         hintGrants:
           type: array
           items: { $ref: "#/components/schemas/HintGrant" }
+        perfectTripBonus:
+          description: The perfect-Trip set bonus this Trip paid, read back from the Trip on a replay; null when it paid none (not perfect, or completed before 0.48.0).
+          oneOf:
+            - { $ref: "#/components/schemas/PerfectTripBonus" }
+            - { type: "null" }
         replayed: { type: boolean, description: True when the segment was already completed; nothing changed. }
         progress: { $ref: "#/components/schemas/Progress" }
+
+    PerfectTripBonus:
+      type: object
+      additionalProperties: false
+      required: [statusPoints, miles]
+      properties:
+        statusPoints: { type: integer, minimum: 0, description: "Status Points credited (1,000; 1,500 with a First Class Pass at the 10th Round)." }
+        miles: { type: integer, minimum: 0, description: "Miles credited as one `trip_bonus` ledger row (ref = tripId); not counted toward milesEarned." }
 
     FieldAwardId:
       type: string

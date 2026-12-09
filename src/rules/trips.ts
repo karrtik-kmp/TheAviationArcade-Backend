@@ -1,5 +1,10 @@
 import type { ModuleId } from "./modules.js";
-import { nextPerfectStreak } from "./scoring.js";
+import {
+  FIRST_CLASS_MULTIPLIER,
+  nextPerfectStreak,
+  PERFECT_TRIP_BONUS_MILES,
+  PERFECT_TRIP_BONUS_STATUS_POINTS,
+} from "./scoring.js";
 import type { Completion } from "./scoring.js";
 
 /**
@@ -83,6 +88,24 @@ export function bestTripStreak(flights: readonly FlightFact[]): number {
     if (streak > best) best = streak;
   }
   return best;
+}
+
+// ---- Perfect Trip bonus ------------------------------------------------------------------------------------
+
+/**
+ * The Trip-level set bonus: exactly `FLIGHTS_PER_TRIP` Flights, every one perfect (finished, 0 errors, no hint).
+ * First Class x1.5 half-up; no Pleasure Cruise cap (G5). Null otherwise.
+ */
+export function perfectTripBonus(
+  flights: readonly FlightFact[],
+  firstClassPass: boolean,
+): { statusPoints: number; miles: number } | null {
+  if (flights.length !== FLIGHTS_PER_TRIP || !flights.every((f) => f.perfect)) return null;
+  const scale = (n: number) => (firstClassPass ? Math.round(n * FIRST_CLASS_MULTIPLIER) : n);
+  return {
+    statusPoints: scale(PERFECT_TRIP_BONUS_STATUS_POINTS),
+    miles: scale(PERFECT_TRIP_BONUS_MILES),
+  };
 }
 
 // ---- Local days ---------------------------------------------------------------------------------------------

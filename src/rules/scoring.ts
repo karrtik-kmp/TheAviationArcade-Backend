@@ -4,7 +4,8 @@
  *
  * Spec ambiguities resolved by assumption (Unity ADR-0004), each locked by a named test:
  *   1. The speed bonus is ADDITIVE with the completion award (the spec's worked example implies it).
- *   2. The Pleasure Cruise cap is applied BEFORE the First Class multiplier.
+ *   2. RULED (user, 2026-12-01, confirmed 2026-12-08): base = completion + speed, then the Pleasure Cruise cap,
+ *      then the First Class multiplier, then the streak Miles are added (cap and multiplier never touch them).
  *   3. An Unfinished Round pays nothing and breaks the Perfect Streak. The spec never mentions the
  *      failure case; this is the Unity prototype's ruling (CONTEXT.md), not Josh's.
  */
@@ -15,6 +16,9 @@ export const STREAK_MILES_PER_ROUND = 5;
 export const STREAK_MILES_CAP = 25;
 export const FIRST_CLASS_MULTIPLIER = 1.5;
 export const PLEASURE_CRUISE_CAP = 10;
+/** Perfect Trip (10 Flights, 0 errors, no hint): ../docs/points-progression.md:44. */
+export const PERFECT_TRIP_BONUS_STATUS_POINTS = 1000;
+export const PERFECT_TRIP_BONUS_MILES = 1000;
 
 export type RoundInput = {
   finished: boolean;
@@ -50,11 +54,6 @@ export function scoreRound(input: RoundInput): RoundAward {
   let statusPoints = award + (speedBonus ? SPEED_BONUS : 0);
   let miles = statusPoints;
 
-  // The streak bonus is Miles-only: the spec's table marks Status Points as "-". Like the Unity
-  // port, it pays on the streak carried into this Round even if this Round breaks it. Open for Josh.
-  const streakMiles = Math.min(input.perfectStreak * STREAK_MILES_PER_ROUND, STREAK_MILES_CAP);
-  miles += streakMiles;
-
   if (input.pleasureCruise) {
     statusPoints = Math.min(statusPoints, PLEASURE_CRUISE_CAP);
     miles = Math.min(miles, PLEASURE_CRUISE_CAP);
@@ -65,6 +64,12 @@ export function scoreRound(input: RoundInput): RoundAward {
     statusPoints = Math.round(statusPoints * FIRST_CLASS_MULTIPLIER);
     miles = Math.round(miles * FIRST_CLASS_MULTIPLIER);
   }
+
+  // The streak bonus is Miles-only (the spec's table marks Status Points as "-"), added AFTER the cap and the
+  // multiplier, so neither touches it (user ruling 2026-12-01, confirmed 2026-12-08). Like the Unity port, it
+  // pays on the streak carried into this Round even if this Round breaks it. Open for Josh.
+  const streakMiles = Math.min(input.perfectStreak * STREAK_MILES_PER_ROUND, STREAK_MILES_CAP);
+  miles += streakMiles;
 
   return {
     completion: perfect ? "perfect" : "standard",

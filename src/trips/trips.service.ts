@@ -166,9 +166,12 @@ export class TripsService {
       const open = await lockOpenTrip(tx, principal);
       let change: BalanceChange | undefined = streakReset(player).change;
       let completed = false;
+      // The perfect-Trip bonus can cross a rank threshold: the next Trip's ranks use the Status Points after it (G3).
+      let statusPoints = player.statusPoints;
       if (open && isFull(open)) {
-        const done = await completeFullTrip(tx, principal, open, now);
-        change = completionChange(player, done.postings);
+        const done = await completeFullTrip(tx, principal, player, open, now);
+        change = completionChange(player, done);
+        statusPoints += done.bonusStatusPoints;
         completed = true;
       } else if (open) {
         await abandonTrip(tx, principal, open, now);
@@ -176,7 +179,7 @@ export class TripsService {
       // A stray open Round of a pre-segment dev row would break the one-open-Round index.
       await abandonOpenRounds(tx, principal, now);
 
-      const rank = activeRankFor(player.statusPoints, player.activeRank);
+      const rank = activeRankFor(statusPoints, player.activeRank);
       const tripId = randomUUID();
       const [row] = await tx
         .insert(trips)
@@ -186,7 +189,7 @@ export class TripsService {
           idempotencyKey,
           module: input.module,
           rank,
-          pleasureCruise: isPleasureCruise(certifiedRankFor(player.statusPoints), rank),
+          pleasureCruise: isPleasureCruise(certifiedRankFor(statusPoints), rank),
           status: "open",
           flightCount: FLIGHTS_PER_TRIP,
           roundsBanked: 0,
@@ -307,8 +310,8 @@ export class TripsService {
         }
         return { value: { kind: "incomplete" } };
       }
-      const done = await completeFullTrip(tx, principal, trip, now);
-      const change = completionChange(player, done.postings);
+      const done = await completeFullTrip(tx, principal, player, trip, now);
+      const change = completionChange(player, done);
       return {
         value: { kind: "completed", replayed: false, completion: done.completion },
         ...(change ? { change } : {}),
