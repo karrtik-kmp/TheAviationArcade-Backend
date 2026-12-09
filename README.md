@@ -99,6 +99,7 @@ keys. Players created this way live in your local database only.
 | `CONTACT_GLOBAL_PER_HOUR` | Default 200. Contact submissions per hour across all IPs; over it is 429 `rate_limited` with `Retry-After`. Shared by every instance under `RATE_LIMIT_STORE=postgres` |
 | `DEAL_FROM_RELEASES` | DEV ONLY. Comma list; the only accepted value is `aircraft-identifier-military`. Default unset (off, Trips open in client mode). With it, the server deals the Military Trip from the module's ACTIVE content release at open (`POST /v1/trips` carries `flights`). Any other value refuses to boot. Needs `RELEASE_DELIVERY_SINCE` |
 | `RELEASE_DELIVERY_SINCE` | Required when `DEAL_FROM_RELEASES` is set. An ISO instant with a zone, for example `2026-12-09T00:00:00Z`. Only a release activation made at or after it is delivered, so turning delivery on needs a FRESH activation after sign-off. An invalid value refuses to boot. Not a secret |
+| `DEALT_PICKS_REQUIRED` | Optional, `true` or `false`, default off (blank = off). On: a result for a dealt Military Round without `picks` (the tapped option ids) is 400 `invalid_request`; off: a v1-only body still banks on the client's facts. Turning it on hosted dev or prod is a hosting change and needs the user's explicit sign-off. Not a secret |
 
 Hosted instances (prod and dev on the Hostinger server) are set up and deployed with the scripts in `../server/` (see its README).
 

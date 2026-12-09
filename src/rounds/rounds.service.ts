@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { Injectable } from "@nestjs/common";
+import { Inject, Injectable, Logger } from "@nestjs/common";
 import { and, eq, isNull } from "drizzle-orm";
 import { PlayerBalance } from "../balance/player-balance.js";
 import { DatabaseService } from "../database/database.module.js";
@@ -15,7 +15,9 @@ import { bankRound } from "../rules/banking.js";
 import type { Rank } from "../rules/ranks.js";
 import type { Completion, RoundAward } from "../rules/scoring.js";
 import { EMPTY_COUNTERS, localDateTimeOf, recordPlayedDay } from "../rules/trips.js";
-import { dealtFlightRefusal } from "./dealt-identity.js";
+import { APP_CONFIG } from "../config/config.module.js";
+import type { AppConfig } from "../config/config.module.js";
+import { dealtFlightRefusal, deriveChoiceFacts } from "./dealt-identity.js";
 import { toCounters } from "../trips/counters-store.js";
 import { readDealtFlight } from "../trips/trip-deck.js";
 import {
@@ -61,6 +63,8 @@ export type RoundResultInput = {
   aircraftKey: string | null;
   answerMs: number;
   attempts: number;
+  /** Option ids tapped on a dealt Military Flight, in order; the derived finished/errorCount/attempts replace the three above. */
+  picks?: readonly string[];
 };
 
 export type HintGrant = { kind: "trip_grant" | "day_streak_grant"; hints: number; ref: string };
@@ -122,9 +126,13 @@ function storedAward(round: RoundRow): CompletedRound["award"] {
  */
 @Injectable()
 export class RoundsService {
+  private readonly logger = new Logger("Rounds");
+
   constructor(
     private readonly balance: PlayerBalance,
     private readonly database: DatabaseService,
+    // The live config object (read per request), so DEALT_PICKS_REQUIRED is the process's setting.
+    @Inject(APP_CONFIG) private readonly config: Pick<AppConfig, "dealtPicksRequired">,
   ) {}
 
   /**
@@ -280,14 +288,34 @@ export class RoundsService {
       // A server-dealt Military Flight (choice.v1 deck, WB-6/F9): the identity is the stored deck's, never the client's. The deck is read
       // for Military only; no deck = client mode and everything below is as before.
       const dealt = round.module === RELEASE_MODULE ? await readDealtFlight(tx, trip.id, round.flightNumber) : undefined;
-      const refusal = dealt ? dealtFlightRefusal(input, dealt) : null;
+      // The facts that score. On a dealt Round with `picks` they are derived from the taps and win over the client's (G2); a
+      // disagreement is only logged. Without picks they are the client's (v1), unless DEALT_PICKS_REQUIRED.
+      let facts = { finished: input.finished, errorCount: input.errorCount, attempts: input.attempts, aircraftKey: input.aircraftKey };
+      if (input.picks !== undefined && !dealt) {
+        return { value: { kind: "invalid_facts", reason: "picks only apply to a dealt Military Round." } };
+      }
+      if (dealt && input.picks === undefined && this.config.dealtPicksRequired) {
+        return { value: { kind: "invalid_facts", reason: "picks are required for a dealt Military Round." } };
+      }
+      if (dealt && input.picks !== undefined) {
+        const derived = deriveChoiceFacts(input.picks, dealt, input.usedHint || round.hintUsed);
+        if (!derived.ok) return { value: { kind: "invalid_facts", reason: derived.reason } };
+        const d = derived.facts;
+        if (d.finished !== facts.finished || d.errorCount !== facts.errorCount || d.attempts !== facts.attempts) {
+          this.logger.warn(
+            `picks disagree with the client's facts on round ${roundId}: finished ${facts.finished}/${d.finished}, errorCount ${facts.errorCount}/${d.errorCount}, attempts ${facts.attempts}/${d.attempts} (client/derived)`,
+          );
+        }
+        facts = { ...facts, ...d };
+      }
+      const refusal = dealt ? dealtFlightRefusal(facts, dealt) : null;
       if (refusal !== null) return { value: { kind: "invalid_facts", reason: refusal } };
       const checked = checkFlightFacts(
         {
           module: round.module as ModuleId,
-          finished: input.finished,
-          errorCount: input.errorCount,
-          attempts: input.attempts,
+          finished: facts.finished,
+          errorCount: facts.errorCount,
+          attempts: facts.attempts,
           answerMs: input.answerMs,
           aircraftKey: dealt ? dealt.itemId : input.aircraftKey,
         },
@@ -306,8 +334,8 @@ export class RoundsService {
       const banked = bankRound(
         { statusPoints: player.statusPoints, perfectStreak: player.perfectStreak, firstClassUntil: player.firstClassUntil },
         {
-          finished: input.finished,
-          errorCount: input.errorCount,
+          finished: facts.finished,
+          errorCount: facts.errorCount,
           usedHint: input.usedHint,
           timeRemainingFraction: input.timeRemainingFraction,
           pleasureCruise: round.pleasureCruise,
@@ -339,8 +367,8 @@ export class RoundsService {
           status: "completed",
           completionId: randomUUID(),
           completedAt: now,
-          finished: input.finished,
-          errorCount: input.errorCount,
+          finished: facts.finished,
+          errorCount: facts.errorCount,
           usedHint: banked.usedHint,
           timeRemaining: input.timeRemainingFraction,
           completion: award.completion,
@@ -354,7 +382,7 @@ export class RoundsService {
           aircraftKey: dealt ? dealt.itemId : input.aircraftKey,
           cardKey,
           answerMs: input.answerMs,
-          attempts: input.attempts,
+          attempts: facts.attempts,
           localDate: localDay,
           dayStreakGrant: played.hintGrant === 1,
         })

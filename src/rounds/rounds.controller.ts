@@ -23,6 +23,12 @@ const roundResultBody = z.strictObject({
     .nullable(),
   answerMs: z.int().min(0).max(1_800_000),
   attempts: z.int().min(0).max(1000),
+  // The option ids tapped on a dealt Military Flight, in order (docs/plans/dealt-picks.md); the service derives the facts from them.
+  picks: z
+    .array(z.enum(["A", "B", "C", "D"]))
+    .max(4)
+    .refine((picks) => new Set(picks).size === picks.length, "picks must not repeat an option.")
+    .optional(),
 });
 type RoundResultBody = z.infer<typeof roundResultBody>;
 
@@ -77,7 +83,7 @@ export class RoundsController {
     @Body(
       new ZodValidationPipe(
         roundResultBody,
-        "Expected { finished, errorCount, usedHint, timeRemainingFraction, aircraftKey, answerMs, attempts }.",
+        "Expected { finished, errorCount, usedHint, timeRemainingFraction, aircraftKey, answerMs, attempts, picks? } (picks: up to 4 distinct option ids A-D).",
       ),
     )
     body: RoundResultBody,

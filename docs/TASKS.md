@@ -807,6 +807,7 @@ are history.
 - 2026-12-08 (plan [perfect-trip-bonus](plans/perfect-trip-bonus.md) decisions, not client-sourced; `ASSUMPTION:` tests): Q5 bonus Miles do not count toward Coast to Coast / Globe Trotter (`milesEarned` stays Rounds-only). Q6 there is no `promotion` field; clients read rank from `progress`.
 - 2026-12-08 (T30): the 12-01 order ruling answers `points-progression.md` open questions 2 (does the +50% stack with the streak Miles bonus) and 4 (does the Pleasure Cruise cap apply before or after the Pass multiplier). Recorded here, not in the client Markdown.
 - 2026-12-08 (rules-sync divergence, T30): Backend scoring order (cap, then ×1.5, then streak Miles) and the perfect-Trip bonus are ahead of Unity until Unity ports (Unity `ScoreCalculator` still adds streak Miles before the cap and multiplier, and has no perfect-Trip logic). The server is authoritative; the client's prediction differs until ported, and the in-process mock pays the bonus too.
+- 2026-12-09 S-picks (plan [dealt-picks](plans/dealt-picks.md), API 0.49.0): picks are option ids; derived facts win (mismatch logged, not refused); `DEALT_PICKS_REQUIRED` stays off until Unity ships, and flipping it on hosted dev or prod needs the user's sign-off. Bounds confirmed from Unity code 2026-12-08 (G1).
 
 ## Open questions for Josh
 
@@ -821,6 +822,22 @@ Open (perfect-trip-bonus, plan [perfect-trip-bonus](plans/perfect-trip-bonus.md)
 Open (perfect-trip-bonus): the "Flawless Dispatch" Logbook Endorsement is not in `../docs/Field Awards #1.xlsx` and is not built; it waits on the Perfect Manifest (MG-PRG-08).
 
 ## Verification log
+
+- 2026-12-09 (local, S-picks, plan [dealt-picks](plans/dealt-picks.md), API 0.49.0, no migration). Full run from PowerShell, cwd
+  `H:\Work\TheAviationArcade\Backend`:
+  - `npm run typecheck`: clean.
+  - `npm test`: 74 files, 1727/1727.
+  - `npm run build`: clean.
+  - `npm run db:generate`: "No schema changes".
+  - `npm run contracts:write`: `contracts/` unchanged.
+  - `npm run test:e2e`: 94 files, 1891/1892. The one failure was the pre-existing planner smoke test
+    `editorial-gallery.e2e` "the keyset page of a no-search query uses editorial_items_kind_date". It failed alone too: stale
+    statistics, with an estimate of 1 row after inserting 300. Fixed by `ANALYZE editorial_items` after the insert (separate commit),
+    then the file passed 3 runs in a row, 52/52.
+
+  Plan gate: senior-lead, backend-expert, game-domain-expert (G1-G9); bounds confirmed from Unity code 2026-12-08. Code-reviewer: ship.
+  Its minor fix (a precise unknown-id assertion) was applied, and `dealt-picks.test.ts` passed when rerun. `DEALT_PICKS_REQUIRED` stays
+  off. Not verified: a Unity build sending `picks` against this server.
 
 - 2026-12-09 (local, T30 bonus order and perfect-Trip bonus, plan [perfect-trip-bonus](plans/perfect-trip-bonus.md), API 0.48.0,
   migration 0043). Full run from PowerShell, cwd `H:\Work\TheAviationArcade\Backend` (Docker Desktop restarted first; Postgres had

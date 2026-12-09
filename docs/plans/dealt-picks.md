@@ -1,9 +1,9 @@
-# Plan: S-picks, server-derived facts from tapped options on a dealt Flight (API 0.48.0, no migration)
+# Plan: S-picks, server-derived facts from tapped options on a dealt Flight (API 0.49.0, no migration)
 
 Status: **gated 2026-12-08** (senior-lead, backend-expert, game-domain-expert: approve with changes G1-G9 below; they override §1-§7
 where they differ). Requested by the Unity session 2026-12-08 (user approval relayed, "S-picks for dealt
 Flights"). Follows [server-dealt-trips](server-dealt-trips.md) D-6, WB-6 and F11, and design
-[releases-and-dealing](../design/releases-and-dealing.md) §4.3. Starts after T14 (API 0.47.0, migration 0042).
+[releases-and-dealing](../design/releases-and-dealing.md) §4.3. Starts after T30 (API 0.48.0, migration 0043; d6ab27b). Renumbered from 0.48.0 on 2026-12-09.
 
 ## 0. Gate fixes (binding)
 
@@ -51,7 +51,7 @@ Flights"). Follows [server-dealt-trips](server-dealt-trips.md) D-6, WB-6 and F11
   `z.array(z.enum(["A","B","C","D"])).max(4).optional()` in `src/rounds/rounds.controller.ts`; the body stays strict. Option ids in
   tap order (departs from design §4.3's int indexes; ids match `ReleaseDeckFlight.options[].id`). `[]` is legal (timeout, no tap).
   A bad id or more than 4 entries is 400 `invalid_request` from the existing pipe.
-- **Required or optional.** Optional on the wire in 0.48.0. Present on a dealt Military Round: derived path, v1 facts are
+- **Required or optional.** Optional on the wire in 0.49.0. Present on a dealt Military Round: derived path, v1 facts are
   cross-checks. Absent: today's WB-6 v1 path. A boolean env flag `DEALT_PICKS_REQUIRED` (default false) makes a dealt Round without
   `picks` 400 `invalid_request`. Rollout: Unity ships, then hosted dev flips the flag, then prod. Alternative (ranked second): no
   flag, a later wave makes the schema require it.
@@ -101,7 +101,7 @@ returns the first award.
 
 ## 4. Contract and docs
 
-`docs/openapi.yaml` 0.48.0 with a changelog entry; `picks` (enum A-D, maxItems 4, uniqueItems) on the request; rewrite the
+`docs/openapi.yaml` 0.49.0 with a changelog entry; `picks` (enum A-D, maxItems 4, uniqueItems) on the request; rewrite the
 dealt-Round paragraph. Version strings in `test/api.test.ts` and `test/session-cookie.e2e.test.ts`. `npm run contracts:write` with no
 diff expected.
 

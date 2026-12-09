@@ -1,10 +1,17 @@
 openapi: 3.1.0
 info:
   title: Airplane Games backend API
-  version: 0.48.0
+  version: 0.49.0
   description: |
     Contract for the Unity client. The code is the source of truth; `test/openapi.e2e.test.ts` fails when
     this file and the code drift (routes, error codes, enums, sample responses).
+
+    **Changelog 0.49.0 (server-derived facts from the tapped options of a dealt Military Flight; docs/plans/dealt-picks.md; no migration).**
+    `POST /v1/rounds/{roundId}/result` takes an optional `picks`: the option ids (`A`-`D`) the player tapped, in order, effective taps only.
+    On a dealt Military Round the server derives `finished`, `errorCount` and `attempts` from them and those win over the three the client
+    sent (a disagreement is logged, never a 400). An impossible sequence is 400 `invalid_request`. `picks` on a Round that is not a dealt
+    Military Round is 400. A body without `picks` still works (the client's facts bank) until the server runs with `DEALT_PICKS_REQUIRED`,
+    which makes a dealt Round without `picks` a 400. No new route, no new error code. (A backend Round is one Unity Flight.)
 
     **Changelog 0.48.0 (perfect-Trip bonus and the ruled bonus order; docs/plans/perfect-trip-bonus.md; migration 0043; T30).** A Trip of ten
     Flights, all finished with 0 errors and no hint, pays +1,000 Status Points and +1,000 Miles once (1,500 each for a First Class Pass
@@ -8382,8 +8389,13 @@ components:
           the server maps it to the Card key frozen on the stored item (the client's answer text, design 3.5). An id the
           content store does not hold is rejected; a retired item is accepted (A6). On a Round of a server-dealt Trip (0.46.0,
           `trip.mode` `dealt` with `flights`) the identity is the stored deck's: `aircraftKey` may be null, a string must be the
-          dealt `itemId` (else 400), the Card key is the deck's (null = no Card), and `errorCount` is at most 3 and `attempts` at most 4
-          (ASSUMPTION: a four-option Flight).
+          dealt `itemId` (else 400) and the Card key is the deck's (null = no Card). With `picks` (0.49.0) the server derives
+          `finished` (the last pick is the right option), `errorCount` (the wrong picks) and `attempts` (the picks) and they replace the
+          client's; with W the number of wrong picks, W is at most 2 when the right option is picked and at most 3 when it is not, one
+          less each when a hint was used (this Round's hint spent, or `usedHint`). The right option may only come last and every id must
+          be one of the Flight's options; otherwise 400. Without `picks` the client's facts are used, `errorCount` at most 3 and
+          `attempts` at most 4 (a four-option Flight), unless the server requires `picks` (then 400).
+          `picks` on any other Round is 400.
         - every other module: `aircraftKey` is null.
         - `attempts` >= `errorCount`, and >= 1 when `finished`.
         - `answerMs` may not exceed the server's own issue-to-result time by more than 2,000 ms.
@@ -8407,6 +8419,12 @@ components:
           minimum: 0
           maximum: 1000
           description: Answers submitted in this Flight, the correct one included.
+        picks:
+          type: array
+          maxItems: 4
+          uniqueItems: true
+          items: { type: string, enum: [A, B, C, D] }
+          description: "Option ids tapped on a dealt Military Flight, in tap order, effective taps only (no repeat or post-settle taps); `[]` is a timeout with no tap. Send only when `trip.mode` is `dealt`; on any other Round it is 400."
 
     HintGrant:
       type: object

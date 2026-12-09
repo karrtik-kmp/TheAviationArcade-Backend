@@ -462,6 +462,116 @@ describe("Rounds of a dealt Trip", () => {
     expect((await sql.query("SELECT card_key FROM content_items WHERE module = $1 AND id = $2", [MODULE, itemId])).rows[0].card_key).toBe(dealtCard);
   });
 
+  describe("picks (docs/plans/dealt-picks.md, API 0.49.0)", () => {
+    const rightOf = (f: any) => f.options[f.correctIndex].id as string;
+    const wrongOf = (f: any) => f.options.map((o: any) => o.id as string).filter((x: string) => x !== rightOf(f));
+    const row = async (roundId: string) =>
+      (await sql.query("SELECT status, finished, error_count, attempts, sp_awarded, miles_awarded FROM rounds WHERE id = $1", [roundId])).rows[0];
+    const v1 = { finished: true, errorCount: 0, attempts: 1 };
+
+    it("a client lying upward gets the derived facts: stored row and award follow the picks, never a 400", async () => {
+      const { p, tripId, flights } = await dealt();
+      const f = flights[0];
+      const roundId = await issue(on, p, tripId);
+      const miss = await result(on, p, roundId, { ...v1, picks: wrongOf(f) });
+      expect(miss.status, JSON.stringify(miss.body)).toBe(200);
+      expect(await row(roundId)).toMatchObject({ status: "completed", finished: false, error_count: 3, attempts: 3, sp_awarded: 0, miles_awarded: 0 });
+      expect(miss.body.award).toMatchObject({ completion: "unfinished", statusPoints: 0, miles: 0 });
+    });
+
+    it("wrong then right scores errorCount 1, the same award as an honest client and the stored row holds the derived facts", async () => {
+      const a = await dealt();
+      const b = await dealt();
+      const fa = a.flights[0];
+      const fb = b.flights[0];
+      const lying = await issue(on, a.p, a.tripId);
+      const honest = await issue(on, b.p, b.tripId);
+      const l = await result(on, a.p, lying, { ...v1, picks: [wrongOf(fa)[0], rightOf(fa)] });
+      const h = await result(on, b.p, honest, { finished: true, errorCount: 1, attempts: 2, picks: [wrongOf(fb)[0], rightOf(fb)] });
+      expect(l.status, JSON.stringify(l.body)).toBe(200);
+      expect(h.status).toBe(200);
+      expect(l.body.award).toEqual(h.body.award);
+      expect(await row(lying)).toMatchObject({ finished: true, error_count: 1, attempts: 2 });
+      // And a clean first tap pays at least as much as the second-try one.
+      const c = await dealt();
+      const cleanId = await issue(on, c.p, c.tripId);
+      const clean = await result(on, c.p, cleanId, { ...v1, picks: [rightOf(c.flights[0])] });
+      expect(clean.body.award.statusPoints).toBeGreaterThanOrEqual(l.body.award.statusPoints);
+      expect(await row(cleanId)).toMatchObject({ finished: true, error_count: 0, attempts: 1 });
+    });
+
+    it("an impossible sequence is 400 and banks nothing; the Round stays open for a valid retry", async () => {
+      const { p, tripId, flights } = await dealt();
+      const f = flights[0];
+      const [w1, w2, w3] = wrongOf(f);
+      const roundId = await issue(on, p, tripId);
+      for (const picks of [[rightOf(f), w1], [w1, w2, w3, rightOf(f)]]) {
+        const res = await result(on, p, roundId, { ...v1, picks });
+        expect(res.status, JSON.stringify(picks)).toBe(400);
+        expect(res.body.error.code).toBe("invalid_request");
+        expect((await row(roundId)).status).toBe("open");
+      }
+      expect((await result(on, p, roundId, { ...v1, picks: [rightOf(f)] })).status).toBe(200);
+    });
+
+    it("a hint spent through the API caps the picks, also when the body says usedHint false", async () => {
+      const { p, tripId, flights } = await dealt();
+      const f = flights[0];
+      const [w1, w2] = wrongOf(f);
+      const roundId = await issue(on, p, tripId);
+      expect((await request(on.server).post(`/v1/rounds/${roundId}/hint`).set(p.auth)).status).toBe(200);
+      expect((await result(on, p, roundId, { ...v1, usedHint: false, picks: [w1, w2, rightOf(f)] })).status).toBe(400);
+      expect((await result(on, p, roundId, { ...v1, usedHint: false, picks: [w1, rightOf(f)] })).status).toBe(200);
+      expect(await row(roundId)).toMatchObject({ finished: true, error_count: 1, attempts: 2 });
+    });
+
+    it("picks on a Round of a client-mode Military Trip and of another module are 400; the same body without picks is 200", async () => {
+      const client = await newPlayer();
+      const cOpen = await open(off, client, "bundled");
+      const cRound = await issue(off, client, cOpen.body.trip.tripId);
+      const withPicks = await result(off, client, cRound, { aircraftKey: "mil-a1", picks: ["A"], finished: false, errorCount: 1, attempts: 1 });
+      expect(withPicks.status).toBe(400);
+      expect(withPicks.body.error.code).toBe("invalid_request");
+      expect((await result(off, client, cRound, { aircraftKey: "mil-a1", finished: false, errorCount: 1, attempts: 1 })).status).toBe(200);
+
+      const other = await newPlayer();
+      const oOpen = await open(on, other, "test-pack-1", newKey(), "atc-match");
+      const oRound = await issue(on, other, oOpen.body.trip.tripId);
+      expect((await result(on, other, oRound, { picks: ["A"] })).status).toBe(400);
+      expect((await result(on, other, oRound)).status).toBe(200);
+    });
+
+    it("a v1-only body banks with DEALT_PICKS_REQUIRED off and is 400 with it on; a body with picks passes either way", async () => {
+      const a = await dealt();
+      expect((await result(on, a.p, await issue(on, a.p, a.tripId), v1)).status).toBe(200);
+      cfg().dealtPicksRequired = true;
+      try {
+        const b = await dealt();
+        const roundId = await issue(on, b.p, b.tripId);
+        const res = await result(on, b.p, roundId, v1);
+        expect(res.status).toBe(400);
+        expect(res.body.error.code).toBe("invalid_request");
+        expect((await row(roundId)).status).toBe("open");
+        expect((await result(on, b.p, roundId, { ...v1, picks: [rightOf(b.flights[0])] })).status).toBe(200);
+      } finally {
+        cfg().dealtPicksRequired = false;
+      }
+    });
+
+    it("a replay with different well-formed picks returns the first award and changes nothing", async () => {
+      const { p, tripId, flights } = await dealt();
+      const f = flights[0];
+      const roundId = await issue(on, p, tripId);
+      const first = await result(on, p, roundId, { ...v1, picks: [rightOf(f)] });
+      expect(first.status).toBe(200);
+      const again = await result(on, p, roundId, { ...v1, picks: wrongOf(f) });
+      expect(again.status).toBe(200);
+      expect(again.body.replayed).toBe(true);
+      expect(again.body.award).toEqual(first.body.award);
+      expect(await row(roundId)).toMatchObject({ finished: true, error_count: 0, attempts: 1 });
+    });
+  });
+
   it("a full Trainee Trip with repeated questions completes and collects one Card per distinct answer", async () => {
     const { p, tripId, flights } = await dealt();
     expect(flights.filter((f) => f.repeat).length).toBeGreaterThan(0);

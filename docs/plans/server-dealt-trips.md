@@ -81,6 +81,7 @@ anything below that it contradicts.**
   two Identifier modules carry Cards; Tail and ATC store null.
 - **F11 The WB-6 bounds are ASSUMPTION tests.** `ASSUMPTION: choice Flight errorCount <= 3` and `ASSUMPTION: choice Flight attempts <= 4`.
   The basis is a 4-option Flight: 3 wrong taps plus the right one. Hints and second attempts do not add taps (`field-award-catalog.ts:61,74`).
+  **Built (local) 2026-12-09, API 0.49.0 ([dealt-picks](dealt-picks.md) G1): a dealt Round with `picks` uses the derived bounds table; the two ASSUMPTION bounds above stay for v1-only bodies.**
   **Confirmed by Unity 2026-12-08** (`IdentifierRound.cs:157-175`, `OnlineIdentifierSession.cs:494-497`):
   - only distinct wrong picks count, and the third ends the Flight as a miss;
   - attempts = errorCount + (finished ? 1 : 0), so attempts ≤ 3 in practice.
@@ -123,7 +124,7 @@ anything below that it contradicts.**
 | D-3 | **The deck is stored in `trip_decks`** (0030), with a new format `choice.v1`. `trips.deal_mode` is not added: a deck row means `dealt`. | Smallest change. The lock and Logbook paths and Code Search stay untouched. This supersedes the design's 0018 columns. |
 | D-4 | **The release content comes from Postgres rows** (`content_release_items`, insert-only), never from Bunny. `contentVersion` is computed as `r<version>-` plus the first 12 hex characters of the sha256 of the canonical header and rows, memoised per (module, version). No snapshot table is added. | Design §1.2. The rows are immutable. |
 | D-5 | **Delivery is gated.** `DEAL_FROM_RELEASES` is a comma list that accepts only `aircraft-identifier-military`; the default is empty. `RELEASE_DELIVERY_SINCE` is an ISO instant, required when the list is set. Only activations with `created_at >= since` count. | Design §3: R3 must not honour activations made before delivery. The pattern follows `DEAL_FROM_ITEMS`. |
-| D-6 | **v1 facts are accepted on a dealt Military Round** (WB-6). `picks` and the strict check come in S-picks. This departs from design §4.3; the departure is recorded in the design doc. | See WB-6. |
+| D-6 | **v1 facts are accepted on a dealt Military Round** (WB-6). `picks` and the strict check come in S-picks. This departs from design §4.3; the departure is recorded in the design doc. **Built (local) 2026-12-09, API 0.49.0 ([dealt-picks](dealt-picks.md)): `picks` and the derived check are in; v1-only bodies stay accepted until `DEALT_PICKS_REQUIRED` is on.** | See WB-6. |
 | D-7 | Dealing uses the existing `dealTripWithPolicy` (`capped-distinct-answer`), with `trips.rank` and seed `tripId`. **`src/rules/` and `contracts/dealer.v2.json` are unchanged.** | No Unity parity work. |
 
 ## 2. Answers to WB-1 .. WB-7
@@ -316,7 +317,7 @@ If Identifier stalls, Airport could go second. That is the user's call.
 
 | Slice | Content | Needs |
 |---|---|---|
-| S-picks | `picks`, derived facts, then 400 for a v1-only body; `answer` on the result | Unity sending the tap order |
+| S-picks | `picks`, derived facts, then 400 for a v1-only body; `answer` on the result | Unity sending the tap order. **Built (local) 2026-12-09, API 0.49.0 ([dealt-picks](dealt-picks.md)); `answer` not built (redundant under R-7); v1-only bodies are still accepted until `DEALT_PICKS_REQUIRED` is on.** |
 | M-ID | I3 importer, R1 Card gate, generalising the release store, the identifier adapter | family source, credit |
 | M-AS | Airport adapter, `capped-per-airport`, names | Q-U10 |
 | M-TL | Tail importer, `crop` | client content |

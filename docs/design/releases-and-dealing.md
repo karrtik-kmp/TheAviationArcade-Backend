@@ -241,7 +241,7 @@ in `contracts/dealer.v2.json` (v1 was removed when v2 landed). Matching and grid
 >   itemId, cardKey, photo: ImageRef, credit, options, correctIndex, repeat}`, with the photo at the release's frozen media version.
 >   A replay with the same key mints fresh links.
 > - **`IssuedRound` is unchanged; `IssuedRound.flight` is withdrawn and never added.**
-> - **A dealt Round.** It takes its identity and Card key from the deck. It accepts v1 facts (`picks` comes in a later slice),
+> - **A dealt Round.** It takes its identity and Card key from the deck. It accepts v1 facts (`picks` is S-picks, built 2026-12-09, see §4.3),
 >   with `errorCount <= 3` and `attempts <= 4` (confirmed by Unity).
 > - **Active release.** The newest activation row counts only if it was made at or after `RELEASE_DELIVERY_SINCE` and its
 >   `deal_rule` is `capped-distinct-answer`.
@@ -288,7 +288,9 @@ v1 fields (`finished`, `errorCount`, `attempts`, `aircraftKey`) optional in a de
 the derived values (400 `invalid_request`). A v1-only body on a dealt Round, or a dealt body on a client-mode Round →
 400. `usedHint` OR-ed with the paid hint; `answerMs` keeps its +2 s slack. `aircraftKey` and the Card key come from the
 stored deck. Stored as `rounds.response jsonb` + `rounds.response_format`. The result response gains
-`answer: { itemIds, finished, errorCount, attempts, cardKey } | null`; a replay reads it back.
+~~`answer: { itemIds, finished, errorCount, attempts, cardKey } | null`; a replay reads it back.~~ **Not built** (S-picks, 2026-12-09): redundant under R-7, because the deck is sent with its answers at open.
+
+> **Built 2026-12-09 (S-picks, API 0.49.0; plan [dealt-picks](../plans/dealt-picks.md)).** For `choice`, `picks` are option ids `"A"`–`"D"` from `ReleaseDeckFlight.options[].id`, not the int indexes in the table above (departure recorded 2026-12-09). Only effective picks are sent (no repeat or post-settle taps), and `picks` is sent only when `trip.mode` is `dealt`; `picks` on any other Round is 400. The server derives `finished`, `errorCount` and `attempts` from `picks`; they win over the client's facts, and a disagreement is a warn log, never a 400. Only an invalid sequence is refused: an unknown or duplicate id, or the correct id not last, or too many distinct wrong ids (correct id present: ≤ 2, or ≤ 1 hinted; no correct id: ≤ 3, or ≤ 2 hinted). A v1-only body stays accepted (`errorCount <= 3`, `attempts <= 4`) until `DEALT_PICKS_REQUIRED` is on.
 
 ### 4.4 `contentVersion` at open
 
@@ -373,7 +375,7 @@ Errors: new `content_version_mismatch` (409), `photo_invalid` (422); reused `sto
 | R2 | release store, create/list/get, Military adapter (0017) | R0, P1 |
 | P2 | CDN link signer (ADR-0001), image links + licence fields on Trip open and Round issue, website image-record route | R0, P1 |
 | R3 | activate, rollback, deactivate, republish, manifest `v: 2`, package route | R2 |
-| R4 | dealt Trips: **built for Military 2026-12-08** (Wave B, 0.46.0 / 0041: `trip_decks` `choice.v1`, whole deck at open (R-7), `content_version_mismatch`, dealt-Round identity; `contentVersion` computed from release rows, no snapshot table). The choice result with `picks` is still open (S-picks). | R0, R1, R2 |
+| R4 | dealt Trips: **built for Military 2026-12-08** (Wave B, 0.46.0 / 0041: `trip_decks` `choice.v1`, whole deck at open (R-7), `content_version_mismatch`, dealt-Round identity; `contentVersion` computed from release rows, no snapshot table). S-picks built (local) 2026-12-09, API 0.49.0: `picks` option ids and derived facts, see §4.3; the `answer` object is not built. | R0, R1, R2 |
 | M-AS | Airport adapter + `own-then-any-cap2` + fixtures | I1, R4, Q-U10 |
 | M-RW | Runway adapter | I2, R4, Q-U11 |
 | M-ID | I3 importer + Identifier adapter | R1, R4 |

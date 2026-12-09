@@ -697,6 +697,7 @@ describe("authorization header and global guard", () => {
     // 0.46.0 (server-dealt Military Trips) adds no route: the count stays at 95.
     // 0.47.0 adds the staff player search and the staff awards read (both 401 without a token).
     // 0.48.0 (perfect-Trip bonus, T30) adds no route: the count stays at 97.
+    // 0.49.0 (dealt Flight picks) adds no route: the count stays at 97.
     expect(routes.length).toBe(97);
     for (const { method, path } of routes) {
       const concrete = path.replace(":roundId", randomUUID()).replace(":tripId", randomUUID()).replace(":module", "aircraft-identifier-military").replace(":name", "field-awards").replace(":version", "1").replace(":principal", "firebase:demo-airplane-games:x").replace(":role", "admin");

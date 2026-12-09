@@ -38,6 +38,7 @@ describe("loadConfig", () => {
       firebaseProjectId: "demo-airplane-games",
       emulatorTokens: true,
       anonymousPlayers: false,
+      dealtPicksRequired: false,
       guestCreatePerIpPerHour: 20,
       port: 3000,
       host: "127.0.0.1",

@@ -25,6 +25,11 @@ export type AppConfig = {
    * default) = an anonymous token is 401. On for local and hosted dev (the only Firebase project is dev only, ruling 2026-11-26).
    */
   anonymousPlayers: boolean;
+  /**
+   * DEALT_PICKS_REQUIRED (docs/plans/dealt-picks.md G4): a result on a dealt Military Round must carry `picks`. Off (the default) = a
+   * v1-only body still banks on the client's facts. Turning it on hosted dev or prod needs the user's sign-off (G5).
+   */
+  dealtPicksRequired: boolean;
   /** GUEST_CREATE_PER_IP_PER_HOUR (G3): new guest players `PUT /v1/me` may create per client IP (IPv6: per /64) per hour. */
   guestCreatePerIpPerHour: number;
   port: number;
@@ -295,6 +300,11 @@ const envSchema = z.object({
     (value) => (typeof value === "string" && value.trim() === "" ? undefined : typeof value === "string" ? value.trim() : value),
     z.enum(["true", "false"]).optional(),
   ),
+  /** "true" requires `picks` on a dealt Military result (G4). Unset, empty or "false" = off. */
+  DEALT_PICKS_REQUIRED: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : typeof value === "string" ? value.trim() : value),
+    z.enum(["true", "false"]).optional(),
+  ),
   /** New guests per client IP per hour (G3). Blank = default 20 (ASSUMPTION, docs/plans/guest-callsign.md). */
   GUEST_CREATE_PER_IP_PER_HOUR: z.preprocess(
     (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
@@ -395,6 +405,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     FIREBASE_PROJECT_ID,
     ALLOW_EMULATOR_TOKENS,
     FIREBASE_ANONYMOUS_PLAYERS,
+    DEALT_PICKS_REQUIRED,
     GUEST_CREATE_PER_IP_PER_HOUR,
     PORT,
     HOST,
@@ -626,6 +637,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     firebaseProjectId: FIREBASE_PROJECT_ID,
     emulatorTokens: emulatorTokensAllowed(FIREBASE_PROJECT_ID, ALLOW_EMULATOR_TOKENS),
     anonymousPlayers: FIREBASE_ANONYMOUS_PLAYERS === "true",
+    dealtPicksRequired: DEALT_PICKS_REQUIRED === "true",
     guestCreatePerIpPerHour: GUEST_CREATE_PER_IP_PER_HOUR,
     port: PORT,
     host: HOST,
