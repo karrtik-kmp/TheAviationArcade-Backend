@@ -52,6 +52,9 @@ import type {
   StoreProductKind,
   StoreProductStatus,
   StoreClaimKind,
+  StoreRefundKind,
+  StoreNotificationOutcome,
+  StoreRefundSource,
   StoreSubscriptionStatus,
   TripOutcome,
   TripStatus,
@@ -341,7 +344,7 @@ export const milesLedger = pgTable(
     uniqueIndex("miles_ledger_idempotency").on(t.playerId, t.kind, t.ref),
     index("miles_ledger_player_time").on(t.playerId, t.createdAt),
     check("miles_ledger_delta_check", sql`${t.delta} <> 0`),
-    check("miles_ledger_kind_check", sql`${t.kind} IN ('round_award', 'hint_pack', 'store_purchase', 'trip_bonus')`),
+    check("miles_ledger_kind_check", sql`${t.kind} IN ('round_award', 'hint_pack', 'store_purchase', 'trip_bonus', 'store_refund')`),
   ],
 );
 
@@ -364,7 +367,7 @@ export const hintLedger = pgTable(
     check("hint_ledger_delta_check", sql`${t.delta} <> 0`),
     check(
       "hint_ledger_kind_check",
-      sql`${t.kind} IN ('starter', 'hint_pack', 'round_spend', 'trip_grant', 'day_streak_grant', 'store_purchase')`,
+      sql`${t.kind} IN ('starter', 'hint_pack', 'round_spend', 'trip_grant', 'day_streak_grant', 'store_purchase', 'store_refund')`,
     ),
   ],
 );
@@ -813,7 +816,7 @@ export const adminAudit = pgTable(
   (t) => [
     check(
       "admin_audit_action_check",
-      sql`${t.action} IN ('content_import', 'content_publish', 'content_edit', 'content_retire', 'content_restore', 'role_request', 'role_approve', 'role_reject', 'role_grant', 'role_revoke', 'role_block', 'role_unblock', 'role_email_edit', 'media_upload', 'media_version', 'media_edit', 'media_publish', 'media_withdraw', 'content_media_link', 'media_rights', 'media_import', 'store_product_create', 'store_product_edit', 'store_product_retire', 'store_product_restore', 'editorial_create', 'editorial_save', 'content_prepare', 'release_create', 'release_activate', 'release_restore', 'media_review', 'role_self_activate', 'refresh_reuse', 'marketplace_import', 'marketplace_edit', 'rank_grant', 'pass_grant')`,
+      sql`${t.action} IN ('content_import', 'content_publish', 'content_edit', 'content_retire', 'content_restore', 'role_request', 'role_approve', 'role_reject', 'role_grant', 'role_revoke', 'role_block', 'role_unblock', 'role_email_edit', 'media_upload', 'media_version', 'media_edit', 'media_publish', 'media_withdraw', 'content_media_link', 'media_rights', 'media_import', 'store_product_create', 'store_product_edit', 'store_product_retire', 'store_product_restore', 'editorial_create', 'editorial_save', 'content_prepare', 'release_create', 'release_activate', 'release_restore', 'media_review', 'role_self_activate', 'refresh_reuse', 'marketplace_import', 'marketplace_edit', 'rank_grant', 'pass_grant', 'store_refund')`,
     ),
   ],
 );
@@ -1468,7 +1471,12 @@ export const storeSubscriptions = pgTable(
       .notNull()
       .references(() => storeProducts.productId, { onDelete: "restrict" }),
     status: text("status").$type<StoreSubscriptionStatus>().notNull(),
+    /** The entitlement end (equals the grace end during grace). */
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    /** The stale-comparison key: the expiry of the transaction/period the state belongs to (a grace end is later than it). */
+    periodExpiresAt: timestamp("period_expires_at", { withTimezone: true }).notNull(),
+    /** When the store's view of this state was taken (Apple signedDate, Google our DB time before the Play read, the app's claim = DB now). */
+    stateAsOf: timestamp("state_as_of", { withTimezone: true }).notNull(),
     lastEventAt: timestamp("last_event_at", { withTimezone: true }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -1506,6 +1514,109 @@ export const storeClaims = pgTable(
   ],
 );
 
+/**
+ * A refunded consumable (docs/plans/store-lifecycle.md, T35): one row per (store, transaction_ref), written with its clawback posting in
+ * the same transaction. `clawed` is what was taken back (at most what the player still held); `granted - clawed` is the spent part, kept
+ * for audit and never collected. Append-only like store_transactions (UPDATE and TRUNCATE refused; DELETE only from the `players`
+ * cascade). Written only by src/purchases/purchase-grant.ts.
+ */
+export const storeRefunds = pgTable(
+  "store_refunds",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    store: text("store").$type<StoreName>().notNull(),
+    transactionRef: text("transaction_ref").notNull(),
+    playerId: text("player_id")
+      .notNull()
+      .references(() => players.id, { onDelete: "cascade" }),
+    productId: text("product_id").notNull(),
+    kind: text("kind").$type<StoreRefundKind>().notNull(),
+    granted: integer("granted").notNull(),
+    clawed: integer("clawed").notNull(),
+    source: text("source").$type<StoreRefundSource>().notNull(),
+    refundedAt: timestamp("refunded_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("store_refunds_store_ref").on(t.store, t.transactionRef),
+    index("store_refunds_player").on(t.playerId),
+    check("store_refunds_store_check", sql`${t.store} IN ('apple', 'google')`),
+    check("store_refunds_kind_check", sql`${t.kind} IN ('hint_pack', 'miles_pack')`),
+    check("store_refunds_source_check", sql`${t.source} IN ('apple_notification', 'google_rtdn', 'google_voided', 'apple_catchup')`),
+    check("store_refunds_granted_check", sql`${t.granted} > 0`),
+    check("store_refunds_clawed_check", sql`${t.clawed} >= 0 AND ${t.clawed} <= ${t.granted}`),
+  ],
+);
+
+/**
+ * Store notification ids already applied (Apple notificationUUID, Google messageId): the idempotency record. The id is inserted in the
+ * same transaction as the effects, so a crash leaves no id without its effect. Pruned after 90 days by the worker. No player data.
+ */
+export const storeNotifications = pgTable(
+  "store_notifications",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    store: text("store").$type<StoreName>().notNull(),
+    notificationId: text("notification_id").notNull(),
+    type: text("type").notNull(),
+    subtype: text("subtype"),
+    /** What the handler did with it (set in the same transaction as the id). */
+    outcome: text("outcome").$type<StoreNotificationOutcome>().notNull(),
+    /** The store's own time of the event (Apple signedDate, Google event time). */
+    eventAt: timestamp("event_at", { withTimezone: true }).notNull(),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("store_notifications_store_id").on(t.store, t.notificationId),
+    index("store_notifications_received").on(t.receivedAt),
+    check("store_notifications_store_check", sql`${t.store} IN ('apple', 'google')`),
+    check("store_notifications_id_check", sql`char_length(${t.notificationId}) BETWEEN 1 AND 256`),
+    check("store_notifications_type_check", sql`char_length(${t.type}) BETWEEN 1 AND 64`),
+    check("store_notifications_outcome_check", sql`${t.outcome} IN ('applied', 'stale', 'ignored', 'unknown_ref', 'tombstoned')`),
+    check("store_notifications_subtype_check", sql`${t.subtype} IS NULL OR char_length(${t.subtype}) BETWEEN 1 AND 64`),
+  ],
+);
+
+/**
+ * Durable acknowledge queue for Google purchases (replaces the in-memory retry chain): a row is inserted in the grant transaction while
+ * the purchase is unacknowledged and deleted when the acknowledge succeeds. Player-less, no PII; the token is never logged. Google
+ * auto-refunds a purchase left unacknowledged for 3 days.
+ */
+export const storeAckQueue = pgTable(
+  "store_ack_queue",
+  {
+    store: text("store").$type<StoreName>().notNull(),
+    purchaseToken: text("purchase_token").notNull(),
+    productId: text("product_id").notNull(),
+    kind: text("kind").$type<StoreProductKind>().notNull(),
+    subscription: boolean("subscription").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull(),
+    attempts: integer("attempts").notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ name: "store_ack_queue_pk", columns: [t.store, t.purchaseToken] }),
+    index("store_ack_queue_due").on(t.nextAttemptAt),
+    check("store_ack_queue_store_check", sql`${t.store} IN ('google')`),
+    check("store_ack_queue_kind_check", sql`${t.kind} IN ('hint_pack', 'first_class_pass', 'miles_pack')`),
+    check("store_ack_queue_attempts_check", sql`${t.attempts} >= 0`),
+  ],
+);
+
+/**
+ * Hourly store jobs (Apple history catch-up, Google voided sweep, notification retention): `last_success_at` and a lease by database
+ * time, so several instances do not repeat a job. Written only by src/purchases/purchase-grant.ts.
+ */
+export const storeSweepState = pgTable(
+  "store_sweep_state",
+  {
+    job: text("job").primaryKey(),
+    lastSuccessAt: timestamp("last_success_at", { withTimezone: true }),
+    leaseUntil: timestamp("lease_until", { withTimezone: true }),
+  },
+  (t) => [check("store_sweep_state_job_check", sql`char_length(${t.job}) BETWEEN 1 AND 64`)],
+);
+
 export type PlayerRow = typeof players.$inferSelect;
 export type RoundRow = typeof rounds.$inferSelect;
 export type TripRow = typeof trips.$inferSelect;
@@ -1519,6 +1630,7 @@ export type ContentImportRow = typeof contentImports.$inferSelect;
 export type StoreProductRow = typeof storeProducts.$inferSelect;
 export type StoreTransactionRow = typeof storeTransactions.$inferSelect;
 export type StoreSubscriptionRow = typeof storeSubscriptions.$inferSelect;
+export type StoreRefundRow = typeof storeRefunds.$inferSelect;
 
 /** Raw bytes: node-postgres sends and returns a Buffer for bytea. */
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });

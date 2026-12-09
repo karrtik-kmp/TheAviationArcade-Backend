@@ -406,8 +406,7 @@ through a `StoreVerifier` port outside any transaction (`none` → 503, `fake` f
 and recomputes `first_class_until` from active + grace rows. Ownership is the per-player `commerce_token` (not the uid); no token
 on the store side → the first verified caller owns it (R3). Account deletion cascades the token and purchase rows (R4); `store_claims` keeps only the store reference (no player data,
 never cascaded), so a receipt can never be granted twice, even after its owner's account is deleted. Only
-`src/purchases/purchase-grant.ts` writes the two purchase tables (balance guard). Not built yet: Apple/Google adapters,
-notifications, acknowledge sweeper, refunds, `store_notifications` (P2-P4). Staff read (P-D, API 0.21.0): a purchase list paged
+`src/purchases/purchase-grant.ts` writes the two purchase tables (balance guard). Notifications, the acknowledge sweeper and refunds are built locally in the store lifecycle section below (T33-T35, not deployed). Staff read (P-D, API 0.21.0): a purchase list paged
 on `id DESC` with a filter-bound cursor and exact lookups, and one player's entitlements from a READ ONLY snapshot; Google purchase
 tokens are shown only as a 12-hex fingerprint and the `commerceToken` is never in a staff view. Miles packs (P-E, API 0.22.0,
 migration 0021, user ruling monetization U11 reversing R1's "No Miles are sold"): kind `miles_pack` (`miles` 1..1,000,000), snapshotted as
@@ -418,8 +417,8 @@ dispatches to an Apple adapter (official library 3.1.0, production then sandbox 
 Root CA G3, the library HTTP routed through `fetch` with the caller's signal) and a Google adapter (plain `fetch`, jose-signed
 service-account token with a single-flight cache, productsv2 / subscriptionsv2 chosen by catalog kind with one retry on the other
 endpoint). `invalid` only when the store says the purchase is bad; every possibly-ours failure is `transient`. Google purchases are
-acknowledged after commit with a bounded in-process background retry (P4 adds the durable sweeper). The bullets below
-remain the target design.
+acknowledged after commit, with the durable queue as the retry (the in-process retry chain is removed, see below). The bullets
+below are the original design; the store lifecycle section records what was built.
 
 - Client sends only a store reference (Apple `transactionId`, Google `purchaseToken` + `productId`).
   Server re-fetches from the store, checks bundle/package, catalog product, ownership token
@@ -442,6 +441,39 @@ remain the target design.
 - **Decided 2026-10-27 (user):** a refunded Status Point boost is reversed only if it has **not been used**;
   once used it stays. Implies a boost is held as an unused item and applied when the player uses it, so
   "Certified Rank never drops" holds. (Interpretation of "used" to confirm when the boost slice starts.)
+
+**Store lifecycle (T33-T35, built locally, not deployed; provisional API 0.4x.0, migration `0042_store_lifecycle`; plan [store-lifecycle](plans/store-lifecycle.md)).**
+
+Built:
+- Receivers: `POST /v1/store/notifications/apple` (Apple ASSN v2; `src/store/apple-notifications*.ts`) and `POST /v1/store/notifications/google`
+  (Pub/Sub push; `src/store/google-rtdn*.ts`). Both are `@Public`, outside the client version gate, with their own per-IP bucket
+  (`store-notify:<store>`); Apple reads up to 128 KB. Google's OIDC token is checked before the body is read.
+- Lifecycle service (`src/store/lifecycle/store-lifecycle.service.ts`): the one place that applies a normalized event (subscription state,
+  refund, refund reversed) to a player, inside one `PlayerBalance.update`. A notification never creates a purchase.
+- Ledger kind `store_refund` (Miles and hint ledgers) and audit action `store_refund`. `store_refunds` is append-only.
+- Queue sweeper: `store_ack_queue` (Google only) gets a row in the grant transaction; the inline acknowledge deletes it on success; the
+  worker claims due rows with `FOR UPDATE SKIP LOCKED`, backing off 1, 2, 5, 15 min. It replaces the in-memory retry chain.
+- Worker (`src/store/store-lifecycle-worker.ts`, single-flight, leases in `store_sweep_state`): every 60 s the acknowledge sweep; hourly
+  Apple catch-up (failed notifications, 7-day window), Google voided-purchases backstop, and notification-id retention (90 days).
+- Kill switch `STORE_NOTIFICATIONS=off`: both routes answer 503 and the hourly jobs are skipped; the acknowledge sweep stays on.
+
+Ordering rules:
+- Idempotency: `store_notifications` (store, notification id) is written first inside the same transaction as the effect. A replay changes
+  nothing; a crash leaves neither the id nor the effect.
+- Stale events: a non-refund state event whose period expiry is earlier than the chain's `expires_at` is ignored, and `expires_at` never
+  moves backwards. A revoked chain is left only by a later expiry or by `refund_reversed`.
+- Refunds: a Miles or hint pack takes back `min(granted, held)`, never below 0; spent amounts are not collected. A Pass refund revokes the
+  chain's time; staff pass grants stay (`GREATEST`).
+- Environment: an Apple payload whose environment differs from the owner row's is ignored.
+- Google: a voided or refund message is confirmed with Play before the transaction; the amount and the player come only from our rows.
+- Unseen reference: an event for a purchase the server has not recorded is answered 503 for an hour (the store retries), then 200. A
+  tombstoned reference (deleted account) is dropped at once.
+
+Deliberately not built:
+- No automatic chain creation from a notification (a new Google token enters through `POST /v1/purchases`).
+- No re-credit on a reversed consumable refund.
+- No consumption data reply to Apple's `CONSUMPTION_REQUEST`, and no chargeback review (`pendingRefundReviewNotification`); both are ignored.
+- No parking table for unmatched events, and no JSON payload snapshots.
 
 **Staff grants (planned, in progress; plan [staff-grants](plans/staff-grants.md), API 0.43.0, migration 0038).** Two staff-only
 routes under `/v1/admin/players/{principal}/grants/` write append-only rows, `rank_grants` and `pass_grants`, each with a required

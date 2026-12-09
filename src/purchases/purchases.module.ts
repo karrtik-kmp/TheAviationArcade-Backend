@@ -49,5 +49,7 @@ export function createStoresVerifier(config: AppConfig): StoreVerifier {
       },
     },
   ],
+  // The notification receivers and the acknowledge sweeper (src/store/store-lifecycle.module.ts) use the same verifier instance.
+  exports: [STORE_VERIFIER],
 })
 export class PurchasesModule {}

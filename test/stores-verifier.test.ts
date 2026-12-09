@@ -25,6 +25,10 @@ function recorder(name: string): StoreVerifier & { calls: string[]; contexts: Ve
       calls.push(`${name}.acknowledge`);
       return real.acknowledge(transaction);
     },
+    acknowledgeToken: (input, sig) => {
+      calls.push(`${name}.acknowledgeToken`);
+      return real.acknowledgeToken(input);
+    },
   };
 }
 
@@ -49,6 +53,10 @@ describe("StoresVerifier", () => {
     if (g.kind !== "valid") throw new Error("expected valid");
     await stores.acknowledge(g.transaction, signal);
     expect(google.calls).toEqual(["google.verify", "google.acknowledge"]);
+    expect(apple.calls).toEqual(["apple.verify"]);
+    // The queue holds Google tokens only: acknowledgeToken always goes to the Google adapter.
+    await stores.acknowledgeToken({ productId: "aa.hints.5", token: ref, subscription: false }, signal);
+    expect(google.calls).toEqual(["google.verify", "google.acknowledge", "google.acknowledgeToken"]);
     expect(apple.calls).toEqual(["apple.verify"]);
   });
 

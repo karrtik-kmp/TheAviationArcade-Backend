@@ -13,9 +13,9 @@ import {
   VerificationException,
   VerificationStatus,
 } from "@apple/app-store-server-library";
-import type { JWSTransactionDecodedPayload, TransactionInfoResponse } from "@apple/app-store-server-library";
+import type { JWSTransactionDecodedPayload, NotificationHistoryRequest, NotificationHistoryResponse, TransactionInfoResponse } from "@apple/app-store-server-library";
 import type { AppleStoreConfig } from "../config/config.module.js";
-import type { AcknowledgeResult, StoreReference, StoreVerifier, VerifiedTransaction, VerifyContext, VerifyResult } from "./store-verifier.js";
+import type { AcknowledgeResult, AcknowledgeTokenInput, StoreReference, StoreVerifier, VerifiedTransaction, VerifyContext, VerifyResult } from "./store-verifier.js";
 
 /**
  * Apple adapter (P2, docs/plans/purchases.md). The grant comes only from the App Store Server API's answer for the transaction id
@@ -27,7 +27,7 @@ import type { AcknowledgeResult, StoreReference, StoreVerifier, VerifiedTransact
  * unexpected shape) is `transient` plus an error log naming the setting. This class never throws to the caller.
  */
 
-type AppleEnvironmentName = "production" | "sandbox";
+export type AppleEnvironmentName ="production" | "sandbox";
 
 /** The one API call the adapter makes. The default implementation carries the caller's abort signal into the HTTP request. */
 export interface AppleTransactionClient {
@@ -123,6 +123,11 @@ class SignalingAppStoreServerAPIClient extends AppStoreServerAPIClient implement
     return this.signals.run(signal, () => super.getTransactionInfo(transactionId));
   }
 
+  override getNotificationHistory(paginationToken: string | null, request: NotificationHistoryRequest, signal?: AbortSignal): Promise<NotificationHistoryResponse> {
+    if (signal === undefined) return super.getNotificationHistory(paginationToken, request);
+    return this.signals.run(signal, () => super.getNotificationHistory(paginationToken, request));
+  }
+
   // The return type is left to inference on purpose: the base declares node-fetch's Response (a transitive dependency we do not
   // import). The library only reads `ok`, `status` and `json()`, which the global Response has too.
   protected override async makeFetchRequest(
@@ -155,7 +160,21 @@ export function createAppleTransactionClient(environment: AppleEnvironmentName, 
   return new SignalingAppStoreServerAPIClient(config.privateKeyPem, config.keyId, config.issuerId, config.bundleId, LIBRARY_ENVIRONMENT[environment], fetchFn);
 }
 
-function defaultRootCertificates(): Buffer[] {
+/** The history call of the notification catch-up (docs/plans/store-lifecycle.md T33); the signal bounds the HTTP request. */
+export interface AppleHistoryClient {
+  getNotificationHistory(paginationToken: string | null, request: NotificationHistoryRequest, signal: AbortSignal): Promise<NotificationHistoryResponse>;
+}
+
+export function createAppleHistoryClient(environment: AppleEnvironmentName, config: AppleStoreConfig, fetchFn?: typeof fetch): AppleHistoryClient {
+  return new SignalingAppStoreServerAPIClient(config.privateKeyPem, config.keyId, config.issuerId, config.bundleId, LIBRARY_ENVIRONMENT[environment], fetchFn);
+}
+
+/** The library verifier of one environment (the production one needs the numeric app id). */
+export function createSignedDataVerifier(environment: AppleEnvironmentName, apple: AppleStoreConfig, rootCertificates: Buffer[], online: boolean): SignedDataVerifier {
+  return new SignedDataVerifier(rootCertificates, online, LIBRARY_ENVIRONMENT[environment], apple.bundleId, environment === "production" ? apple.appAppleId : undefined);
+}
+
+export function defaultRootCertificates(): Buffer[] {
   const directory = fileURLToPath(new URL("../../certs/apple/", import.meta.url));
   return readdirSync(directory)
     .filter((name) => name.toLowerCase().endsWith(".cer"))
@@ -188,16 +207,7 @@ export class AppleStoreVerifier implements StoreVerifier {
     const createClient =
       options.createClient ??
       ((environment, apple) => createAppleTransactionClient(environment, apple));
-    const createVerifier =
-      options.createVerifier ??
-      ((environment, apple, rootCertificates, online) =>
-        new SignedDataVerifier(
-          rootCertificates,
-          online,
-          LIBRARY_ENVIRONMENT[environment],
-          apple.bundleId,
-          environment === "production" ? apple.appAppleId : undefined,
-        ));
+    const createVerifier = options.createVerifier ?? createSignedDataVerifier;
     this.clients = { production: createClient("production", config), sandbox: createClient("sandbox", config) };
     this.verifiers = {
       production: createVerifier("production", config, roots, enableOnlineChecks),
@@ -235,6 +245,10 @@ export class AppleStoreVerifier implements StoreVerifier {
 
   /** Apple has no server-side finish step: the app finishes the transaction after the 200. */
   acknowledge(_transaction: VerifiedTransaction, _signal: AbortSignal): Promise<AcknowledgeResult> {
+    return Promise.resolve({ kind: "ok" });
+  }
+
+  acknowledgeToken(_input: AcknowledgeTokenInput, _signal: AbortSignal): Promise<AcknowledgeResult> {
     return Promise.resolve({ kind: "ok" });
   }
 

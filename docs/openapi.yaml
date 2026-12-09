@@ -1,10 +1,22 @@
 openapi: 3.1.0
 info:
   title: Airplane Games backend API
-  version: 0.49.0
+  version: 0.50.0
   description: |
     Contract for the Unity client. The code is the source of truth; `test/openapi.e2e.test.ts` fails when
     this file and the code drift (routes, error codes, enums, sample responses).
+
+    **Changelog 0.50.0 (store lifecycle: store notifications, refunds, acknowledge queue; docs/plans/store-lifecycle.md; migration `00NN_store_lifecycle`; T33-T35).**
+    Additive; the version and migration number are renumbered on rebase, and `info.version` stays until then. Built: `POST /v1/store/notifications/apple`
+    (App Store Server Notifications v2) and `POST /v1/store/notifications/google` (Play real-time developer notifications through Pub/Sub push),
+    formerly `x-planned`. Both are server to server: no Firebase token, no client version gate, `security: []`, their own per-IP rate bucket (429), and
+    `STORE_NOTIFICATIONS=off` answers 503 on both (the acknowledge sweeper keeps running). Apple answers 400 for a JWS that does not verify and 413 above 128 KB;
+    Google answers 401 for a bad OIDC token and acknowledges an unreadable message with 200. Every notification is de-duplicated (Apple `notificationUUID`,
+    Google `messageId`) in the same transaction as its effect, so a replay answers 200 with no change. A notification never creates a purchase, and Google's
+    message is re-read from Play before the server acts. Refunds: a refunded Pass revokes its chain (`first_class_until` recomputed); a refunded Miles or hint pack
+    takes back only what the player still holds, never below 0 (ledger kind `store_refund`; audit action `store_refund`, already in the `action` enum). A reversed
+    consumable refund is not re-credited. No new app-facing field or error code. Not in this release: consumption data replies, chargeback review, and
+    automatic chain creation from a notification.
 
     **Changelog 0.49.0 (server-derived facts from the tapped options of a dealt Military Flight; docs/plans/dealt-picks.md; no migration).**
     `POST /v1/rounds/{roundId}/result` takes an optional `picks`: the option ids (`A`-`D`) the player tapped, in order, effective taps only.
@@ -1821,8 +1833,8 @@ paths:
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
 
   # ---------------------------------------------------------------------------------------------------------
-  # Purchases (Phase 4, wave P; docs/plans/purchases.md, docs/briefs/commerce.md). Built in 0.20.0, except the two store-notification
-  # webhooks (wave P4), which stay x-planned and answer 404 `not_found`.
+  # Purchases (Phase 4, wave P; docs/plans/purchases.md, docs/briefs/commerce.md). Built in 0.20.0; the two store-notification
+  # webhooks were built in the store lifecycle release (docs/plans/store-lifecycle.md, 0.50.0).
   # ---------------------------------------------------------------------------------------------------------
 
   /v1/purchases:
@@ -2277,17 +2289,16 @@ paths:
   /v1/store/notifications/apple:
     post:
       tags: [store]
-      x-planned: true
-      x-planned-note: Purchases plan wave P4 (docs/plans/purchases.md, "Next waves"). Not built, not scheduled; answers 404 not_found today.
       operationId: receiveAppleStoreNotification
       summary: Apple App Store Server Notification v2 (webhook)
       description: |
-        PLANNED (wave P4). Called by Apple, not the app: no Firebase token, exempt from the client version gate and the per-IP rate limit.
-        The body is Apple's `{ signedPayload }`; the server verifies the JWS itself, de-duplicates by `notificationUUID` and re-fetches the
-        transaction before acting. A non-2xx answer on a transient failure makes Apple retry.
+        Called by Apple, not the app: no Firebase token, exempt from the client version gate, `STORE_NOTIFICATIONS` (`on` | `off`) switches it. Its only credential is the signature: `signedPayload` must verify as an App Store JWS (signature, chain, bundle id, environment) or the answer is 400, which Apple does not retry. The notification UUID (`notificationUUID`) is recorded in the same transaction as its effect, so a replay changes nothing. A notification never creates a purchase: it changes a Pass chain or refunds a purchase the server already holds. An unknown reference, a type the server does not act on (for example `CONSUMPTION_REQUEST`, `REFUND_DECLINED`, renewal-preference changes) and a payload for another environment than the owner row's are acknowledged (200) and logged. A reversed refund of a consumable is not re-credited. An hourly catch-up replays notifications Apple could not deliver (`onlyFailures`).
+
+        A 503 with `Retry-After: 60` is ours and Apple retries: the route is off (`STORE_NOTIFICATIONS=off`), the decoder could not run (OCSP, network or the app identifier setting), too many payloads are being decoded at once, or a refund names a purchase the server has not seen and the event is under an hour old.
       security: []
       requestBody:
         required: true
+        description: At most 128 KB (larger is 413).
         content:
           application/json:
             schema:
@@ -2297,16 +2308,34 @@ paths:
                 signedPayload: { type: string, maxLength: 65536 }
       responses:
         "200":
-          description: Accepted (or ignored as a duplicate or unknown event). Empty object.
+          description: Accepted, including duplicates, ignored types and unknown references. Empty object.
           headers:
             X-Request-Id: { $ref: "#/components/headers/XRequestId" }
             Cache-Control: { $ref: "#/components/headers/NoStore" }
           content:
             application/json:
               schema: { type: object, additionalProperties: false }
-        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "400":
+          description: The body is not `{ signedPayload }` (unknown fields are refused), or the JWS does not verify. Apple does not retry a 400.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [invalid_request]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "413":
+          description: Body over 128 KB.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [invalid_request]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "503":
-          description: Transient failure; Apple retries.
+          description: Ours, transient or switched off; Apple retries. See the description above.
           headers:
             X-Request-Id: { $ref: "#/components/headers/XRequestId" }
             Cache-Control: { $ref: "#/components/headers/NoStore" }
@@ -2319,18 +2348,26 @@ paths:
   /v1/store/notifications/google:
     post:
       tags: [store]
-      x-planned: true
-      x-planned-note: Purchases plan wave P4 (docs/plans/purchases.md, "Next waves"). Not built, not scheduled; answers 404 not_found today.
       operationId: receiveGoogleStoreNotification
       summary: Google Play real-time developer notification (Pub/Sub push webhook)
       description: |
-        PLANNED (wave P4). Called by Google Cloud Pub/Sub, not the app: no Firebase token (the server verifies the push's OIDC JWT:
-        issuer, audience, service account, verified email), exempt from the client version gate and the per-IP rate limit. De-duplicated
-        by `messageId`; the server always re-fetches the purchase from the Play API before acting. A non-2xx answer on a transient failure
-        makes Pub/Sub retry.
+        Called by Google Cloud Pub/Sub (a push subscription), not the app. The push's `Authorization: Bearer` OIDC token is the only
+        credential and is checked before the body is read: RS256, Google's issuer, the configured audience, the configured push service
+        account with a verified email. A token that fails is 401, and Pub/Sub retries. While the route is off (`STORE_NOTIFICATIONS=off`
+        or the push settings are unset) every request is 503, whatever its token.
+
+        The body is Pub/Sub's push envelope. A body that is not one, or a notification that cannot be read, is acknowledged (200) and
+        logged, because a retry cannot fix it. A repeated `messageId` is acknowledged without a change. The message is only a signal:
+        the server re-reads the purchase from the Play API before it acts, and a voided purchase is confirmed with Play before any
+        clawback. A test notification is acknowledged. A purchase the server does not hold is ignored, and a replaced subscription
+        token is not re-keyed (the app's purchase call creates the new chain). A notification never creates a purchase.
+
+        A 503 is ours and Pub/Sub retries: the route is off, Google's signing keys could not be fetched, the Play re-read failed, or a
+        refund names a purchase the server has not seen and the event is under an hour old. A 503 carries no `Retry-After`.
       security: []
       requestBody:
         required: true
+        description: Pub/Sub push envelope. Other fields are ignored. At most 16 KB.
         content:
           application/json:
             schema:
@@ -2341,25 +2378,34 @@ paths:
                   type: object
                   required: [data, messageId]
                   properties:
-                    data: { type: string, maxLength: 65536, description: Base64 of the notification JSON. }
-                    messageId: { type: string, maxLength: 128 }
+                    data: { type: string, maxLength: 16384, description: Base64 of the notification JSON. }
+                    messageId: { type: string, maxLength: 100 }
                 subscription: { type: string, maxLength: 256 }
       responses:
         "200":
-          description: Accepted (or ignored as a duplicate or unknown event). Empty object.
+          description: Acknowledged (including duplicates, test, ignored and malformed messages). Empty object.
           headers:
             X-Request-Id: { $ref: "#/components/headers/XRequestId" }
             Cache-Control: { $ref: "#/components/headers/NoStore" }
           content:
             application/json:
               schema: { type: object, additionalProperties: false }
-        "400": { $ref: "#/components/responses/InvalidRequest" }
-        "503":
-          description: Transient failure; Pub/Sub retries.
+        "401":
+          description: The push's OIDC token is missing, malformed, or not Google's, for our audience and service account, or its email is not verified. Pub/Sub retries.
           headers:
             X-Request-Id: { $ref: "#/components/headers/XRequestId" }
             Cache-Control: { $ref: "#/components/headers/NoStore" }
-            Retry-After: { $ref: "#/components/headers/RetryAfter" }
+          x-error-codes: [unauthorized]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "413": { $ref: "#/components/responses/BodyRejected" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503":
+          description: Ours, transient or switched off; Pub/Sub retries. No `Retry-After`.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
           x-error-codes: [service_unavailable]
           content:
             application/json:
@@ -6778,7 +6824,7 @@ components:
         action:
           type: string
           description: One of the audit actions; the list is pinned to `ADMIN_AUDIT_ACTIONS` by a test.
-          enum: [content_import, content_publish, content_edit, content_retire, content_restore, role_request, role_approve, role_reject, role_grant, role_revoke, role_block, role_unblock, role_email_edit, media_upload, media_version, media_edit, media_publish, media_withdraw, content_media_link, media_rights, media_import, store_product_create, store_product_edit, store_product_retire, store_product_restore, editorial_create, editorial_save, content_prepare, release_create, release_activate, release_restore, media_review, role_self_activate, refresh_reuse, marketplace_import, marketplace_edit, rank_grant, pass_grant]
+          enum: [content_import, content_publish, content_edit, content_retire, content_restore, role_request, role_approve, role_reject, role_grant, role_revoke, role_block, role_unblock, role_email_edit, media_upload, media_version, media_edit, media_publish, media_withdraw, content_media_link, media_rights, media_import, store_product_create, store_product_edit, store_product_retire, store_product_restore, editorial_create, editorial_save, content_prepare, release_create, release_activate, release_restore, media_review, role_self_activate, refresh_reuse, marketplace_import, marketplace_edit, rank_grant, pass_grant, store_refund]
         actor: { type: string, description: "The stored actor string as-is: `firebase:<project>:<uid>`, `operator:<os user>`, `system:signup`, `system:self-serve-0031` or `system:admin-refresh` (the Admin's refresh store, action `refresh_reuse`, entity = the principal, detail `{ familyId }`). Never an email or a name." }
         detail:
           type: object
@@ -8150,7 +8196,7 @@ components:
           type: string
           enum: [active, grace, billing_retry, on_hold, expired, revoked]
           description: |
-            The store-reported state, set by a verified purchase and (planned) store notifications; never re-judged against the clock.
+            The store-reported state, set by a verified purchase and by store notifications (0.50.0); never re-judged against the clock.
             A subscription past `expiresAt` can still read `active` until the store reports otherwise. Whether it is lapsed is
             `expiresAt` <= `evaluatedAt`; the Pass itself is `firstClassPass`.
         expiresAt: { type: string, format: date-time }

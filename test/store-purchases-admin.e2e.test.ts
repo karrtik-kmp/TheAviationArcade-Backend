@@ -101,8 +101,8 @@ const q = (params: Record<string, string>) => `?${new URLSearchParams(params).to
 
 async function addSubscription(principal: string, over: Partial<{ store: string; originalRef: string; productId: string; status: string; expiresAt: Date }> = {}) {
   await sql.query(
-    `INSERT INTO store_subscriptions (store, original_ref, player_id, product_id, status, expires_at, last_event_at)
-     VALUES ($1, $2, $3, $4, $5, $6, now())`,
+    `INSERT INTO store_subscriptions (store, original_ref, player_id, product_id, status, expires_at, period_expires_at, state_as_of, last_event_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $6, now(), now())`,
     [
       over.store ?? "apple",
       over.originalRef ?? `sub-${randomUUID()}`,

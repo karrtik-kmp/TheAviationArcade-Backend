@@ -1,5 +1,4 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import type { OnModuleDestroy } from "@nestjs/common";
 import { eq } from "drizzle-orm";
 import { PlayerBalance } from "../balance/player-balance.js";
 import type { BalanceChange } from "../balance/player-balance.js";
@@ -12,7 +11,7 @@ import type { PlayerRow, StoreTransactionRow } from "../db/schema.js";
 import { findProduct, isSellable } from "../store/catalog.js";
 import type { LivePlayer } from "../trips/trip-store.js";
 import { withLiveStreak } from "../trips/trip-store.js";
-import { claimSubscription, claimTransaction, recomputeFirstClassUntil } from "./purchase-grant.js";
+import { claimSubscription, claimTransaction, dequeueAcknowledge, enqueueAcknowledge, recomputeFirstClassUntil } from "./purchase-grant.js";
 import { normalizeAccountToken, STORE_VERIFIER } from "./store-verifier.js";
 import type { StoreReference, StoreVerifier, VerifiedTransaction } from "./store-verifier.js";
 
@@ -65,7 +64,7 @@ function retryAfterSeconds(retryAfterMs: number | undefined): number {
  * earlier insert must not stay.
  */
 @Injectable()
-export class PurchasesService implements OnModuleDestroy {
+export class PurchasesService {
   private readonly logger = new Logger("Purchases");
 
   constructor(
@@ -176,6 +175,16 @@ export class PurchasesService implements OnModuleDestroy {
     const claim = await claimTransaction(tx, { playerId: player.id, product, transaction, now });
     if (claim.kind === "other") return { value: { kind: "owned_by_other" } };
     if (claim.kind === "remembered") throw new PurchaseRollback({ kind: "owned_by_other" });
+    // Durable acknowledge: queued in this transaction (a replay leaves the existing row alone); the inline attempt after commit deletes it.
+    if (transaction.store === "google" && transaction.acknowledged !== true && transaction.storeToken) {
+      await enqueueAcknowledge(tx, {
+        purchaseToken: transaction.storeToken,
+        productId: product.productId,
+        kind: product.kind,
+        subscription: transaction.originalRef !== null,
+        now,
+      });
+    }
     // A replay carries no change, so players.version does not move.
     if (claim.kind === "replay") return { value: { kind: "granted", replayed: true, record: claim.row } };
 
@@ -212,65 +221,26 @@ export class PurchasesService implements OnModuleDestroy {
   }
 
   /**
-   * Acknowledge once inline; a transient failure is retried in the background, in process, at `acknowledgeRetryDelaysMs`
-   * (bounded, never after shutdown starts). The answer to the app stays 200: the app's own finish also acknowledges (Unity IAP
-   * `acknowledgePurchase` / `consumeAsync`), and an unfinished purchase is resent as a replay. P4's durable sweeper replaces this.
+   * Acknowledge once inline. A failure leaves the durable `store_ack_queue` row the grant inserted; the worker's sweeper retries it
+   * (src/store/store-ack-queue.ts). The answer to the app stays 200: the app's own finish also acknowledges (Unity IAP
+   * `acknowledgePurchase` / `consumeAsync`), and an unfinished purchase is resent as a replay.
    */
   private async acknowledge(transaction: VerifiedTransaction): Promise<void> {
-    if (transaction.acknowledged === true) return;
-    if (await this.tryAcknowledge(transaction)) return;
-    // One retry chain per purchase: a replay while a chain is in flight does not start another.
-    const key = `${transaction.store}:${transaction.storeToken ?? transaction.transactionRef}`;
-    if (this.acknowledgeChains.has(key) || this.shuttingDown) return;
-    this.acknowledgeChains.add(key);
-    this.scheduleAcknowledgeRetry(transaction, 0, key);
-  }
-
-  /** Delays of the background acknowledge retries (about 10 s, 60 s and 5 min). Tests replace it. */
-  acknowledgeRetryDelaysMs: readonly number[] = [10_000, 60_000, 300_000];
-  private readonly acknowledgeTimers = new Set<NodeJS.Timeout>();
-  /** Keys (`store:token`) with a retry chain in flight. */
-  private readonly acknowledgeChains = new Set<string>();
-  private shuttingDown = false;
-
-  onModuleDestroy(): void {
-    this.shuttingDown = true;
-    for (const timer of this.acknowledgeTimers) clearTimeout(timer);
-    this.acknowledgeTimers.clear();
-    this.acknowledgeChains.clear();
-  }
-
-  /** Pending background acknowledge retries (for tests and shutdown). */
-  get pendingAcknowledgeRetries(): number {
-    return this.acknowledgeTimers.size;
-  }
-
-  private scheduleAcknowledgeRetry(transaction: VerifiedTransaction, attempt: number, key: string): void {
-    const delay = this.acknowledgeRetryDelaysMs[attempt];
-    if (delay === undefined || this.shuttingDown) {
-      this.acknowledgeChains.delete(key);
-      if (delay === undefined && !this.shuttingDown) this.logger.error(`acknowledge of ${transaction.store} purchase still failing after ${attempt} background retries; the app's finish or P4 must cover it`);
+    if (transaction.acknowledged === true) {
+      // Nothing to send; a row left by an earlier attempt would only repeat an acknowledge the store already has.
+      if (transaction.storeToken) await dequeueAcknowledge(this.database.db, transaction.storeToken).catch(() => undefined);
       return;
     }
-    const timer = setTimeout(() => {
-      this.acknowledgeTimers.delete(timer);
-      if (this.shuttingDown) {
-        this.acknowledgeChains.delete(key);
-        return;
-      }
-      void this.tryAcknowledge(transaction).then((ok) => {
-        if (ok) this.acknowledgeChains.delete(key);
-        else this.scheduleAcknowledgeRetry(transaction, attempt + 1, key);
-      });
-    }, delay);
-    timer.unref();
-    this.acknowledgeTimers.add(timer);
+    await this.tryAcknowledge(transaction);
   }
 
   private async tryAcknowledge(transaction: VerifiedTransaction): Promise<boolean> {
     try {
       const result = await this.verifier.acknowledge(transaction, AbortSignal.timeout(ACKNOWLEDGE_TIMEOUT_MS));
-      if (result.kind === "ok") return true;
+      if (result.kind === "ok") {
+        if (transaction.storeToken) await dequeueAcknowledge(this.database.db, transaction.storeToken).catch(() => undefined); // the sweeper would only repeat an idempotent acknowledge
+        return true;
+      }
       this.logger.warn(`acknowledge of ${transaction.store} purchase did not complete (transient)`);
     } catch (error) {
       this.logger.warn(`acknowledge of ${transaction.store} purchase failed (${error instanceof Error ? error.constructor.name : typeof error}); adapters must return results`);

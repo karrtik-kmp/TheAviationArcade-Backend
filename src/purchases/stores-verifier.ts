@@ -1,5 +1,5 @@
 import { Logger } from "@nestjs/common";
-import type { AcknowledgeResult, StoreName, StoreReference, StoreVerifier, VerifiedTransaction, VerifyContext, VerifyResult } from "./store-verifier.js";
+import type { AcknowledgeResult, AcknowledgeTokenInput, StoreName, StoreReference, StoreVerifier, VerifiedTransaction, VerifyContext, VerifyResult } from "./store-verifier.js";
 
 const MISSING_STORE_RETRY_MS = 60_000;
 const LOG_EVERY_MS = 60_000;
@@ -15,7 +15,8 @@ export class StoresVerifier implements StoreVerifier {
 
   constructor(
     private readonly apple?: StoreVerifier,
-    private readonly google?: StoreVerifier,
+    /** Public so the notification receivers share this very adapter (and its cached Play access token) as their Play reader. */
+    readonly google?: StoreVerifier,
     private readonly now: () => number = Date.now,
   ) {}
 
@@ -29,6 +30,13 @@ export class StoresVerifier implements StoreVerifier {
     const adapter = this.adapterFor(transaction.store);
     if (!adapter) return Promise.resolve({ kind: "transient" });
     return adapter.acknowledge(transaction, signal);
+  }
+
+  /** The queue holds Google tokens only (store_ack_queue_store_check). */
+  acknowledgeToken(input: AcknowledgeTokenInput, signal: AbortSignal): Promise<AcknowledgeResult> {
+    const adapter = this.adapterFor("google");
+    if (!adapter) return Promise.resolve({ kind: "transient" });
+    return adapter.acknowledgeToken(input, signal);
   }
 
   private adapterFor(store: StoreName): StoreVerifier | undefined {

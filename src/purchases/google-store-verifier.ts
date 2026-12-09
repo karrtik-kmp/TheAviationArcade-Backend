@@ -3,7 +3,7 @@ import { Logger } from "@nestjs/common";
 import { importPKCS8, SignJWT } from "jose";
 import type { GoogleStoreConfig } from "../config/config.module.js";
 import type { StoreProductKind } from "../db/enums.js";
-import type { AcknowledgeResult, StoreReference, StoreVerifier, VerifiedTransaction, VerifyContext, VerifyResult } from "./store-verifier.js";
+import type { AcknowledgeResult, AcknowledgeTokenInput, StoreReference, StoreVerifier, VerifiedTransaction, VerifyContext, VerifyResult } from "./store-verifier.js";
 
 /**
  * Google Play adapter (P3, docs/plans/purchases.md). Plain `fetch` to the Android Publisher API with an OAuth access token minted
@@ -98,32 +98,117 @@ export class GoogleStoreVerifier implements StoreVerifier {
   }
 
   async acknowledge(transaction: VerifiedTransaction, signal: AbortSignal): Promise<AcknowledgeResult> {
-    try {
-      if (transaction.acknowledged === true) return { kind: "ok" };
-      const token = transaction.storeToken;
-      if (!token) {
-        this.logger.error(`google acknowledge has no purchase token (outcome=transient, productId=${safe(transaction.productId)})`);
-        return { kind: "transient" };
-      }
-      // A subscription transaction carries originalRef (the purchase token); a one-time purchase does not.
-      const subscription = transaction.originalRef !== null;
-      const pkg = encodeURIComponent(this.config.packageName);
-      const product = encodeURIComponent(transaction.productId);
-      const path = subscription
-        ? `/applications/${pkg}/purchases/subscriptions/${product}/tokens/${encodeURIComponent(token)}:acknowledge`
-        : `/applications/${pkg}/purchases/products/${product}/tokens/${encodeURIComponent(token)}:acknowledge`;
-      const call = await this.request("POST", path, signal, "{}");
-      const hash = hash12(token);
-      if (call.kind === "ok") {
-        this.logger.log(`purchase.acknowledge outcome=ok productId=${safe(transaction.productId)} token=${hash}`);
-        return { kind: "ok" };
-      }
-      this.logCall("purchase.acknowledge", call, transaction.productId, hash, "transient");
-      return { kind: "transient" };
-    } catch {
-      this.logger.error(`google acknowledge failed unexpectedly (outcome=transient, productId=${safe(transaction.productId)})`);
+    if (transaction.acknowledged === true) return { kind: "ok" };
+    const token = transaction.storeToken;
+    if (!token) {
+      this.logger.error(`google acknowledge has no purchase token (outcome=transient, productId=${safe(transaction.productId)})`);
       return { kind: "transient" };
     }
+    // A subscription transaction carries originalRef (the purchase token); a one-time purchase does not.
+    return this.acknowledgeToken({ productId: transaction.productId, token, subscription: transaction.originalRef !== null }, signal);
+  }
+
+  /** `gone` = Play says the token no longer exists (404/410), so the durable queue drops the row instead of retrying. */
+  async acknowledgeToken(input: AcknowledgeTokenInput, signal: AbortSignal): Promise<AcknowledgeResult> {
+    try {
+      const pkg = encodeURIComponent(this.config.packageName);
+      const product = encodeURIComponent(input.productId);
+      const token = encodeURIComponent(input.token);
+      const path = input.subscription
+        ? `/applications/${pkg}/purchases/subscriptions/${product}/tokens/${token}:acknowledge`
+        : `/applications/${pkg}/purchases/products/${product}/tokens/${token}:acknowledge`;
+      const call = await this.request("POST", path, signal, "{}");
+      const hash = hash12(input.token);
+      if (call.kind === "ok") {
+        this.logger.log(`purchase.acknowledge outcome=ok productId=${safe(input.productId)} token=${hash}`);
+        return { kind: "ok" };
+      }
+      this.logCall("purchase.acknowledge", call, input.productId, hash, "transient");
+      return isTokenLevel(call) ? { kind: "gone" } : { kind: "transient" };
+    } catch {
+      this.logger.error(`google acknowledge failed unexpectedly (outcome=transient, productId=${safe(input.productId)})`);
+      return { kind: "transient" };
+    }
+  }
+
+  /**
+   * Re-read a subscription for the notification receiver (subscriptionsv2.get). `state` is Google's raw SUBSCRIPTION_STATE_* string;
+   * the line item with the latest expiry is the one that counts. `gone` = the token is unknown to Play; `transient` = ours to retry.
+   */
+  async readSubscription(token: string, signal: AbortSignal): Promise<GoogleRead<GoogleSubscriptionRead>> {
+    const pkg = encodeURIComponent(this.config.packageName);
+    const read = await this.read("subscription.read", `/applications/${pkg}/purchases/subscriptionsv2/tokens/${encodeURIComponent(token)}`, signal, token);
+    if (read.kind !== "ok") return read;
+    const body = read.body;
+    const items = asArray(body.lineItems)
+      .map(asObject)
+      .filter((item): item is Json => item !== undefined)
+      .map((item) => ({ item, expiresAt: asDate(item.expiryTime) }))
+      .sort((a, b) => (b.expiresAt?.getTime() ?? 0) - (a.expiresAt?.getTime() ?? 0));
+    const latest = items[0];
+    return {
+      kind: "ok",
+      value: {
+        state: asString(body.subscriptionState) ?? null,
+        productId: asString(latest?.item.productId) ?? null,
+        expiresAt: latest?.expiresAt ?? null,
+        latestOrderId: asString(latest?.item.latestSuccessfulOrderId) ?? null,
+        acknowledged: ackState(body.acknowledgementState),
+        linkedPurchaseToken: asString(body.linkedPurchaseToken) ?? null,
+      },
+    };
+  }
+
+  /** Re-read a one-time purchase (productsv2.get) to confirm a void: `voided` when Play says CANCELLED or nothing is left to refund. */
+  async readOneTimePurchase(token: string, productId: string, signal: AbortSignal): Promise<GoogleRead<{ voided: boolean }>> {
+    const pkg = encodeURIComponent(this.config.packageName);
+    const read = await this.read("onetime.read", `/applications/${pkg}/purchases/productsv2/tokens/${encodeURIComponent(token)}`, signal, token);
+    if (read.kind !== "ok") return read;
+    const items = [...asArray(read.body.productLineItems), ...asArray(read.body.productLineItem)].map(asObject).filter((item) => item?.productId === productId);
+    const offer = asObject(items[0]?.productOfferDetails) ?? asObject(items[0]?.offerDetails);
+    const cancelled = asString(asObject(read.body.purchaseStateContext)?.purchaseState) === "CANCELLED";
+    return { kind: "ok", value: { voided: cancelled || offer?.refundableQuantity === 0 } };
+  }
+
+  /**
+   * One page of voidedpurchases.list (type=1: in-app and subscriptions). The caller paces the pages (quota 30 queries per 30 s) and keeps the
+   * window within 30 days. With a page token the window is not sent (Play ignores it).
+   */
+  async listVoidedPurchases(
+    input: { startTime: Date; endTime: Date; pageToken?: string; maxResults?: number },
+    signal: AbortSignal,
+  ): Promise<GoogleRead<{ entries: GoogleVoidedPurchase[]; nextPageToken: string | null }>> {
+    const query = new URLSearchParams({ type: "1", maxResults: String(input.maxResults ?? 100) });
+    if (input.pageToken) query.set("token", input.pageToken);
+    else {
+      query.set("startTime", String(input.startTime.getTime()));
+      query.set("endTime", String(input.endTime.getTime()));
+    }
+    const pkg = encodeURIComponent(this.config.packageName);
+    const read = await this.read("voided.list", `/applications/${pkg}/purchases/voidedpurchases?${query.toString()}`, signal, "voided-list");
+    if (read.kind === "gone") return { kind: "unavailable" }; // a 400/404 on the list is a bad request of ours, not a missing token
+    if (read.kind !== "ok") return read;
+    const entries = asArray(read.body.voidedPurchases).flatMap((raw): GoogleVoidedPurchase[] => {
+      const entry = asObject(raw);
+      const purchaseToken = asString(entry?.purchaseToken);
+      const voidedMillis = Number(asString(entry?.voidedTimeMillis));
+      if (!entry || !purchaseToken || !Number.isFinite(voidedMillis)) return [];
+      return [{ purchaseToken, orderId: asString(entry.orderId) ?? null, voidedAt: new Date(voidedMillis) }];
+    });
+    return { kind: "ok", value: { entries, nextPageToken: asString(asObject(read.body.tokenPagination)?.nextPageToken) ?? null } };
+  }
+
+  /** One authorised GET for the readers above: `gone` for a token-level 404/410, `transient` (logged, no token) for everything else. */
+  private async read(event: string, path: string, signal: AbortSignal, token: string): Promise<{ kind: "ok"; body: Json } | { kind: "gone" } | { kind: "unavailable" }> {
+    try {
+      const call = await this.request("GET", path, signal);
+      if (call.kind === "ok") return call;
+      if (call.kind === "http" && (call.status === 400 || call.status === 404 || call.status === 410)) return { kind: "gone" };
+      this.logCall(event, call, "none", hash12(token), "unavailable");
+    } catch {
+      this.logger.error(`${event} failed unexpectedly (outcome=unavailable, token=${hash12(token)})`);
+    }
+    return { kind: "unavailable" };
   }
 
   private async doVerify(reference: Extract<StoreReference, { store: "google" }>, kind: StoreProductKind, signal: AbortSignal): Promise<VerifyResult> {
@@ -268,7 +353,7 @@ export class GoogleStoreVerifier implements StoreVerifier {
         ...(body === undefined ? {} : { body }),
         signal,
       });
-      if (response.status === 401 && this.cached === token) this.cached = undefined;
+      if ((response.status === 401 || response.status === 403) && this.cached === token) this.cached = undefined;
       const parsed = await readJson(response);
       if (response.ok) return { kind: "ok", body: parsed ?? {} };
       const retryAfter = Number(response.headers.get("retry-after"));
@@ -343,6 +428,25 @@ export class GoogleStoreVerifier implements StoreVerifier {
 }
 
 type Shape = "product" | "subscription";
+
+/**
+ * A read for the notification receiver: the value, `gone` (Play answered 400/404/410: the token is unknown or no longer valid) or
+ * `unavailable` (401/403/429/5xx, timeout, network: ours or Play's, retry later).
+ */
+export type GoogleRead<T> = { kind: "ok"; value: T } | { kind: "gone" } | { kind: "unavailable" };
+
+export type GoogleSubscriptionRead = {
+  /** Raw SUBSCRIPTION_STATE_*; null when absent. */
+  state: string | null;
+  productId: string | null;
+  /** Expiry of the line item that ends last. */
+  expiresAt: Date | null;
+  latestOrderId: string | null;
+  acknowledged: boolean | null;
+  linkedPurchaseToken: string | null;
+};
+
+export type GoogleVoidedPurchase = { purchaseToken: string; orderId: string | null; voidedAt: Date };
 type HttpCall = Extract<Call, { kind: "http" }>;
 
 function isTokenLevel(call: Call): boolean {

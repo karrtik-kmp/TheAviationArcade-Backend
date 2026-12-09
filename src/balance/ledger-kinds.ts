@@ -8,8 +8,9 @@ export const MILES_LEDGER_KINDS = [
   "hint_pack", // debit: the Miles hint pack (/v1/shop/miles-hint-pack), Miles spent on hints
   "store_purchase", // credit: a store Miles pack
   "trip_bonus", // credit: the perfect-Trip set bonus (ref = tripId); does not count toward milesEarned (T30)
+  "store_refund", // debit: clawback of a refunded store Miles pack, at most the Miles still held
 ] as const;
-export const HINT_LEDGER_KINDS = ["starter", "hint_pack", "round_spend", "trip_grant", "day_streak_grant", "store_purchase"] as const;
+export const HINT_LEDGER_KINDS = ["starter", "hint_pack", "round_spend", "trip_grant", "day_streak_grant", "store_purchase", "store_refund"] as const;
 
 export type MilesKind = (typeof MILES_LEDGER_KINDS)[number];
 export type HintKind = (typeof HINT_LEDGER_KINDS)[number];

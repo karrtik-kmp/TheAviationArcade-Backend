@@ -524,6 +524,96 @@ describe("GoogleStoreVerifier acknowledge", () => {
   });
 });
 
+describe("GoogleStoreVerifier readers for the notification receiver (store lifecycle T34)", () => {
+  const notFound = () => json(404, { error: { code: 404, errors: [{ reason: "notFound" }] } });
+
+  it("readSubscription takes the latest line item and reports state, order, acknowledgement and the linked token", async () => {
+    const h = harness(
+      byPath({
+        [SUB_GET]: () =>
+          json(200, {
+            subscriptionState: "SUBSCRIPTION_STATE_IN_GRACE_PERIOD",
+            acknowledgementState: "ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED",
+            linkedPurchaseToken: "older-token",
+            lineItems: [
+              { productId: "pass_old", expiryTime: "2026-12-01T00:00:00Z", latestSuccessfulOrderId: "GPA.1" },
+              { productId: "pass_monthly", expiryTime: "2026-12-20T00:00:00Z", latestSuccessfulOrderId: "GPA.2" },
+            ],
+          }),
+      }),
+    );
+    expect(await h.verifier.readSubscription(PURCHASE_TOKEN, signal())).toEqual({
+      kind: "ok",
+      value: {
+        state: "SUBSCRIPTION_STATE_IN_GRACE_PERIOD",
+        productId: "pass_monthly",
+        expiresAt: new Date("2026-12-20T00:00:00Z"),
+        latestOrderId: "GPA.2",
+        acknowledged: true,
+        linkedPurchaseToken: "older-token",
+      },
+    });
+  });
+
+  it("400/404/410 is gone; 401/403/429/5xx and a network failure are unavailable and log no token; 401/403 drop the cached access token", async () => {
+    const errors = vi.spyOn(Logger.prototype, "error");
+    for (const status of [400, 404, 410]) {
+      expect(await harness(() => json(status, {})).verifier.readSubscription(PURCHASE_TOKEN, signal())).toEqual({ kind: "gone" });
+    }
+    for (const status of [401, 403, 429, 500, 503]) {
+      expect(await harness(() => json(status, {})).verifier.readSubscription(PURCHASE_TOKEN, signal()), String(status)).toEqual({ kind: "unavailable" });
+    }
+    expect(await harness(() => json(403, fixture("error-permission"))).verifier.readOneTimePurchase(PURCHASE_TOKEN, "miles_pack_small", signal())).toEqual({ kind: "unavailable" });
+    const down = harness(() => {
+      throw new TypeError("fetch failed");
+    });
+    expect(await down.verifier.readSubscription(PURCHASE_TOKEN, signal())).toEqual({ kind: "unavailable" });
+    const forbidden = harness(() => json(403, {}));
+    await forbidden.verifier.readSubscription(PURCHASE_TOKEN, signal());
+    await forbidden.verifier.readSubscription(PURCHASE_TOKEN, signal());
+    expect(forbidden.exchanges()).toBe(2);
+    expect(JSON.stringify(errors.mock.calls)).not.toContain(PURCHASE_TOKEN);
+  });
+
+  it("readOneTimePurchase: voided when CANCELLED or nothing is refundable, for the claimed product only", async () => {
+    const body = (purchaseState: string, refundableQuantity: number, productId = "miles_pack_small") => ({
+      purchaseStateContext: { purchaseState },
+      productLineItem: [{ productId, productOfferDetails: { quantity: 1, refundableQuantity } }],
+    });
+    const read = (b: unknown, productId = "miles_pack_small") => harness(byPath({ [PRODUCT_GET]: () => json(200, b) })).verifier.readOneTimePurchase(PURCHASE_TOKEN, productId, signal());
+    expect(await read(body("PURCHASED", 1))).toEqual({ kind: "ok", value: { voided: false } });
+    expect(await read(body("PURCHASED", 0))).toEqual({ kind: "ok", value: { voided: true } });
+    expect(await read(body("CANCELLED", 1))).toEqual({ kind: "ok", value: { voided: true } });
+    expect(await read(body("PURCHASED", 0, "other_product"))).toEqual({ kind: "ok", value: { voided: false } });
+  });
+
+  it("listVoidedPurchases sends type=1 and the window, pages with the token only, and parses entries", async () => {
+    const h = harness((call) =>
+      json(200, {
+        tokenPagination: call.url.includes("token=") ? {} : { nextPageToken: "next-1" },
+        voidedPurchases: [{ purchaseToken: "t1", orderId: "GPA.9", voidedTimeMillis: "1700000000000" }, { orderId: "no-token" }],
+      }),
+    );
+    const start = new Date("2026-11-01T00:00:00Z");
+    const end = new Date("2026-11-02T00:00:00Z");
+    const first = await h.verifier.listVoidedPurchases({ startTime: start, endTime: end }, signal());
+    expect(first).toEqual({ kind: "ok", value: { entries: [{ purchaseToken: "t1", orderId: "GPA.9", voidedAt: new Date(1_700_000_000_000) }], nextPageToken: "next-1" } });
+    const second = await h.verifier.listVoidedPurchases({ startTime: start, endTime: end, pageToken: "next-1" }, signal());
+    expect(second).toMatchObject({ kind: "ok", value: { nextPageToken: null } });
+    const [one, two] = h.api().map((c) => new URL(c.url));
+    expect(one?.pathname).toBe("/androidpublisher/v3/applications/com.example.aviation/purchases/voidedpurchases");
+    expect(Object.fromEntries(one?.searchParams ?? [])).toMatchObject({ type: "1", startTime: String(start.getTime()), endTime: String(end.getTime()) });
+    expect(two?.searchParams.get("token")).toBe("next-1");
+    expect(two?.searchParams.has("startTime")).toBe(false);
+  });
+
+  it("acknowledgeToken says gone for a purchase Play no longer knows", async () => {
+    const input = { productId: "miles_pack_small", token: PURCHASE_TOKEN, subscription: false };
+    expect(await harness(notFound).verifier.acknowledgeToken(input, signal())).toEqual({ kind: "gone" });
+    expect(await harness(() => json(200, {})).verifier.acknowledgeToken(input, signal())).toEqual({ kind: "ok" });
+  });
+});
+
 // Not covered here (lead's e2e through the real service): another player sending the same subscription token after a renewal -> 409,
 // and the Pass-id-marked-consumable / reverse cases ending as `pending`.
 void PACKAGE;

@@ -147,7 +147,7 @@ reconcile them. Irrelevant while local-only; matters for the first hosted deploy
 Needs App Store Connect / Play Console access and credentials. First Class Pass subscriptions,
 consumables, ~~Status Point boosts~~ (dropped, OI-24, 2026-12-01; the boost refund rule below is moot), Apple ASSN v2 and
 Google RTDN. Design in ARCHITECTURE.md; port and slice in `../docs/briefs/backend.md` S8.
-SRS: MG-FCP-01/03, MG-IAP-01..06, SH-05, SH-07, NFR-08, MG-ADS-07 (see "SRS requirements (2026-11-26)"). P4 (notifications, refunds, sweeper) and P5 (SP boosts) is **dropped** (OI-24 decided out, 2026-12-01) and is not planned; P4 stays Backlog; ads and Pass hint grants are Backlog.
+SRS: MG-FCP-01/03, MG-IAP-01..06, SH-05, SH-07, NFR-08, MG-ADS-07 (see "SRS requirements (2026-11-26)"). P5 (SP boosts) is **dropped** (OI-24 decided out, 2026-12-01) and is not planned. P4 (notifications, refunds, acknowledge sweeper) is **built locally** on branch `claude/store-refunds-t33-t35-297785` (T33-T35, see "Store lifecycle (T33-T35)" below): not deployed, not proven against Apple or Google. Ads and Pass hint grants are Backlog.
 
 **Wave P built 2026-11-04 (API 0.20.0, migration 0020).** Verified on the final tree (PowerShell, H:): typecheck clean,
 `npm test` 36 files / 777 passed, `npm run test:e2e` 36 files / 989 passed (one full run, nothing else running). Independent
@@ -229,6 +229,75 @@ Verified: typecheck clean; `npm test` 45 files / 1116; `npm run test:e2e` 43 fil
 - **Owner (user) inputs:** App Store Connect API key (.p8, Key ID, Issuer ID), Team ID, the app's Apple ID;
   Play service account with Android Publisher access and an RTDN Pub/Sub topic; a public HTTPS URL for store
   notifications (the dev tunnel is enough for sandbox only).
+
+### Store lifecycle (T33-T35), built locally, not deployed
+
+Plan [docs/plans/store-lifecycle.md](plans/store-lifecycle.md); its "Gate amendments" section overrides the body. Branch `claude/store-refunds-t33-t35-297785`
+(worktree), from `main` a1f0f06 (API 0.46.0, migration 0041). Provisional numbers: API `0.4x.0 (provisional)`, migration `0042_store_lifecycle`
+(drizzle-kit numbering; regenerated on rebase, never hand-renumbered), route count +2. Local only: not pushed, not deployed, no cloud calls made.
+
+Built: `POST /v1/store/notifications/apple` (App Store Server Notifications v2; JWS verified by the library; hourly catch-up of failed
+notifications) and `POST /v1/store/notifications/google` (Pub/Sub push, OIDC checked before the body; Play re-read before any change; hourly
+voided-purchases backstop). One lifecycle core (`src/store/lifecycle/`) applies every event inside one `PlayerBalance.update`. Tables:
+`store_refunds` (append-only), `store_notifications` (id de-duplication, pruned after 90 days), `store_ack_queue` (Google acknowledge,
+durable; replaces the in-memory retry chain), `store_sweep_state` (hourly leases by DB time). Ledger kind `store_refund` (Miles and hint
+ledgers); audit action `store_refund`. Worker `store-lifecycle-worker.ts`: acknowledge sweep every 60 s; hourly Apple catch-up, Google
+voided sweep, notification retention. Kill switch `STORE_NOTIFICATIONS=off`: both routes 503 and the hourly jobs are skipped; the acknowledge
+sweep stays on.
+
+| Check | Command | Result |
+|---|---|---|
+| OpenAPI and API docs (this docs pass) | `npx vitest run --config vitest.e2e.config.ts test/openapi.e2e.test.ts test/api-docs.e2e.test.ts` (PowerShell) | 2 files, 77/77 passed |
+| Typecheck | `npm run typecheck` | TBD (filled after final checks) |
+| Unit tests | `npm test` | TBD (filled after final checks) |
+| E2E | `npm run test:e2e` | TBD (filled after final checks) |
+| Build | `npm run build` | TBD (filled after final checks) |
+| Migration | `npm run db:generate` | TBD (filled after final checks) |
+| Contracts | `npm run contracts:write` | TBD (filled after final checks) |
+
+**Not proven here:** the real Apple JWS chain against Apple's live roots and sandbox; real Pub/Sub delivery to the push endpoint; a real
+refund or voided purchase from Play; hosted dev. Only the signed fixtures and the fake clients run in tests.
+
+**Adopted from the GetSetBook comparison** (2026-12-08, read-only review of a reference store receiver): ordering columns (`period_expires_at`,
+`state_as_of`; stale check on the period expiry, tie-break on event time); Play re-read errors split (400/404/410 gone = ignored and 200;
+401/403/429/5xx/timeout = 503, no id recorded); a bad Pub/Sub body after OIDC passes is 200 and logged, never 4xx; a cheap `messageId`
+pre-check before the Play call; token shape check and URL encoding; max-expiry line item; `outcome` and `event_at` on `store_notifications`;
+an unknown young reference for any state event is 503 (retry), id not recorded; voids acted on only for `refundType` 1 or when Play confirms
+(`refundableQuantity` 0 or `CANCELLED`); signed-fixture Apple test with the real verifier and a generated test chain.
+
+**Not adopted:** byte-pinned root certificates and a hand-rolled chain check (the library's check is equivalent); offline-only verification
+(online checks stay, failures are 503 so Apple retries); pure derive-from-records for REFUND, REVOKE and REFUND_REVERSED (the type stays
+authoritative, consumable refunds need it); a parking table for unmatched events (the 1 h 503-retry rule replaces it); JSONB payload snapshots
+(PII); re-keying chains from `linkedPurchaseToken`; mapping unknown Play states to `on_hold`.
+
+**Open rulings and questions (for the user / Josh):**
+1. Hint pack clawback `min(granted_hints, held)`: inferred from the purchases plan line 739, not ruled. Confirm.
+2. `REFUND_REVERSED` on a consumable: not re-credited (conservative). A re-credit needs a ruling.
+3. Pub/Sub project: default `airplane-games-9fe1e`, the user's call.
+4. Whether production takes Apple sandbox notifications (the sandbox URL points at `dev.api` unless the user chooses prod).
+5. Whether a Play license-tester (`testPurchase`) token may hold a Pass in production. Open.
+6. `CONSUMPTION_REQUEST` (Apple asks for consumption data) and Google's chargeback review (`pendingRefundReviewNotification`) are ignored. Product decision.
+7. The kill switch: built as `STORE_NOTIFICATIONS` (`on` default, `off`); confirm this is the setting wanted.
+
+**Cloud steps for the user (not done here; dev first, then prod; verify each against current store docs on the day):**
+- Apple: App Store Connect, App, App Information, App Store Server Notifications, version 2. Production URL
+  `https://api.playairplanegames.com/api/v1/store/notifications/apple`; Sandbox URL `https://dev.api.playairplanegames.com/api/v1/store/notifications/apple`
+  (or prod, per open ruling 4). Then Request a Test Notification.
+- Google, Pub/Sub: enable the Pub/Sub API in the chosen project; create a topic; grant
+  `google-play-developer-notifications@system.gserviceaccount.com` the Pub/Sub Publisher role on it; create a role-less push service account;
+  grant the Pub/Sub service agent Service Account Token Creator on that account; create a push subscription to
+  `https://dev.api.playairplanegames.com/api/v1/store/notifications/google` with OIDC authentication (that account; the audience string you
+  choose), ack deadline 30-60 s, an exponential retry policy, and a dead-letter topic.
+- Google, Play Console: Monetization setup, Real-time developer notifications: the topic (confirm the current menu name on the day); send a
+  test notification. Give the service account the server uses for the Play API the "View financial data" and "Manage orders" permissions
+  (voided purchases, refunds).
+- Host: set `GOOGLE_PUBSUB_AUDIENCE` and `GOOGLE_PUBSUB_PUSH_SERVICE_ACCOUNT` (the push account's email; both or neither, with the Play
+  settings), `TRUST_PROXY=1`, restart. Not secrets.
+
+**Rollback:** `STORE_NOTIFICATIONS=off` (both routes 503, hourly jobs stop); clear the Apple URLs in App Store Connect; pause the Pub/Sub
+subscription (Pub/Sub keeps messages 7 days; de-duplication makes a replay safe). The migration is additive, but after the in-memory retry
+chain is removed, rolling back to the old code strands `store_ack_queue` rows, and Google refunds an unacknowledged purchase after 3 days.
+Drain or inspect the queue before any rollback.
 
 ### Phase 5 — Content
 
@@ -468,7 +537,7 @@ are history.
 
 | SRS ID | Requirement | State | Evidence / next |
 |---|---|---|---|
-| MG-FCP-01 | Buy the Pass in the app | Partial | `POST /v1/purchases` with Apple and Google verifiers (P2/P3, API 0.22.1, `STORE_VERIFIER=stores`); entitlements set `first_class_until`. Not proven with a real device purchase; store notifications (P4), refunds and the acknowledge sweeper are not built (see MG-IAP-06) |
+| MG-FCP-01 | Buy the Pass in the app | Partial | `POST /v1/purchases` with Apple and Google verifiers (P2/P3, API 0.22.1, `STORE_VERIFIER=stores`); entitlements set `first_class_until`. Not proven with a real device purchase; store notifications, refunds and the acknowledge sweeper are built locally (T33-T35, not deployed; see MG-IAP-06) |
 | MG-FCP-02 | Web-bought Pass honoured in the app | Decided 2026-12-01 (OI-21): Stripe; design now, build waits on Josh, Q1 ("Final scope" item 6) | No web purchase route; not built |
 | MG-FCP-03 | Daily free hints for members | Backlog (Phase 4 "ads and Pass hint grants"); "site day" = the player's local date (OI-32, 2026-12-01; "Final scope" item 3) | Not built: hint ledger kinds are `starter, hint_pack, round_spend, trip_grant, day_streak_grant, store_purchase`; `TRIPS_PER_HINT = 4` for everyone (`src/rules/trips.ts:18`). Needs a migration (new kind), the "site day" definition (U7) and the Trip grant every 2 Trips for members |
 | MG-FCP-04 | Fewer ads | Done (server read) | Nothing server-side beyond `firstClassPass` in entitlements; the client decides banners and interstitials |
@@ -489,8 +558,8 @@ are history.
 | MG-IAP-02 | Status Point boosts | **Out of scope** (OI-24, 2026-12-01; overrides the proposal) | P5 dropped; no boost kind in the catalog or ledgers. IAP-2/IAP-3 closed |
 | MG-IAP-04 | No paywall on core content | Done (by absence) | No route gates play on a purchase |
 | MG-IAP-05 | Bought Miles never touch SP, rank, awards; no Pass multiplier | Done | P-E ASSUMPTION tests |
-| MG-IAP-06 | Refunds | Backlog (P4); SP-boost part dropped (OI-24); Miles-pack clawback ruled again 2026-12-01 (MP-3) | Ruling R5 (2026-11-05): a refunded Miles pack takes back only unspent Miles, never below 0. Needs notifications (`/v1/store/notifications/*` answer 404, `x-planned`) |
-| SH-05 (part) | Apple ASSN v2 and Google RTDN receivers, acknowledge sweeper, refund / revoke after grant | Backlog (P4) | Needs a public HTTPS URL and the owner's store setup |
+| MG-IAP-06 | Refunds | Built locally (T33-T35, branch `claude/store-refunds-t33-t35-297785`, not deployed; provisional API 0.4x.0 and migration 0042); SP-boost part dropped (OI-24) | Miles-pack clawback `min(granted, held)`, never below 0 (MP-3, applied). Hint packs use the same rule (inferred from the purchases plan, open ruling). A reversed consumable refund is not re-credited. Not proven: Apple sandbox and real JWS chain, real Pub/Sub delivery; needs the user's cloud steps (see "Store lifecycle (T33-T35)") |
+| SH-05 (part) | Apple ASSN v2 and Google RTDN receivers, acknowledge sweeper, refund / revoke after grant | Built locally (T33-T35), not deployed | Routes `POST /v1/store/notifications/{apple,google}`; needs the owner's store and Pub/Sub setup (see "Store lifecycle (T33-T35)") |
 
 ### 3.9 Advertising (MG-ADS), server side
 
@@ -582,7 +651,7 @@ are history.
 | SH-02 | Ledgered Miles, SP, hints, entitlements | Done | `miles_ledger`, `hint_ledger` (3.1, 3.2), `PlayerBalance.update` |
 | SH-03 | Server-issued Trips | Done | `POST /v1/trips`, `/complete`, `/abandon` (5.E, 5.F); SRS says in progress |
 | SH-04 | Content manifest | Done | `GET /v1/content/manifest`, `GET /v1/content/documents/{name}/{version}` (5.J, API 0.9.0); SRS says planned |
-| SH-05 | Receipt checks and store notifications | Partial | Verification built (P2/P3); notifications Backlog (P4), see MG-IAP-06 |
+| SH-05 | Receipt checks and store notifications | Partial | Verification built (P2/P3); notifications, refunds and the sweeper built locally (T33-T35, not deployed), see MG-IAP-06 |
 | SH-06 | Web purchase of the Pass | Decided (OI-21): Stripe webhooks into the shared entitlements table; waits on Josh, Q1 | |
 | SH-07 | Entitlement read | Done | `GET /v1/me/entitlements` (0.20.0); SRS says planned |
 | SH-08 | Bunny media, published-only anonymous reads | Done | 5.R (`GET /v1/public/media`, ADR-0001) |

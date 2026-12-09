@@ -9,4 +9,8 @@ export class NoneStoreVerifier implements StoreVerifier {
   async acknowledge(): Promise<AcknowledgeResult> {
     return { kind: "transient" };
   }
+
+  async acknowledgeToken(): Promise<AcknowledgeResult> {
+    return { kind: "transient" };
+  }
 }

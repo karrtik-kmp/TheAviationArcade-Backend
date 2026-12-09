@@ -698,12 +698,14 @@ describe("authorization header and global guard", () => {
     // 0.47.0 adds the staff player search and the staff awards read (both 401 without a token).
     // 0.48.0 (perfect-Trip bonus, T30) adds no route: the count stays at 97.
     // 0.49.0 (dealt Flight picks) adds no route: the count stays at 97.
-    expect(routes.length).toBe(97);
+    // 0.50.0 (store lifecycle) adds the two store notification routes, public and server to server: Apple's answers the probe's
+    // empty body 400 (strict schema); Google's answers 503 here because the test app has no Pub/Sub push settings (a token would be 401 once set).
+    expect(routes.length).toBe(99);
     for (const { method, path } of routes) {
       const concrete = path.replace(":roundId", randomUUID()).replace(":tripId", randomUUID()).replace(":module", "aircraft-identifier-military").replace(":name", "field-awards").replace(":version", "1").replace(":principal", "firebase:demo-airplane-games:x").replace(":role", "admin");
       const response = await send(method, concrete, {});
       // The guest media read is public; without ?ids it answers 400 (validation), never 401. The Plane of the Day read is public and needs no query: 200. The FAQ read is public and 404 until the first publish (the FAQ suite leaves none behind).
-      const expected = path.startsWith("/v1/health") ? 200 : path === "/v1/public/media" ? 400 : path === "/v1/public/plane-of-the-day" ? 200 : path === "/v1/public/plane-of-the-day/archive" ? 200 : path === "/v1/public/plane-of-the-day/:id" ? 400 : path === "/v1/public/faq" || path === "/v1/public/aviation-community" ? 404 : path === "/v1/public/marketplace/categories" ? 200 : path === "/v1/public/marketplace/products" ? 200 : path === "/v1/public/marketplace/products/:idOrSlug" ? 404 : path.startsWith("/v1/internal/") ? 404 : path === "/v1/public/contact" ? 422 : 401;
+      const expected = path.startsWith("/v1/health") ? 200 : path === "/v1/public/media" ? 400 : path === "/v1/public/plane-of-the-day" ? 200 : path === "/v1/public/plane-of-the-day/archive" ? 200 : path === "/v1/public/plane-of-the-day/:id" ? 400 : path === "/v1/public/faq" || path === "/v1/public/aviation-community" ? 404 : path === "/v1/public/marketplace/categories" ? 200 : path === "/v1/public/marketplace/products" ? 200 : path === "/v1/public/marketplace/products/:idOrSlug" ? 404 : path.startsWith("/v1/internal/") ? 404 : path === "/v1/public/contact" ? 422 : path === "/v1/store/notifications/apple" ? 400 : path === "/v1/store/notifications/google" ? 503 : 401;
       expect(response.status, `${method} ${path}`).toBe(expected);
     }
   });

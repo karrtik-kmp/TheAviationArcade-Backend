@@ -199,8 +199,8 @@ describe("migrations 0020 and 0021: store_transactions", () => {
 describe("migration 0020: store_subscriptions and store_accounts", () => {
   const sub = (over: { store?: string; original?: string; status?: string; player?: string } = {}) =>
     violated(
-      `INSERT INTO store_subscriptions (store, original_ref, player_id, product_id, status, expires_at, last_event_at)
-       VALUES ($1, $2, $3, $4, $5, now(), now())`,
+      `INSERT INTO store_subscriptions (store, original_ref, player_id, product_id, status, expires_at, period_expires_at, state_as_of, last_event_at)
+       VALUES ($1, $2, $3, $4, $5, now(), now(), now(), now())`,
       [over.store ?? "apple", over.original ?? `${REF}-sub-${++counter}`, over.player ?? PLAYER, DEMO_PASS_MONTHLY, over.status ?? "active"],
     );
 
@@ -277,7 +277,7 @@ describe("migration 0021: the Miles ledger kind", () => {
       ),
     ).toBeNull();
     expect(
-      await violated("INSERT INTO miles_ledger (player_id, delta, kind, ref, created_at) VALUES ($1, 5, 'store_refund', $2, now())", [PLAYER, `apple:${REF}-m2`]),
+      await violated("INSERT INTO miles_ledger (player_id, delta, kind, ref, created_at) VALUES ($1, 5, 'store_chargeback', $2, now())", [PLAYER, `apple:${REF}-m2`]),
     ).toBe("miles_ledger_kind_check");
   });
 });

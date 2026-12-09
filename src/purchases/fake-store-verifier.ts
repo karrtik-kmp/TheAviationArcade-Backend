@@ -1,4 +1,4 @@
-import type { AcknowledgeResult, StoreReference, StoreVerifier, VerifiedTransaction, VerifyResult } from "./store-verifier.js";
+import type { AcknowledgeResult, AcknowledgeTokenInput, StoreReference, StoreVerifier, VerifiedTransaction, VerifyResult } from "./store-verifier.js";
 
 /**
  * Deterministic fake store for tests and demo projects (never configurable in production, see config.module.ts). No clock, no
@@ -84,6 +84,12 @@ export class FakeStoreVerifier implements StoreVerifier {
 
   async acknowledge(transaction: VerifiedTransaction): Promise<AcknowledgeResult> {
     this.acknowledged.push(transaction.transactionRef);
+    return { kind: "ok" };
+  }
+
+  async acknowledgeToken(input: AcknowledgeTokenInput): Promise<AcknowledgeResult> {
+    // The fake's Google token is the transaction reference itself, so this lands in the same list.
+    this.acknowledged.push(input.token);
     return { kind: "ok" };
   }
 }

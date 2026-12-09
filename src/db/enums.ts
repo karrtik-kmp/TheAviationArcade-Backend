@@ -47,6 +47,7 @@ export const ADMIN_AUDIT_ACTIONS = [
   "marketplace_edit",
   "rank_grant",
   "pass_grant",
+  "store_refund",
 ] as const;
 /** Retailers of a marketplace product (migration 0036). Only Bookshop.org so far (brief marketplace-bookshop-2026-12-04). */
 export const MARKETPLACE_RETAILERS = ["bookshop"] as const;
@@ -99,6 +100,10 @@ export const STORE_ENVIRONMENTS = ["production", "sandbox", "fake"] as const;
 /** Pinned now for the notification wave (P4); the purchase route only writes `active`. */
 export const STORE_CLAIM_KINDS = ["transaction", "subscription"] as const;
 export const STORE_SUBSCRIPTION_STATUSES = ["active", "grace", "billing_retry", "on_hold", "expired", "revoked"] as const;
+/** Store lifecycle (docs/plans/store-lifecycle.md): refunded consumables, where the event came from, and the stores whose purchases need an acknowledge. */
+export const STORE_REFUND_KINDS = ["hint_pack", "miles_pack"] as const;
+export const STORE_REFUND_SOURCES = ["apple_notification", "google_rtdn", "google_voided", "apple_catchup"] as const;
+export const STORE_ACK_QUEUE_STORES = ["google"] as const;
 
 /** Editorial desks (docs/plans/website-content.md W1, migration 0022). Own literals: Plane of the Day is not a Module, so this is never derived from MODULE_IDS. */
 export const EDITORIAL_KINDS = ["identifier", "plane-of-the-day"] as const;
@@ -156,3 +161,8 @@ export type UgsLinkEventKind = (typeof UGS_LINK_EVENT_KINDS)[number];
 export type EditorialKind = (typeof EDITORIAL_KINDS)[number];
 export type EditorialStatus = (typeof EDITORIAL_STATUSES)[number];
 export type StoreSubscriptionStatus = (typeof STORE_SUBSCRIPTION_STATUSES)[number];
+export type StoreRefundKind = (typeof STORE_REFUND_KINDS)[number];
+export type StoreRefundSource = (typeof STORE_REFUND_SOURCES)[number];
+/** What a store notification handler did with the event (store_notifications.outcome). */
+export const STORE_NOTIFICATION_OUTCOMES = ["applied", "stale", "ignored", "unknown_ref", "tombstoned"] as const;
+export type StoreNotificationOutcome = (typeof STORE_NOTIFICATION_OUTCOMES)[number];

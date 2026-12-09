@@ -55,6 +55,7 @@ describe("loadConfig", () => {
       minClientBuild: undefined,
       blobStore: "memory",
       storeVerifier: "none",
+      storeNotifications: "on",
       bunny: undefined,
       apiDocs: true,
       dealFromItems: [],
@@ -784,6 +785,40 @@ describe("STORE_VERIFIER=stores", () => {
     const demo = { ...local, STORE_VERIFIER: "stores", ...apple };
     expect(message(demo)).toContain("demo- FIREBASE_PROJECT_ID");
     expect(loadConfig({ ...demo, APP_ENV: "test" }).apple?.keyId).toBe("ABCDE12345");
+  });
+
+  describe("Google Pub/Sub push (docs/plans/store-lifecycle.md T34)", () => {
+    const pubsub = { GOOGLE_PUBSUB_AUDIENCE: "https://api.example.test/v1/store/notifications/google", GOOGLE_PUBSUB_PUSH_SERVICE_ACCOUNT: "push@example-project.iam.gserviceaccount.com" };
+
+    it("both give config.google.pubsub; neither leaves it absent", () => {
+      expect(loadConfig(stores({ ...google, ...pubsub })).google?.pubsub).toEqual({ audience: pubsub.GOOGLE_PUBSUB_AUDIENCE, serviceAccount: pubsub.GOOGLE_PUBSUB_PUSH_SERVICE_ACCOUNT });
+      expect(loadConfig(stores(google)).google?.pubsub).toBeUndefined();
+    });
+
+    it("one without the other is refused, naming the settings", () => {
+      for (const one of [{ GOOGLE_PUBSUB_AUDIENCE: pubsub.GOOGLE_PUBSUB_AUDIENCE }, { GOOGLE_PUBSUB_PUSH_SERVICE_ACCOUNT: pubsub.GOOGLE_PUBSUB_PUSH_SERVICE_ACCOUNT }]) {
+        expect(message(stores({ ...google, ...one }))).toBe("Invalid environment configuration: GOOGLE_PUBSUB_AUDIENCE and GOOGLE_PUBSUB_PUSH_SERVICE_ACCOUNT: set both or neither");
+      }
+    });
+
+    it("needs Google configured and STORE_VERIFIER=stores", () => {
+      expect(message(stores({ ...apple, ...pubsub }))).toContain("GOOGLE_PUBSUB_* need the GOOGLE_PLAY_* settings");
+      expect(message({ ...realLocal, ...pubsub })).toContain("GOOGLE_PUBSUB_AUDIENCE");
+      expect(message({ ...realLocal, ...pubsub })).toContain("STORE_VERIFIER is not stores");
+    });
+
+    it("a service account that is not an email is refused without echoing it", () => {
+      const text = message(stores({ ...google, ...pubsub, GOOGLE_PUBSUB_PUSH_SERVICE_ACCOUNT: "not an email" }));
+      expect(text).toBe("Invalid environment configuration: GOOGLE_PUBSUB_PUSH_SERVICE_ACCOUNT");
+    });
+  });
+
+  describe("STORE_NOTIFICATIONS", () => {
+    it("defaults to on; off is accepted; anything else is refused", () => {
+      expect(loadConfig(realLocal).storeNotifications).toBe("on");
+      expect(loadConfig({ ...realLocal, STORE_NOTIFICATIONS: "off" }).storeNotifications).toBe("off");
+      expect(message({ ...realLocal, STORE_NOTIFICATIONS: "maybe" })).toContain("STORE_NOTIFICATIONS");
+    });
   });
 
   describe("production", () => {

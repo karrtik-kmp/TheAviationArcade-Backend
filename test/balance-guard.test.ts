@@ -42,6 +42,7 @@ const AWARDS = rawTable("player_field_awards", "playerFieldAwards");
 const STORE_TX = rawTable("store_transactions", "storeTransactions");
 const STORE_SUBS = rawTable("store_subscriptions", "storeSubscriptions");
 const STORE_CLAIMS = rawTable("store_claims", "storeClaims");
+const STORE_LIFECYCLE = `(?:${rawTable("store_refunds", "storeRefunds")}|${rawTable("store_notifications", "storeNotifications")}|${rawTable("store_ack_queue", "storeAckQueue")}|${rawTable("store_sweep_state", "storeSweepState")})`;
 const QUEUE = `(?:${rawTable("ugs_mirror_outbox", "ugsMirrorOutbox")}|${rawTable("ugs_mirror_deletions", "ugsMirrorDeletions")})`;
 const PROTECTED = id("players|milesLedger|hintLedger|ugsLinks|ugsMirrorOutbox|ugsMirrorDeletions|ugsMirrorPace|rankGrants");
 const NOT_BACKTICK = "[^;`]";
@@ -98,11 +99,11 @@ export const RULES: { name: string; pattern: RegExp }[] = [
     ),
   },
   {
-    // Verified store purchases and Pass subscriptions are written once per grant, inside PlayerBalance.update's transaction,
-    // by the files in PURCHASE_WRITERS only (docs/plans/purchases.md).
-    name: "writes store_transactions, store_subscriptions or store_claims",
+    // Verified store purchases, Pass subscriptions and the store lifecycle records (refunds, notification ids, the acknowledge queue,
+    // sweep state) are written by the files in PURCHASE_WRITERS only (docs/plans/purchases.md, docs/plans/store-lifecycle.md).
+    name: "writes store_transactions, store_subscriptions, store_claims or the store lifecycle tables",
     pattern: R(
-      String.raw`\.(?:insert|update|delete)\(\s*${id("storeTransactions|storeSubscriptions|storeClaims")}\s*\)|\b(?:insert\s+into|update(?:\s+only)?|delete\s+from)\s+(?:${STORE_TX}|${STORE_SUBS}|${STORE_CLAIMS})`,
+      String.raw`\.(?:insert|update|delete)\(\s*${id("storeTransactions|storeSubscriptions|storeClaims|storeRefunds|storeNotifications|storeAckQueue|storeSweepState")}\s*\)|\b(?:insert\s+into|update(?:\s+only)?|delete\s+from)\s+(?:${STORE_TX}|${STORE_SUBS}|${STORE_CLAIMS}|${STORE_LIFECYCLE})`,
       "i",
     ),
   },
@@ -147,15 +148,19 @@ export const AWARD_WRITERS: Record<string, string> = {
   "src/trips/trip-completion.ts": "collects Cards and records earned Field Awards once per complete, inside PlayerBalance.update (T3)",
 };
 
-/** Files outside src/balance that may write store_transactions, store_subscriptions or store_claims, and why. */
+/**
+ * Files outside src/balance that may write the purchase and store lifecycle tables, and why.
+ */
 export const PURCHASE_WRITERS: Record<string, string> = {
-  "src/purchases/purchase-grant.ts": "records a verified store transaction, its Pass subscription and the store_claims tombstones inside PlayerBalance.update (purchases wave P)",
+  "src/purchases/purchase-grant.ts":
+    "records a verified store transaction, its Pass subscription, the store_claims tombstones, refunds, notification ids, acknowledge-queue inserts and sweep state, inside PlayerBalance.update (purchases wave P, store lifecycle S2)",
+  "src/store/store-ack-queue.ts": "the acknowledge sweeper's own claim (attempts, next_attempt_at) and delete of store_ack_queue rows; no player data, no balance (store lifecycle S4)",
 };
 
 const PACE_RULE = "writes ugs_mirror_pace";
 const AWARD_RULE = "writes Clipper Cards or Field Awards";
 const TRIP_RULE = "writes trips or player_counters";
-const PURCHASE_RULE = "writes store_transactions, store_subscriptions or store_claims";
+const PURCHASE_RULE = "writes store_transactions, store_subscriptions, store_claims or the store lifecycle tables";
 const IMPORT_RULE = "imports a ledger or mirror-queue table";
 
 /** Names of the rules the given source violates. */
@@ -290,6 +295,35 @@ describe("balance guard checker catches seeded violations", () => {
       "await tx.execute(sql`insert into ${storeClaims} (store) values ('apple')`);",
     ]) {
       expect(violations(seeded), seeded).toContain(PURCHASE_RULE);
+    }
+  });
+
+  it("writes to the store lifecycle tables: drizzle and raw SQL, any quoting", () => {
+    for (const seeded of [
+      "await tx.insert(storeRefunds).values({});",
+      "await tx.update(schema.storeRefunds).set({}).where(x);",
+      "await tx.insert(storeNotifications).values({}).onConflictDoNothing();",
+      "await tx\n  .delete(\n    storeNotifications\n  );",
+      "await tx.insert(storeAckQueue).values({}).onConflictDoNothing();",
+      "await tx.delete(schema.storeAckQueue).where(x);",
+      "await tx.update(storeSweepState).set({}).where(x);",
+      "await tx.execute(sql`INSERT INTO store_refunds (store) VALUES ('apple')`);",
+      "await tx.execute(sql`UPDATE store_ack_queue SET attempts = attempts + 1`);",
+      'await tx.execute(sql`DELETE FROM "store_notifications" WHERE received_at < now()`);',
+      "await tx.execute(sql`update ${storeSweepState} set lease_until = now()`);",
+      "await tx.execute(sql`delete from public.store_ack_queue`);",
+    ]) {
+      expect(violations(seeded), seeded).toContain(PURCHASE_RULE);
+    }
+  });
+
+  it("reading the store lifecycle tables is fine", () => {
+    for (const seeded of [
+      "await tx.select().from(storeRefunds).where(x);",
+      "await tx.select().from(storeAckQueue);",
+      "await tx.execute(sql`SELECT count(*) FROM store_notifications`);",
+    ]) {
+      expect(violations(seeded), seeded).not.toContain(PURCHASE_RULE);
     }
   });
 

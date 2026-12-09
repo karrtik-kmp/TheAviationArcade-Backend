@@ -887,7 +887,7 @@ describe("openapi contract: real responses validate against the spec", () => {
         [`spec-${randomUUID()}`, googleToken, buyer, DEMO_HINT_5, DEMO_PASS_MONTHLY],
       );
       await sql.query(
-        "INSERT INTO store_subscriptions (store, original_ref, player_id, product_id, status, expires_at, last_event_at) VALUES ('google', $1, $2, $3, 'active', now() + interval '30 days', now())",
+        "INSERT INTO store_subscriptions (store, original_ref, player_id, product_id, status, expires_at, period_expires_at, state_as_of, last_event_at) VALUES ('google', $1, $2, $3, 'active', now() + interval '30 days', now() + interval '30 days', now(), now())",
         [`spec-orig-${randomUUID()}`, buyer, DEMO_PASS_MONTHLY],
       );
       await sql.query("UPDATE players SET first_class_until = now() + interval '30 days' WHERE id = $1", [buyer]);

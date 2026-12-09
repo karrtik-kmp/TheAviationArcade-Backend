@@ -46,12 +46,18 @@ export type VerifyResult =
   | { kind: "invalid"; reason: string }
   | { kind: "transient"; retryAfterMs?: number };
 
-export type AcknowledgeResult = { kind: "ok" } | { kind: "transient" };
+/** `gone`: the store says the purchase no longer exists (Google 404/410), so the durable queue drops it instead of retrying. */
+export type AcknowledgeResult = { kind: "ok" } | { kind: "transient" } | { kind: "gone" };
+
+/** What the acknowledge queue keeps of a purchase: no player, no transaction, just what the store call needs. */
+export type AcknowledgeTokenInput = { productId: string; token: string; subscription: boolean };
 
 export interface StoreVerifier {
   verify(reference: StoreReference, context: VerifyContext, signal: AbortSignal): Promise<VerifyResult>;
   /** Google only: acknowledge a granted purchase within the store's window. Apple answers ok. */
   acknowledge(transaction: VerifiedTransaction, signal: AbortSignal): Promise<AcknowledgeResult>;
+  /** The same acknowledge from the durable queue's row (the sweeper has no VerifiedTransaction). Google only; Apple answers ok. */
+  acknowledgeToken(input: AcknowledgeTokenInput, signal: AbortSignal): Promise<AcknowledgeResult>;
 }
 
 /** Nest injection token of the configured verifier (`STORE_VERIFIER=none|fake|stores`). */

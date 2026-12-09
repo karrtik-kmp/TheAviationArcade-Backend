@@ -83,6 +83,8 @@ keys. Players created this way live in your local database only.
 | `STORE_VERIFIER` | `none` (default), `fake` or `stores`. Who checks store purchases. `none`: `POST /v1/purchases` answers 503 `store_unavailable` (the app keeps the purchase pending). `fake`: the deterministic test store (see "Purchases"); a startup error when `APP_ENV=production`, and outside `APP_ENV=test` unless `FIREBASE_PROJECT_ID` starts with `demo-`. `stores`: the real Apple and Google verifiers, for the stores whose settings are given (below); refused with a `demo-` project outside `APP_ENV=test` |
 | `APPLE_BUNDLE_ID`, `APPLE_IAP_KEY_ID`, `APPLE_IAP_ISSUER_ID`, `APPLE_APP_APPLE_ID`, `APPLE_IAP_KEY_FILE` or `APPLE_IAP_KEY` | Apple App Store Server API (all or none; one key form). Only with `STORE_VERIFIER=stores`. Owner steps: [docs/setup/store-credentials.md](docs/setup/store-credentials.md) |
 | `GOOGLE_PLAY_PACKAGE_NAME`, `GOOGLE_PLAY_SERVICE_ACCOUNT_FILE` or `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | Google Play Developer API (all or none; one key form). Only with `STORE_VERIFIER=stores`. A key file may be outside the repo or in its own git-ignored `secrets/` folder (not in production) |
+| `GOOGLE_PUBSUB_AUDIENCE`, `GOOGLE_PUBSUB_PUSH_SERVICE_ACCOUNT` | The OIDC audience and service-account email of the Pub/Sub push subscription that calls `/v1/store/notifications/google`. Both or neither; only with `STORE_VERIFIER=stores` and the Google Play settings. Not secrets |
+| `STORE_NOTIFICATIONS` | `on` (default) or `off`. Kill switch for the store notification routes: `off` answers 503 on both and skips the hourly store jobs (Apple catch-up, Google voided sweep, retention); the acknowledge sweeper keeps running. See "Store notifications" below |
 | `FIREBASE_ADMIN_SERVICE_ACCOUNT_FILE` | Real projects only. Path to a service-account JSON key of `FIREBASE_PROJECT_ID` (its `project_id` must match) with the Firebase Authentication Admin role, read like the store keys (outside the repo, or its git-ignored `secrets/` folder when not in production). Granting `admin` uses it to mark the account's email verified (ADR-0002 follow-up 2026-11-19). Unset: the server starts with a warning and every admin grant answers 503. Owner and server steps: [docs/setup/firebase-admin.md](docs/setup/firebase-admin.md) |
 | `FIREBASE_AUTH_EMULATOR_HOST` | `demo-airplane-games` only, never in production: loopback `host:port` of the Auth Emulator that admin grants use instead (`npm run auth:emulator`, 127.0.0.1:9199). The e2e suite sets it and starts the emulator itself |
 | `ADMIN_REFRESH_INTERNAL_KEY_FILE` | Optional. Path to a file holding the per-environment shared secret (at least 32 bytes of key, from a random generator such as `openssl rand -base64 32`) that the Admin's server sends as `X-Internal-Key` to the loopback-only `/v1/internal/admin-refresh/*` routes (0.36.0). A different key on every environment, read like the store keys (outside the repo, or its git-ignored `secrets/` folder when not in production). Unset: those routes always answer 404 and start-up logs one warning. A set path that is missing, unreadable or too short stops the start. Never logged |
@@ -453,6 +455,14 @@ answers checked against `certs/apple/AppleRootCA-G3.cer`) and Google (Play Devel
 answered only when the store says the purchase is bad; anything that may be ours is 503, so the app keeps the purchase. Key files
 live outside the repo and are never logged. Not yet proven against a real store: the first sandbox purchase needs the owner's keys
 and a device build.
+
+### Store notifications (T33-T35, built locally, not deployed)
+
+Apple (`POST /v1/store/notifications/apple`, App Store Server Notifications v2) and Google Play (`POST /v1/store/notifications/google`, through
+Pub/Sub push) call the server directly; the app never calls them. Apple's signed payload and Google's OIDC token are the only credentials.
+Behind nginx set `TRUST_PROXY=1`, or the per-IP bucket sees only the proxy. Point the store consoles at a host only after its routes are
+verified (dev first). The owner's cloud steps, the rollback and the open rulings are in [docs/TASKS.md](docs/TASKS.md), "Store lifecycle (T33-T35)".
+Without the real stores, tests use signed fixtures and fake clients only.
 
 ## Content documents and the manifest (slice T4)
 

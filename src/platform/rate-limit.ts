@@ -1,8 +1,9 @@
 import { Injectable } from "@nestjs/common";
 import type { ExecutionContext } from "@nestjs/common";
-import { ThrottlerGuard } from "@nestjs/throttler";
-import type { ThrottlerLimitDetail, ThrottlerModuleOptions, ThrottlerStorage } from "@nestjs/throttler";
-import type { Request } from "express";
+import { ThrottlerGuard, ThrottlerStorage } from "@nestjs/throttler";
+import type { ThrottlerLimitDetail, ThrottlerModuleOptions } from "@nestjs/throttler";
+import type { NestExpressApplication } from "@nestjs/platform-express";
+import type { NextFunction, Request, Response } from "express";
 import { INTERNAL_ONLY } from "../admin-refresh/internal-access.js";
 import { ApiError } from "../common/errors.js";
 import type { AppConfig } from "../config/config.module.js";
@@ -31,6 +32,29 @@ export async function countAuthenticatedRequest(
   const record = await storage.increment(`${THROTTLER_NAME}:principal:${principal}`, WINDOW_MS, limit, 0, THROTTLER_NAME);
   countedEarly.add(req);
   if (record.isBlocked) throw rateLimited(record.timeToBlockExpire);
+}
+
+/** Per-IP cap of the store notification routes: generous (Apple and Google call from a few addresses) but its own, never the shared public bucket. */
+export const STORE_NOTIFY_LIMIT_PER_MIN = 600;
+
+/**
+ * Express middleware for `app.use("/v1/store/notifications/<store>", ...)`, ahead of the body reader. The routes are server to server and
+ * public, so they are counted per client IP (`req.ip`, which needs TRUST_PROXY behind nginx) in the bucket `store-notify:<store>` and
+ * RateLimitGuard then skips them: a flood of notifications cannot starve the public routes' bucket, nor the other way round.
+ */
+export function storeNotifyLimit(app: NestExpressApplication, store: "apple" | "google", limitPerMin: number = STORE_NOTIFY_LIMIT_PER_MIN) {
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    app
+      .get<ThrottlerStorage>(ThrottlerStorage)
+      .increment(`${THROTTLER_NAME}:store-notify:${store}:${req.ip ?? "unknown"}`, WINDOW_MS, limitPerMin, 0, THROTTLER_NAME)
+      .then(
+        (record) => {
+          countedEarly.add(req);
+          next(record.isBlocked ? rateLimited(record.timeToBlockExpire) : undefined);
+        },
+        (error: unknown) => next(error),
+      );
+  };
 }
 
 function rateLimited(timeToBlockExpire: number): ApiError {

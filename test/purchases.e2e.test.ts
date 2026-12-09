@@ -11,7 +11,7 @@ import { APP_CONFIG, loadConfig } from "../src/config/config.module.js";
 import type { AppConfig } from "../src/config/config.module.js";
 import { MIN_ROUND_MS } from "../src/rounds/rounds.service.js";
 import { FakeStoreVerifier, fakeReference } from "../src/purchases/fake-store-verifier.js";
-import { PurchasesService } from "../src/purchases/purchases.service.js";
+import { StoreAckQueue } from "../src/store/store-ack-queue.js";
 import { STORE_VERIFIER } from "../src/purchases/store-verifier.js";
 import type { StoreVerifier } from "../src/purchases/store-verifier.js";
 import { DEMO_HINT_15, DEMO_HINT_5, DEMO_MILES_25000, DEMO_MILES_5000, DEMO_PASS_MONTHLY, DEMO_PASS_YEARLY, seedDemoProducts, seedProduct } from "./store-helpers.js";
@@ -101,6 +101,8 @@ const playerTxCount = (principal: string) => count("SELECT count(*)::int AS n FR
 const hintRows = (principal: string) => count("SELECT count(*)::int AS n FROM hint_ledger WHERE player_id = $1 AND kind = 'store_purchase'", [principal]);
 const playerRow = async (principal: string) => (await sql.query("SELECT * FROM players WHERE id = $1", [principal])).rows[0];
 
+/** Rows of the durable acknowledge queue for a Google purchase token. */
+const queued = (token: string) => count("SELECT count(*)::int AS n FROM store_ack_queue WHERE purchase_token = $1", [token]);
 const milesRows = (principal: string) => count("SELECT count(*)::int AS n FROM miles_ledger WHERE player_id = $1 AND kind = 'store_purchase'", [principal]);
 
 /** A fresh catalog product, so subscription chains and references of one test never meet another test's. */
@@ -705,6 +707,7 @@ describe("POST /v1/purchases: what the store says", () => {
         throw new Error("store exploded");
       },
       acknowledge: async () => ({ kind: "ok" }),
+      acknowledgeToken: async () => ({ kind: "ok" }),
     };
     const broken = await buildApp({ storeVerifier: "fake" }, throwing);
     extraApps.push(broken);
@@ -715,13 +718,14 @@ describe("POST /v1/purchases: what the store says", () => {
     expect(Number(res.headers["retry-after"])).toBeGreaterThan(0);
   });
 
-  it("a failing acknowledge is logged and does not fail the purchase", async () => {
+  it("a failing acknowledge is logged and does not fail the purchase; the durable queue row stays", async () => {
     const real = new FakeStoreVerifier();
     const failing: StoreVerifier = {
       verify: (ref) => real.verify(ref),
       acknowledge: async () => {
         throw new Error("play is down");
       },
+      acknowledgeToken: async () => ({ kind: "transient" }),
     };
     const withFailingAck = await buildApp({ storeVerifier: "fake" }, failing);
     extraApps.push(withFailingAck);
@@ -732,30 +736,45 @@ describe("POST /v1/purchases: what the store says", () => {
     expect(res.status).toBe(200);
     expect(res.body.status).toBe("granted");
     expect(await txCount(ref)).toBe(1);
+    expect(await queued(ref)).toBe(1);
   });
 
-  it("a transient acknowledge is retried in the background (bounded) while the answer stays 200", async () => {
+  it("a transient inline acknowledge leaves a queue row, not yet due; once due the sweeper acknowledges it and deletes the row, while the answer stayed 200", async () => {
     const real = new FakeStoreVerifier();
-    let calls = 0;
+    const acknowledgedByQueue: string[] = [];
+    let inline = 0;
     const flaky: StoreVerifier = {
       verify: (ref) => real.verify(ref),
-      acknowledge: async () => (++calls < 3 ? { kind: "transient" } : { kind: "ok" }),
+      acknowledge: async () => {
+        inline++;
+        return { kind: "transient" };
+      },
+      acknowledgeToken: async (input) => {
+        acknowledgedByQueue.push(input.token);
+        return { kind: "ok" };
+      },
     };
     const app = await buildApp({ storeVerifier: "fake" }, flaky);
     extraApps.push(app);
-    const service = app.get(PurchasesService);
-    service.acknowledgeRetryDelaysMs = [5, 5, 5];
     const player = await newPlayer({ on: app.getHttpServer() });
     const ref = fakeReference({ productId: DEMO_HINT_5, purchasedAtSec: uniqueSec() });
     const res = await buy(player, "google", DEMO_HINT_5, ref, app.getHttpServer());
     expect(res.status).toBe(200);
     expect(res.body.status).toBe("granted");
-    for (let i = 0; i < 100 && (calls < 3 || service.pendingAcknowledgeRetries > 0); i++) await new Promise((r) => setTimeout(r, 10));
-    expect(calls).toBe(3); // inline + two background retries, then it stops
-    expect(service.pendingAcknowledgeRetries).toBe(0);
+    expect(inline).toBe(1);
+    const row = (await sql.query("SELECT attempts, next_attempt_at > clock_timestamp() AS later FROM store_ack_queue WHERE purchase_token = $1", [ref])).rows[0];
+    expect(row).toEqual({ attempts: 0, later: true });
+
+    const queue = app.get(StoreAckQueue);
+    await queue.sweep();
+    expect(acknowledgedByQueue).not.toContain(ref); // first retry is about two minutes out
+    await sql.query("UPDATE store_ack_queue SET next_attempt_at = clock_timestamp() - interval '1 second' WHERE purchase_token = $1", [ref]);
+    await queue.sweep();
+    expect(acknowledgedByQueue.filter((t) => t === ref)).toHaveLength(1);
+    expect(await queued(ref)).toBe(0);
   });
 
-  it("background acknowledge retries stop at the bound and on shutdown", async () => {
+  it("a replay while the acknowledge keeps failing still has one queue row (each request tries once inline)", async () => {
     const real = new FakeStoreVerifier();
     let calls = 0;
     const down: StoreVerifier = {
@@ -764,82 +783,29 @@ describe("POST /v1/purchases: what the store says", () => {
         calls++;
         return { kind: "transient" };
       },
+      acknowledgeToken: async () => ({ kind: "transient" }),
     };
     const app = await buildApp({ storeVerifier: "fake" }, down);
     extraApps.push(app);
-    const service = app.get(PurchasesService);
-    service.acknowledgeRetryDelaysMs = [5, 5];
-    const player = await newPlayer({ on: app.getHttpServer() });
-    await buy(player, "google", DEMO_HINT_5, fakeReference({ productId: DEMO_HINT_5, purchasedAtSec: uniqueSec() }), app.getHttpServer());
-    for (let i = 0; i < 100 && (calls < 3 || service.pendingAcknowledgeRetries > 0); i++) await new Promise((r) => setTimeout(r, 10));
-    expect(calls).toBe(3); // inline + the two configured retries, no more
-    expect(service.pendingAcknowledgeRetries).toBe(0);
-
-    service.acknowledgeRetryDelaysMs = [60_000];
-    await buy(player, "google", DEMO_HINT_5, fakeReference({ productId: DEMO_HINT_5, purchasedAtSec: uniqueSec() }), app.getHttpServer());
-    expect(service.pendingAcknowledgeRetries).toBe(1);
-    service.onModuleDestroy();
-    expect(service.pendingAcknowledgeRetries).toBe(0);
-  });
-
-  it("a replay while a background acknowledge chain is pending does not start a second chain", async () => {
-    const real = new FakeStoreVerifier();
-    let calls = 0;
-    const down: StoreVerifier = {
-      verify: (ref) => real.verify(ref),
-      acknowledge: async () => {
-        calls++;
-        return { kind: "transient" };
-      },
-    };
-    const app = await buildApp({ storeVerifier: "fake" }, down);
-    extraApps.push(app);
-    const service = app.get(PurchasesService);
-    service.acknowledgeRetryDelaysMs = [60_000];
     const player = await newPlayer({ on: app.getHttpServer() });
     const ref = fakeReference({ productId: DEMO_HINT_5, purchasedAtSec: uniqueSec() });
-    const first = await buy(player, "google", DEMO_HINT_5, ref, app.getHttpServer());
-    expect(first.body.status).toBe("granted");
-    expect(service.pendingAcknowledgeRetries).toBe(1);
+    expect((await buy(player, "google", DEMO_HINT_5, ref, app.getHttpServer())).body.status).toBe("granted");
+    expect(await queued(ref)).toBe(1);
     const replay = await buy(player, "google", DEMO_HINT_5, ref, app.getHttpServer());
     expect(replay.status).toBe(200);
-    expect(calls).toBe(2); // each request still tries once inline
-    expect(service.pendingAcknowledgeRetries).toBe(1); // but no second chain
-    service.onModuleDestroy();
-    expect(service.pendingAcknowledgeRetries).toBe(0);
+    expect(calls).toBe(2);
+    expect(await queued(ref)).toBe(1);
   });
 
-  it("shutdown while a background acknowledge is in flight schedules no new timer afterwards", async () => {
-    const real = new FakeStoreVerifier();
-    let calls = 0;
-    let retryStarted = false;
-    let release: () => void = () => undefined;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const slow: StoreVerifier = {
-      verify: (ref) => real.verify(ref),
-      acknowledge: async () => {
-        calls++;
-        if (calls === 1) return { kind: "transient" };
-        retryStarted = true;
-        await gate;
-        return { kind: "transient" };
-      },
-    };
-    const app = await buildApp({ storeVerifier: "fake" }, slow);
-    extraApps.push(app);
-    const service = app.get(PurchasesService);
-    service.acknowledgeRetryDelaysMs = [5, 5];
-    const player = await newPlayer({ on: app.getHttpServer() });
-    await buy(player, "google", DEMO_HINT_5, fakeReference({ productId: DEMO_HINT_5, purchasedAtSec: uniqueSec() }), app.getHttpServer());
-    for (let i = 0; i < 100 && !retryStarted; i++) await new Promise((r) => setTimeout(r, 10));
-    expect(retryStarted).toBe(true);
-    service.onModuleDestroy();
-    release();
-    await new Promise((r) => setTimeout(r, 50));
-    expect(service.pendingAcknowledgeRetries).toBe(0);
-    expect(calls).toBe(2); // no third attempt was scheduled
+  it("a successful inline acknowledge removes the queue row; Apple never queues", async () => {
+    const player = await newPlayer();
+    const ref = fakeReference({ productId: DEMO_HINT_5, purchasedAtSec: uniqueSec() });
+    expect((await buy(player, "google", DEMO_HINT_5, ref)).body.status).toBe("granted");
+    expect(fake.acknowledged).toContain(ref);
+    expect(await queued(ref)).toBe(0);
+    const appleRef = fakeReference({ productId: DEMO_HINT_5, purchasedAtSec: uniqueSec() });
+    expect((await buy(player, "apple", DEMO_HINT_5, appleRef)).body.status).toBe("granted");
+    expect(await count("SELECT count(*)::int AS n FROM store_ack_queue WHERE purchase_token = $1", [appleRef])).toBe(0);
   });
 
   it("a Google purchase the store already reports acknowledged is not acknowledged again", async () => {
@@ -854,13 +820,16 @@ describe("POST /v1/purchases: what the store says", () => {
         calls++;
         return { kind: "ok" };
       },
+      acknowledgeToken: async () => ({ kind: "ok" }),
     };
     const app = await buildApp({ storeVerifier: "fake" }, acked);
     extraApps.push(app);
     const player = await newPlayer({ on: app.getHttpServer() });
-    const res = await buy(player, "google", DEMO_HINT_5, fakeReference({ productId: DEMO_HINT_5, purchasedAtSec: uniqueSec() }), app.getHttpServer());
+    const ackedRef = fakeReference({ productId: DEMO_HINT_5, purchasedAtSec: uniqueSec() });
+    const res = await buy(player, "google", DEMO_HINT_5, ackedRef, app.getHttpServer());
     expect(res.body.status).toBe("granted");
     expect(calls).toBe(0);
+    expect(await queued(ackedRef)).toBe(0); // nothing for the sweeper to do either
   });
 });
 
@@ -1070,6 +1039,7 @@ describe("POST /v1/purchases: the product is read before any store call", () => 
         return real.verify(ref);
       },
       acknowledge: (transaction) => real.acknowledge(transaction),
+      acknowledgeToken: (input) => real.acknowledgeToken(input),
     };
     const watched = await buildApp({ storeVerifier: "fake" }, spy);
     extraApps.push(watched);

@@ -221,6 +221,7 @@ const DETAILS: Record<AdminAuditAction, { target: string; detail: Record<string,
   marketplace_edit: { target: "mkt-1", detail: { productId: 1, fromVersion: 1, version: 2, diff: [{ field: "published", from: false, to: true }] } },
   rank_grant: { target: principal, detail: { grantId: 1, fromRank: "trainee", toRank: "captain", spDelta: 50000, version: 3, reasonLength: 24 } },
   pass_grant: { target: principal, detail: { grantId: 1, endsAt: "2027-06-01T00:00:00.000Z", previousUntil: null, version: 4, reasonLength: 31 } },
+  store_refund: { target: principal, actor: "store:apple_notification", detail: { store: "apple", productKind: "miles_pack", granted: 5000, clawed: 1200, shortfall: 3800 } },
 };
 
 /** Every key anywhere in the value, with the path to it. */

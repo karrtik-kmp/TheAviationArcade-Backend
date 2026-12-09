@@ -64,6 +64,8 @@ export type AppConfig = {
   apple: AppleStoreConfig | undefined;
   /** Present only with STORE_VERIFIER=stores and every GOOGLE_PLAY_* setting given. Holds a private key: never log or echo it. */
   google: GoogleStoreConfig | undefined;
+  /** STORE_NOTIFICATIONS: `off` makes the store notification routes answer 503 and skips the catch-up sweeps (the acknowledge sweeper stays on). */
+  storeNotifications: StoreNotificationsMode;
   /** Present only when blobStore is "bunny". The password is a secret: never log or echo it. */
   bunny: BunnyConfig | undefined;
   /** Present only when both BUNNY_CDN_* settings are given; without it image previews carry `url: null` (reason `cdn_not_configured`). */
@@ -157,8 +159,12 @@ export type AppleStoreConfig = {
   privateKeyPem: string;
 };
 
+export type StoreNotificationsMode = "on" | "off";
+
 export type GoogleStoreConfig = {
   packageName: string;
+  /** Real-time developer notifications: the push subscription's OIDC audience and service account. Neither is a secret. Both or neither. */
+  pubsub?: { audience: string; serviceAccount: string };
   /** Service-account email (not a secret; it is logged at start-up). */
   clientEmail: string;
   privateKeyId: string;
@@ -344,6 +350,11 @@ const envSchema = z.object({
   GOOGLE_PLAY_PACKAGE_NAME: optionalText,
   GOOGLE_PLAY_SERVICE_ACCOUNT_FILE: optionalText,
   GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: optionalText,
+  /** Pub/Sub push (docs/plans/store-lifecycle.md): both or neither, only with STORE_VERIFIER=stores and Google configured. */
+  GOOGLE_PUBSUB_AUDIENCE: optionalText,
+  GOOGLE_PUBSUB_PUSH_SERVICE_ACCOUNT: optionalText,
+  /** on (default) | off: the kill switch of the Apple and Google notification routes. */
+  STORE_NOTIFICATIONS: z.enum(["on", "off"]).default("on"),
   BUNNY_STORAGE_ZONE: z.string().trim().optional(),
   /** Not trimmed: a password is used byte for byte. Blank (whitespace only) counts as unset. */
   BUNNY_STORAGE_PASSWORD: z.string().optional(),
@@ -656,6 +667,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     storeVerifier: STORE_VERIFIER,
     apple,
     google,
+    storeNotifications: parsed.data.STORE_NOTIFICATIONS,
     bunny,
     cdn,
     ugs,
@@ -732,6 +744,8 @@ type StoreEnv = {
   GOOGLE_PLAY_PACKAGE_NAME?: string | undefined;
   GOOGLE_PLAY_SERVICE_ACCOUNT_FILE?: string | undefined;
   GOOGLE_PLAY_SERVICE_ACCOUNT_JSON?: string | undefined;
+  GOOGLE_PUBSUB_AUDIENCE?: string | undefined;
+  GOOGLE_PUBSUB_PUSH_SERVICE_ACCOUNT?: string | undefined;
 };
 
 const INSIDE_REPO = "must point outside the working directory";
@@ -821,6 +835,7 @@ function parseStoresConfig(
   const googleNames = ["GOOGLE_PLAY_PACKAGE_NAME", "GOOGLE_PLAY_SERVICE_ACCOUNT_FILE", "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON"] as const;
   const appleGiven = appleNames.filter((name) => env[name] !== undefined);
   const googleGiven = googleNames.filter((name) => env[name] !== undefined);
+  const pubsubGiven = (["GOOGLE_PUBSUB_AUDIENCE", "GOOGLE_PUBSUB_PUSH_SERVICE_ACCOUNT"] as const).filter((name) => env[name] !== undefined);
 
   let enabled: Set<string> | undefined;
   if (env.STORE_ENABLED !== undefined) {
@@ -831,7 +846,7 @@ function parseStoresConfig(
 
   if (env.STORE_VERIFIER !== "stores") {
     // Same rule as the Bunny settings: a half-wired store is a mistake worth failing on. Names only.
-    const stray = [...appleGiven, ...googleGiven];
+    const stray = [...appleGiven, ...googleGiven, ...pubsubGiven];
     if (stray.length > 0) throw storeConfigError(`${stray.join(", ")} set but STORE_VERIFIER is not stores`);
     return { apple: undefined, google: undefined };
   }
@@ -842,6 +857,9 @@ function parseStoresConfig(
   if (appEnv !== "test" && firebaseProjectId.startsWith("demo-")) {
     throw storeConfigError("STORE_VERIFIER=stores is not allowed with a demo- FIREBASE_PROJECT_ID");
   }
+
+  if (pubsubGiven.length === 1) throw storeConfigError("GOOGLE_PUBSUB_AUDIENCE and GOOGLE_PUBSUB_PUSH_SERVICE_ACCOUNT: set both or neither");
+  if (pubsubGiven.length > 0 && googleGiven.length === 0) throw storeConfigError("GOOGLE_PUBSUB_* need the GOOGLE_PLAY_* settings");
 
   let apple: AppleStoreConfig | undefined;
   if (appleGiven.length > 0) {
@@ -908,6 +926,11 @@ function parseStoresConfig(
     }
     checkPem(setting, privateKey, "rsa");
     google = { packageName: env.GOOGLE_PLAY_PACKAGE_NAME ?? "", clientEmail, privateKeyId, privateKeyPem: privateKey };
+    if (pubsubGiven.length > 0) {
+      const serviceAccount = env.GOOGLE_PUBSUB_PUSH_SERVICE_ACCOUNT ?? "";
+      if (!SERVICE_ACCOUNT_EMAIL.test(serviceAccount)) throw storeConfigError("GOOGLE_PUBSUB_PUSH_SERVICE_ACCOUNT");
+      google.pubsub = { audience: env.GOOGLE_PUBSUB_AUDIENCE ?? "", serviceAccount };
+    }
   }
 
   // Production: a forgotten store must fail at start, not leave its purchases pending. STORE_ENABLED names the stores that must be live.
@@ -1018,6 +1041,8 @@ const storesEnvSchema = envSchema.pick({
   GOOGLE_PLAY_PACKAGE_NAME: true,
   GOOGLE_PLAY_SERVICE_ACCOUNT_FILE: true,
   GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: true,
+  GOOGLE_PUBSUB_AUDIENCE: true,
+  GOOGLE_PUBSUB_PUSH_SERVICE_ACCOUNT: true,
 });
 
 /**

@@ -50,8 +50,8 @@ describe("new ledger kind and audit actions", () => {
 });
 
 describe("Miles ledger kinds", () => {
-  it("include store_purchase and trip_bonus", () => {
-    expect(MILES_LEDGER_KINDS).toEqual(["round_award", "hint_pack", "store_purchase", "trip_bonus"]);
+  it("include store_purchase, trip_bonus and store_refund", () => {
+    expect(MILES_LEDGER_KINDS).toEqual(["round_award", "hint_pack", "store_purchase", "trip_bonus", "store_refund"]);
   });
 });
 

@@ -29,6 +29,7 @@ import { PurchasesModule } from "./purchases/purchases.module.js";
 import { RoundsModule } from "./rounds/rounds.module.js";
 import { ShopModule } from "./shop/shop.module.js";
 import { StorageModule } from "./storage/storage.module.js";
+import { StoreLifecycleModule } from "./store/store-lifecycle.module.js";
 import { StoreModule } from "./store/store.module.js";
 import { TripsModule } from "./trips/trips.module.js";
 import { UgsModule } from "./ugs/ugs.module.js";
@@ -52,6 +53,7 @@ import { UgsModule } from "./ugs/ugs.module.js";
     ShopModule,
     StoreModule,
     PurchasesModule,
+    StoreLifecycleModule,
     AdminModule,
     GrantsModule,
     PlayersAdminModule,
