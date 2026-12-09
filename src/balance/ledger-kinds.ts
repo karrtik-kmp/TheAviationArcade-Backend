@@ -7,6 +7,7 @@ export const MILES_LEDGER_KINDS = [
   "round_award", // credit: Miles earned by a Round
   "hint_pack", // debit: the Miles hint pack (/v1/shop/miles-hint-pack), Miles spent on hints
   "store_purchase", // credit: a store Miles pack
+  "trip_bonus", // credit: the perfect-Trip set bonus (ref = tripId); does not count toward milesEarned (T30)
 ] as const;
 export const HINT_LEDGER_KINDS = ["starter", "hint_pack", "round_spend", "trip_grant", "day_streak_grant", "store_purchase"] as const;
 

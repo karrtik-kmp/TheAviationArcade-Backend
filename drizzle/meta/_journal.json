@@ -302,6 +302,13 @@
       "when": 1796730036079,
       "tag": "0042_player_search",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796733593911,
+      "tag": "0043_perfect_trip_bonus",
+      "breakpoints": true
     }
   ]
 }

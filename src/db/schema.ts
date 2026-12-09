@@ -155,6 +155,10 @@ export const trips = pgTable(
     bestStreak: integer("best_streak"),
     miles: integer("miles"),
     statusPoints: integer("status_points"),
+    // The perfect-Trip set bonus (migration 0043, T30), written at completion; 0/0 = none (and every older Trip). `statusPoints` and
+    // `miles` above stay Rounds-only, so a Round-only reconciliation still holds: SUM(sp_awarded) + SUM(bonus_status_points).
+    bonusStatusPoints: integer("bonus_status_points").notNull().default(0),
+    bonusMiles: integer("bonus_miles").notNull().default(0),
     goAround: boolean("go_around"),
     nightTrip: boolean("night_trip"),
     completionLocalDate: date("completion_local_date", { mode: "string" }),
@@ -180,6 +184,8 @@ export const trips = pgTable(
     check("trips_best_streak_check", sql`${t.bestStreak} IS NULL OR ${t.bestStreak} BETWEEN 0 AND 10`),
     check("trips_miles_check", sql`${t.miles} IS NULL OR ${t.miles} >= 0`),
     check("trips_status_points_check", sql`${t.statusPoints} IS NULL OR ${t.statusPoints} >= 0`),
+    check("trips_bonus_status_points_check", sql`${t.bonusStatusPoints} >= 0`),
+    check("trips_bonus_miles_check", sql`${t.bonusMiles} >= 0`),
     check(
       "trips_completed_check",
       sql`${t.status} <> 'completed' OR (${t.roundsBanked} = 10 AND ${t.outcome} IS NOT NULL)`,
@@ -335,7 +341,7 @@ export const milesLedger = pgTable(
     uniqueIndex("miles_ledger_idempotency").on(t.playerId, t.kind, t.ref),
     index("miles_ledger_player_time").on(t.playerId, t.createdAt),
     check("miles_ledger_delta_check", sql`${t.delta} <> 0`),
-    check("miles_ledger_kind_check", sql`${t.kind} IN ('round_award', 'hint_pack', 'store_purchase')`),
+    check("miles_ledger_kind_check", sql`${t.kind} IN ('round_award', 'hint_pack', 'store_purchase', 'trip_bonus')`),
   ],
 );
 
