@@ -10,7 +10,8 @@ export const MILES_LEDGER_KINDS = [
   "trip_bonus", // credit: the perfect-Trip set bonus (ref = tripId); does not count toward milesEarned (T30)
   "store_refund", // debit: clawback of a refunded store Miles pack, at most the Miles still held
 ] as const;
-export const HINT_LEDGER_KINDS = ["starter", "hint_pack", "round_spend", "trip_grant", "day_streak_grant", "store_purchase", "store_refund"] as const;
+// member_day_grant: credit, the First Class Pass hint for a new local day (ref = the local date, one per date; T31)
+export const HINT_LEDGER_KINDS = ["starter", "hint_pack", "round_spend", "trip_grant", "day_streak_grant", "member_day_grant", "store_purchase", "store_refund"] as const;
 
 export type MilesKind = (typeof MILES_LEDGER_KINDS)[number];
 export type HintKind = (typeof HINT_LEDGER_KINDS)[number];

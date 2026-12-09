@@ -1,0 +1,3 @@
+ALTER TABLE "hint_ledger" DROP CONSTRAINT "hint_ledger_kind_check";--> statement-breakpoint
+ALTER TABLE "trips" ADD COLUMN "member_day_grant" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "hint_ledger" ADD CONSTRAINT "hint_ledger_kind_check" CHECK ("hint_ledger"."kind" IN ('starter', 'hint_pack', 'round_spend', 'trip_grant', 'day_streak_grant', 'member_day_grant', 'store_purchase', 'store_refund'));

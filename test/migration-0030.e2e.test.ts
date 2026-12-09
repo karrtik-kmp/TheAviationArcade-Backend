@@ -80,7 +80,7 @@ describe("migration 0030", () => {
     await migrate(drizzle({ client: pool }), { migrationsFolder: "./drizzle" }); // to head
 
     expect((await pool.query("SELECT to_jsonb(t) AS j FROM trips t")).rows.map((r) => r.j)).toEqual(
-      before.map((t) => ({ ...t, bonus_status_points: 0, bonus_miles: 0 })), // migration 0043 adds the two bonus columns, default 0
+      before.map((t) => ({ ...t, bonus_status_points: 0, bonus_miles: 0, member_day_grant: false })), // migrations 0043 (two bonus columns, default 0) and 0045 (member_day_grant, default false)
     );
     expect((await pool.query("SELECT count(*)::int AS n FROM trip_decks")).rows[0].n).toBe(0);
     const columns = (

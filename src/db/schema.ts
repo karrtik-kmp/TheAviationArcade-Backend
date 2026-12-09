@@ -162,6 +162,8 @@ export const trips = pgTable(
     // `miles` above stay Rounds-only, so a Round-only reconciliation still holds: SUM(sp_awarded) + SUM(bonus_status_points).
     bonusStatusPoints: integer("bonus_status_points").notNull().default(0),
     bonusMiles: integer("bonus_miles").notNull().default(0),
+    // This open paid the First Class Pass day hint (migration 0045, T31), so a replay of the open reports the same grant.
+    memberDayGrant: boolean("member_day_grant").notNull().default(false),
     goAround: boolean("go_around"),
     nightTrip: boolean("night_trip"),
     completionLocalDate: date("completion_local_date", { mode: "string" }),
@@ -367,7 +369,7 @@ export const hintLedger = pgTable(
     check("hint_ledger_delta_check", sql`${t.delta} <> 0`),
     check(
       "hint_ledger_kind_check",
-      sql`${t.kind} IN ('starter', 'hint_pack', 'round_spend', 'trip_grant', 'day_streak_grant', 'store_purchase', 'store_refund')`,
+      sql`${t.kind} IN ('starter', 'hint_pack', 'round_spend', 'trip_grant', 'day_streak_grant', 'member_day_grant', 'store_purchase', 'store_refund')`,
     ),
   ],
 );
