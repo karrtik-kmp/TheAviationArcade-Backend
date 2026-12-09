@@ -411,6 +411,8 @@ describe("index use (smoke, A8)", () => {
        SELECT 'plane-of-the-day', $1, 'published', DATE '2016-01-01' + g, $2::jsonb, now(), now(), $3, $3 FROM generate_series(1, 300) AS g`,
       [num(mediaA), JSON.stringify(goodData({ aircraft: "Bulk Gallery" })), fx.admin.principal],
     );
+    // Fresh statistics, so the plan does not depend on what autovacuum last saw in the shared test database.
+    await sql.query("ANALYZE editorial_items");
     try {
       const plan = await explain(
         `SELECT id FROM editorial_items WHERE kind = 'plane-of-the-day' AND status IN ('scheduled', 'published') AND date_key < DATE '2026-12-08'
