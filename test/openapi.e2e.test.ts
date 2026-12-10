@@ -381,6 +381,39 @@ describe("openapi contract: real responses validate against the spec", () => {
     expect(opened.body.hintGrants).toEqual([{ kind: "member_day_grant", hints: 1, ref: opened.body.trip.localDate }]);
   });
 
+  it("rewarded-ad hint (0.52.0): the status read, a signed-in entitlements token, a null token and the callback's errors validate against the spec", async () => {
+    const uid = `uid-${randomUUID()}`;
+    const auth = { Authorization: `Bearer ${emulatorToken(uid)}` };
+    await request(server).put("/v1/me").set(auth);
+    const ent = await request(server).get("/v1/me/entitlements").set(auth);
+    expect(ent.status).toBe(200);
+    check("Entitlements", ent.body);
+    expect(ent.body.commerceToken).toMatch(/^[0-9a-f-]{36}$/);
+    check("Entitlements", { ...ent.body, commerceToken: null }); // a guest's answer
+    rejects("Entitlements", { ...ent.body, commerceToken: undefined });
+    rejects("Entitlements", { ...ent.body, commerceToken: 5 });
+
+    const today = new Date().toISOString().slice(0, 10);
+    const status = await request(server).get(`/v1/me/ad-rewards?localDate=${today}&utcOffsetMinutes=0`).set(auth);
+    expect(status.status, JSON.stringify(status.body)).toBe(200);
+    check("AdRewardsStatus", status.body);
+    expect(status.body).toEqual({ localDate: today, limit: 2, used: 0, remaining: 2 });
+    rejects("AdRewardsStatus", { ...status.body, extra: 1 });
+    rejects("AdRewardsStatus", { ...status.body, remaining: -1 });
+    const mismatch = await request(server).get("/v1/me/ad-rewards?localDate=2001-01-01&utcOffsetMinutes=0").set(auth);
+    expect(mismatch.status).toBe(422);
+    check("Error", mismatch.body);
+    const bad = await request(server).get("/v1/me/ad-rewards?localDate=2001-01-01").set(auth);
+    expect(bad.status).toBe(400);
+    check("Error", bad.body);
+
+    // The callback (public; the test app has the switch off): the 503 is the documented error shape, and nothing needs a token.
+    const off = await request(server).get("/v1/ads/levelplay/reward?eventId=e1");
+    expect(off.status).toBe(503);
+    check("Error", off.body);
+    expect(off.headers["retry-after"]).toBe("60");
+  });
+
   it("callsigns (0.34.0): availability for each status, claim, replay, taken, invalid, too soon validate against the spec", async () => {
     const holder = { Authorization: `Bearer ${emulatorToken(`uid-${randomUUID()}`)}` };
     const other = { Authorization: `Bearer ${emulatorToken(`uid-${randomUUID()}`)}` };
@@ -574,6 +607,12 @@ describe("openapi contract: real responses validate against the spec", () => {
     rejects("EconomySettings", { ...economy.body, format: "economy.v2" });
     expect(economy.body.trips).toMatchObject({ tripsPerEarnedHintWithPass: 2, memberHintsPerDay: 1 }); // 0.51.0
     rejects("EconomySettings", { ...economy.body, trips: { ...economy.body.trips, memberHintsPerDay: undefined } });
+    // 0.52.0 (T32): the rewarded-ad rules and the callback's event counts by outcome over the last 24 hours.
+    expect(economy.body.adRewards).toEqual({ hintsPerEvent: 1, hintsPerDay: 2, maxPer24Hours: 4 });
+    expect(Object.keys(economy.body.adRewardEvents24h).sort()).toEqual(["capped", "granted", "orphan"]);
+    rejects("EconomySettings", { ...economy.body, adRewardEvents24h: undefined });
+    rejects("EconomySettings", { ...economy.body, adRewardEvents24h: { ...economy.body.adRewardEvents24h, extra: 1 } });
+    rejects("EconomySettings", { ...economy.body, adRewards: { ...economy.body.adRewards, maxPer24Hours: undefined } });
   });
 
   it("staff grants (0.43.0): both 200 bodies and every refusal validate against the spec", async () => {

@@ -102,6 +102,8 @@ keys. Players created this way live in your local database only.
 | `DEAL_FROM_RELEASES` | DEV ONLY. Comma list; the only accepted value is `aircraft-identifier-military`. Default unset (off, Trips open in client mode). With it, the server deals the Military Trip from the module's ACTIVE content release at open (`POST /v1/trips` carries `flights`). Any other value refuses to boot. Needs `RELEASE_DELIVERY_SINCE` |
 | `RELEASE_DELIVERY_SINCE` | Required when `DEAL_FROM_RELEASES` is set. An ISO instant with a zone, for example `2026-12-09T00:00:00Z`. Only a release activation made at or after it is delivered, so turning delivery on needs a FRESH activation after sign-off. An invalid value refuses to boot. Not a secret |
 | `DEALT_PICKS_REQUIRED` | Optional, `true` or `false`, default off (blank = off). On: a result for a dealt Military Round without `picks` (the tapped option ids) is 400 `invalid_request`; off: a v1-only body still banks on the client's facts. Turning it on hosted dev or prod is a hosting change and needs the user's explicit sign-off. Not a secret |
+| `LEVELPLAY_REWARDS` | `on` or `off`, default **`off`** (T32, rewarded-ad hint, docs/plans/rewarded-ad-hint.md). `off` makes `GET /v1/ads/levelplay/reward` answer 503 with `Retry-After: 60` and record nothing. This is a backend ingest pause, not the monetization switch (Unity's Remote Config flag still hides the offer). **LevelPlay retries a non-200 for about 8 days (20 times in 24 hours, then once a day for 7 days); an event older than that is lost**, so a long pause loses rewards, and a wrong dashboard URL or key means a week of retries. Rollback is this switch: migration 0046 cannot be reversed once the first reward is granted (the ledger CHECK would refuse the older list). Needs `LEVELPLAY_PRIVATE_KEY_FILE`; `on` without a valid key, or in production with `TRUST_PROXY` off, stops startup. It stays `off` until a hosted-dev Test-button call from the LevelPlay dashboard has been recorded; turning it on hosted dev or prod is a hosting change and needs the user's explicit sign-off (rollout checklist below). Not a secret |
+| `LEVELPLAY_PRIVATE_KEY_FILE` | Path to a file holding the LevelPlay private key (the dashboard's S2S "private key"); one key and one file per environment (dev and prod each have their own key and callback URL). Read like the other key files (outside the repo, or its git-ignored `secrets/` when not in production; mode 600, owned by the service user); the content is trimmed, so a trailing newline or CRLF is fine, and a key shorter than 16 characters or with whitespace or control characters inside is refused. Validated whenever it is set, even with the switch off. Never logged. **Rotation order:** write the new key to the file and restart the backend first, then change the key in the LevelPlay dashboard (callbacks signed with the old key answer 401 and are retried in between, so do both in one short window). **`TRUST_PROXY`:** the callback has its own per-IP bucket (600 a minute, 30 a minute for failed signatures) keyed by the client IP, so behind nginx `TRUST_PROXY=1` is required (production refuses to start with the switch on and it off), and the nginx location for the callback must log only the path (or `access_log off`), because the query holds the signature |
 
 Hosted instances (prod and dev on the Hostinger server) are set up and deployed with the scripts in `../server/` (see its README).
 
@@ -549,6 +551,26 @@ the backend never reads it back. Off unless all `UGS_*` settings are given. Desi
   script): the token claims, `externalId` = Firebase uid, the link, and the Cloud Save copy after the link and after a
   banked Round. **Not verified:** a sign-in from the game, `production`, the Cloud Save delete, load or rate limits.
   Nothing in the tests contacts UGS: `vitest.e2e.config.ts` drops any `UGS_*` value read from `.env`.
+
+## Rewarded-ad hint (LevelPlay callback, T32)
+
+A completed rewarded video pays +1 hint, at most 2 per local day and at most 4 in any rolling 24 hours (Pass holders included). LevelPlay
+calls `GET /v1/ads/levelplay/reward` (public, signature-authenticated, text/plain `<eventId>:OK`); the app reads `GET /v1/me/ad-rewards` for
+"N left today". A player still stamped as a guest when a callback arrives (including one that linked an account but has not yet called `PUT /v1/me`) gets 503 with nothing recorded, so LevelPlay retries once `PUT /v1/me` clears the stamp. Guests earn nothing (`commerceToken` is null for a guest on `GET /v1/me/entitlements`). Contract: docs/openapi.yaml 0.52.0.
+
+**Rollout checklist (user steps; no cloud step is taken by the agents)**
+
+1. Deploy with `LEVELPLAY_REWARDS` off (the default). Migration 0046 runs with the deploy.
+2. Create the key file outside the repo, mode 600, owned by the service user, one per environment (dev and prod each get their own LevelPlay key).
+3. In the LevelPlay dashboard set the S2S URL template `https://<host>/v1/ads/levelplay/reward?appUserId=[USER_ID]&rewards=[REWARDS]&eventId=[EVENT_ID]&itemName=[ITEM_NAME]`
+   and the private key; set the reward amount to 1. Point the nginx callback location at the backend with `access_log off` (or path-only logging).
+4. Set `LEVELPLAY_PRIVATE_KEY_FILE` and `TRUST_PROXY=1`, then switch `LEVELPLAY_REWARDS=on` on dev, with the user's sign-off.
+5. Press the dashboard Test button and record the raw callback (parameter names, the `timestamp` zone, whether `signature` and `timestamp` arrive without
+   placeholders). An unknown user answered `:OK` and recorded as an orphan counts as a pass.
+6. One device test with a LevelPlay test unit.
+7. Production gets its own sign-off and its own key and URL.
+
+While the switch is off, or after any error, LevelPlay retries for about 8 days; events older than that are lost.
 
 ## Design rules
 

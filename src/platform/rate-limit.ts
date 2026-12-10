@@ -57,6 +57,33 @@ export function storeNotifyLimit(app: NestExpressApplication, store: "apple" | "
   };
 }
 
+/** Per-IP cap of the LevelPlay rewarded-ad callback (T32): its own bucket, never the shared public one. */
+export const AD_CALLBACK_LIMIT_PER_MIN = 600;
+/** A much tighter per-IP cap for callbacks that FAIL their signature (counted by the controller, after the check). */
+export const AD_BAD_SIGNATURE_LIMIT_PER_MIN = 30;
+
+/** Express middleware for `app.use("/v1/ads/levelplay/reward", ...)`: counts the request per client IP (`req.ip`; needs TRUST_PROXY behind nginx) before any lookup. */
+export function adCallbackLimit(app: NestExpressApplication, limitPerMin: number = AD_CALLBACK_LIMIT_PER_MIN) {
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    app
+      .get<ThrottlerStorage>(ThrottlerStorage)
+      .increment(`${THROTTLER_NAME}:ad-callback:${req.ip ?? "unknown"}`, WINDOW_MS, limitPerMin, 0, THROTTLER_NAME)
+      .then(
+        (record) => {
+          countedEarly.add(req);
+          next(record.isBlocked ? rateLimited(record.timeToBlockExpire) : undefined);
+        },
+        (error: unknown) => next(error),
+      );
+  };
+}
+
+/** Counts one failed signature for this IP; throws the 429 ApiError when the tighter bucket is full. */
+export async function countBadAdSignature(storage: ThrottlerStorage, ip: string | undefined, limitPerMin: number = AD_BAD_SIGNATURE_LIMIT_PER_MIN): Promise<void> {
+  const record = await storage.increment(`${THROTTLER_NAME}:ad-callback-bad:${ip ?? "unknown"}`, WINDOW_MS, limitPerMin, 0, THROTTLER_NAME);
+  if (record.isBlocked) throw rateLimited(record.timeToBlockExpire);
+}
+
 function rateLimited(timeToBlockExpire: number): ApiError {
   const seconds = Math.max(1, Math.ceil(timeToBlockExpire));
   return new ApiError(429, "rate_limited", "Too many requests. Slow down.", { "Retry-After": String(seconds) });

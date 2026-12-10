@@ -66,6 +66,12 @@ export type AppConfig = {
   google: GoogleStoreConfig | undefined;
   /** STORE_NOTIFICATIONS: `off` makes the store notification routes answer 503 and skips the catch-up sweeps (the acknowledge sweeper stays on). */
   storeNotifications: StoreNotificationsMode;
+  /**
+   * LEVELPLAY_REWARDS / LEVELPLAY_PRIVATE_KEY_FILE (docs/plans/rewarded-ad-hint.md, T32). `enabled` false (the default) makes the callback
+   * route answer 503 (a backend ingest pause, not the monetization switch; Unity's Remote Config flag still hides the UI). `key` is
+   * the LevelPlay private key, trimmed: a secret, never logged or echoed. Enabled always has a key.
+   */
+  levelPlay: { enabled: boolean; key: string | undefined };
   /** Present only when blobStore is "bunny". The password is a secret: never log or echo it. */
   bunny: BunnyConfig | undefined;
   /** Present only when both BUNNY_CDN_* settings are given; without it image previews carry `url: null` (reason `cdn_not_configured`). */
@@ -355,6 +361,10 @@ const envSchema = z.object({
   GOOGLE_PUBSUB_PUSH_SERVICE_ACCOUNT: optionalText,
   /** on (default) | off: the kill switch of the Apple and Google notification routes. */
   STORE_NOTIFICATIONS: z.enum(["on", "off"]).default("on"),
+  /** on | off (default off): the LevelPlay rewarded-ad callback (docs/plans/rewarded-ad-hint.md). Off answers 503 and LevelPlay retries for about 8 days. */
+  LEVELPLAY_REWARDS: z.enum(["on", "off"]).default("off"),
+  /** Path to the file holding the LevelPlay private key (one per environment). Read like the store keys; never inline. */
+  LEVELPLAY_PRIVATE_KEY_FILE: optionalText,
   BUNNY_STORAGE_ZONE: z.string().trim().optional(),
   /** Not trimmed: a password is used byte for byte. Blank (whitespace only) counts as unset. */
   BUNNY_STORAGE_PASSWORD: z.string().optional(),
@@ -500,6 +510,11 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     throw new Error("Invalid environment configuration: FIREBASE_ANONYMOUS_PLAYERS=true with APP_ENV=production needs TRUST_PROXY");
   }
   // Same reasoning for the contact form's per-IP limit: without the proxy setting the whole world would share one bucket. Only when SMTP is on.
+  const levelPlay = parseLevelPlayConfig(parsed.data.LEVELPLAY_REWARDS, parsed.data.LEVELPLAY_PRIVATE_KEY_FILE, APP_ENV);
+  // The callback's per-IP rate limit needs the real client address; behind the proxy without TRUST_PROXY every call would share one bucket.
+  if (APP_ENV === "production" && levelPlay.enabled && TRUST_PROXY === false) {
+    throw new Error("Invalid environment configuration: LEVELPLAY_REWARDS=on with APP_ENV=production needs TRUST_PROXY");
+  }
   const smtp = parseSmtpConfig({ SMTP_HOST, SMTP_PORT, SMTP_SECURITY, SMTP_USER, SMTP_PASSWORD_FILE, SMTP_FROM }, APP_ENV);
   if (APP_ENV === "production" && smtp !== undefined && TRUST_PROXY === false) {
     throw new Error("Invalid environment configuration: SMTP_HOST with APP_ENV=production needs TRUST_PROXY");
@@ -668,6 +683,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     apple,
     google,
     storeNotifications: parsed.data.STORE_NOTIFICATIONS,
+    levelPlay,
     bunny,
     cdn,
     ugs,
@@ -685,6 +701,26 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     contactPerIpPerHour: CONTACT_PER_IP_PER_HOUR,
     contactGlobalPerHour: CONTACT_GLOBAL_PER_HOUR,
   };
+}
+
+/** A LevelPlay key is at least this many characters after trimming; whitespace or control characters inside are refused. */
+export const MIN_LEVELPLAY_KEY_CHARS = 16;
+
+/**
+ * LEVELPLAY_REWARDS and LEVELPLAY_PRIVATE_KEY_FILE (T32, G2). A key file is validated whenever one is given (even with the switch off): it
+ * is read like the other key files (outside the repo), trimmed (a CRLF or trailing newline is dropped), and refused when shorter than
+ * MIN_LEVELPLAY_KEY_CHARS or holding whitespace or control characters inside. `on` without a valid key refuses to start (never an open
+ * route). Errors name the setting only.
+ */
+function parseLevelPlayConfig(rewards: "on" | "off", file: string | undefined, appEnv: AppEnv): { enabled: boolean; key: string | undefined } {
+  const enabled = rewards === "on";
+  if (file === undefined) {
+    if (enabled) throw storeConfigError("LEVELPLAY_PRIVATE_KEY_FILE required when LEVELPLAY_REWARDS=on");
+    return { enabled, key: undefined };
+  }
+  const key = readKeyFile("LEVELPLAY_PRIVATE_KEY_FILE", file, appEnv).trim();
+  if (key.length < MIN_LEVELPLAY_KEY_CHARS || /[\s\p{Cc}]/u.test(key)) throw storeConfigError("LEVELPLAY_PRIVATE_KEY_FILE");
+  return { enabled, key };
 }
 
 /** SMTP_*: none set gives undefined; some set fails naming the missing settings only; the password is read from its file and never echoed. */

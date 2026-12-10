@@ -14,7 +14,7 @@ import { MAX_MEDIA_BYTES } from "./content/media/media.service.js";
 import { FAQ_IMPORT_LIMIT } from "./content/documents/faq.js";
 import { mountApiDocs } from "./platform/api-docs.js";
 import { DrainState } from "./platform/drain-state.js";
-import { countAuthenticatedRequest, storeNotifyLimit } from "./platform/rate-limit.js";
+import { adCallbackLimit, countAuthenticatedRequest, storeNotifyLimit } from "./platform/rate-limit.js";
 import { ThrottlerStorage } from "@nestjs/throttler";
 
 /** API responses are per-caller (or carry short-lived signed links) and must never be stored by a cache. Health is the one exception. */
@@ -97,11 +97,11 @@ function roleBodyReader(
  * `apiDocs` (off by default here; on locally by default, and on the hosted dev instance only with API_DOCS=true on a _dev
  * database) serves Swagger UI for docs/openapi.yaml at /docs/ (/docs redirects); see src/platform/api-docs.ts.
  * `internalLimitPerMin` overrides the internal bucket's 600 a minute and `storeNotifyLimitPerMin` the 600 a minute per IP of each store
- * notification bucket (tests only).
+ * notification bucket and `adCallbackLimitPerMin` the 600 a minute per IP of the LevelPlay callback bucket (tests only).
  */
 export function configureApp(
   app: NestExpressApplication,
-  options: { trustProxy?: false | number; apiDocs?: { specPath: string }; internalLimitPerMin?: number; storeNotifyLimitPerMin?: number } = {},
+  options: { trustProxy?: false | number; apiDocs?: { specPath: string }; internalLimitPerMin?: number; storeNotifyLimitPerMin?: number; adCallbackLimitPerMin?: number } = {},
 ): void {
   app.set("trust proxy", options.trustProxy ?? false);
   // First, so even a rejected body is logged and carries a request id.
@@ -127,6 +127,8 @@ export function configureApp(
   // body is read. Apple gets the 128 KB reader; Google stays on the 16 KB default below (an oversize body is a 413 from the parser, nothing else).
   app.use("/v1/store/notifications/apple", storeNotifyLimit(app, "apple", options.storeNotifyLimitPerMin), readAppleNotification);
   app.use("/v1/store/notifications/google", storeNotifyLimit(app, "google", options.storeNotifyLimitPerMin));
+  // LevelPlay rewarded-ad callback (docs/plans/rewarded-ad-hint.md, T32): public server to server GET with its own per-IP bucket, counted before any lookup.
+  app.use("/v1/ads/levelplay/reward", adCallbackLimit(app, options.adCallbackLimitPerMin));
   app.use("/v1/admin/content/:module/imports", roleBodyReader(app, ["admin"], readXlsx, true));
   app.use("/v1/admin/content/documents/field-awards/imports", roleBodyReader(app, ["admin"], readXlsx, true));
   app.use("/v1/admin/marketplace/imports", roleBodyReader(app, ["admin"], readXlsx, true));

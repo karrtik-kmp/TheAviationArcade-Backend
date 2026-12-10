@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { economyView } from "../src/admin/economy-view.js";
+import { AD_REWARD_HINTS_PER_DAY, AD_REWARD_HINTS_PER_EVENT, AD_REWARDS_PER_24H } from "../src/rules/ad-rewards.js";
 import { MAX_FLIGHTS_AT_OWN_RANK, MAX_FLIGHTS_PER_AIRPORT } from "../src/rules/catalog.js";
 import { HINTS_PER_ROUND, MILES_HINT_PACK, STARTER_HINTS } from "../src/rules/hints.js";
 import { RANKS, RANK_THRESHOLDS } from "../src/rules/ranks.js";
@@ -32,6 +33,8 @@ describe("economyView", () => {
       memberHintsPerDay: MEMBER_HINTS_PER_DAY,
     });
     expect([view.trips.tripsPerEarnedHintWithPass, view.trips.memberHintsPerDay]).toEqual([2, 1]);
+    expect(view.adRewards).toEqual({ hintsPerEvent: AD_REWARD_HINTS_PER_EVENT, hintsPerDay: AD_REWARD_HINTS_PER_DAY, maxPer24Hours: AD_REWARDS_PER_24H });
+    expect([view.adRewards.hintsPerEvent, view.adRewards.hintsPerDay, view.adRewards.maxPer24Hours]).toEqual([1, 2, 4]);
     expect(view.dealing).toEqual({ maxFlightsAtOwnRank: MAX_FLIGHTS_AT_OWN_RANK, maxFlightsPerAirport: MAX_FLIGHTS_PER_AIRPORT });
   });
 });

@@ -1,4 +1,5 @@
-import { Body, Controller, Get, HttpCode, Post } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Post, Req } from "@nestjs/common";
+import type { Request } from "express";
 import { z } from "zod";
 import { AccountRequired } from "../auth/account-required.js";
 import { Principal } from "../auth/firebase-auth.guard.js";
@@ -33,10 +34,10 @@ export class PurchasesController {
     private readonly entitlements: EntitlementsService,
   ) {}
 
-  /** The commerce token (created on first read) and First Class Pass state. */
+  /** The commerce token (created on first read; null for a guest) and First Class Pass state. */
   @Get("me/entitlements")
-  async getEntitlements(@Principal() principal: string) {
-    const view = await this.entitlements.get(principal);
+  async getEntitlements(@Principal() principal: string, @Req() req: Request) {
+    const view = await this.entitlements.get(principal, req.anonymous !== false);
     if (!view) throw new ApiError(404, "player_not_found", "Call PUT /v1/me first.");
     return view;
   }

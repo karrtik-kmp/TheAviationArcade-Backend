@@ -94,7 +94,7 @@ in one `PlayerBalance.update` transaction, in the lock order player → trip →
 the ten banked Rounds are folded in flight order through the pure `applyCompletedTrip` (counters, Go Around, Red-Eye), each
 finished Round with a Card key upserts `player_clipper_cards`, all 28 awards are evaluated against `catalogInForce(tx)` (the highest valid
 `field-awards` and `aircraft-tags` versions in `content_documents`, slice T4) and the new ones are inserted into `player_field_awards`, the segment row gets its
-result columns, and the Trip hint is the only Trip-completion hint posting (`trip_grant`, UNIQUE (player, kind, ref = tripId)); the member daily hint (`member_day_grant`, T31) is posted by `POST /v1/me/daily-hint` and on Trip open. The step is
+result columns, and the Trip hint is the only Trip-completion hint posting (`trip_grant`, UNIQUE (player, kind, ref = tripId)); the member daily hint (`member_day_grant`, T31) is posted by `POST /v1/me/daily-hint` and on Trip open; the rewarded ad (`ad_reward`, T32, off by default) is posted only by the LevelPlay callback `GET /v1/ads/levelplay/reward`. The step is
 `republish` + `mirrorNow`; `players.version` bumps only when a hint is granted or the streak was not already 0 (U2). The answer
 is read back from the tables (Cards by `first_trip_id`, awards by `trip_id`, the hint from the ledger), so the first answer and
 every replay are the same lists. `player_clipper_cards` and `player_field_awards` are written only by
@@ -109,7 +109,7 @@ DO NOTHING, the one write that cannot lock first), deletion (`erase`) and the UG
 or inserts into the mirror queue tables or the ledgers (the checker is multiline-aware and unit-tested on seeded violations).
 No write overwrites another. The database also enforces one open Round per player (unique partial index).
 
-Auth is global (`APP_GUARD`); a route is public only with `@Public()` (health, the guest media read `GET /v1/public/media` and the Plane of the Day read `GET /v1/public/plane-of-the-day`). Production config refuses
+Auth is global (`APP_GUARD`); a route is public only with `@Public()` (health, the guest media read `GET /v1/public/media` and the Plane of the Day read `GET /v1/public/plane-of-the-day`, and the LevelPlay reward callback `GET /v1/ads/levelplay/reward`, authenticated by its MD5 signature, not a token). Production config refuses
 emulator tokens and demo projects, and never reads `.env`.
 
 ## File storage: Bunny (decided 2026-10-27, user)

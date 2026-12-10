@@ -56,6 +56,7 @@ describe("loadConfig", () => {
       blobStore: "memory",
       storeVerifier: "none",
       storeNotifications: "on",
+      levelPlay: { enabled: false, key: undefined },
       bunny: undefined,
       apiDocs: true,
       dealFromItems: [],
@@ -984,5 +985,59 @@ describe("SMTP and the contact form (docs/plans/contact-form.md)", () => {
     expect(message({ ...production, ...full() })).toBe("Invalid environment configuration: SMTP_HOST with APP_ENV=production needs TRUST_PROXY");
     expect(loadConfig({ ...production, ...full(), TRUST_PROXY: "1" }).smtp).toBeDefined();
     expect(loadConfig(production).smtp).toBeUndefined();
+  });
+});
+
+describe("LevelPlay rewarded-ad settings (docs/plans/rewarded-ad-hint.md, T32)", () => {
+  let dir: string;
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), "levelplay-config-"));
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const SECRET = "levelplay-SECRET-marker-0123456789";
+  const keyFile = (content = SECRET) => {
+    const path = join(dir, "levelplay-key");
+    writeFileSync(path, content);
+    return path;
+  };
+
+  it("is off with no key by default", () => {
+    expect(loadConfig(local).levelPlay).toEqual({ enabled: false, key: undefined });
+  });
+
+  it("reads the key trimmed: a CRLF-terminated key is the same key", () => {
+    expect(loadConfig({ ...local, LEVELPLAY_REWARDS: "on", LEVELPLAY_PRIVATE_KEY_FILE: keyFile(`${SECRET}\r\n`) }).levelPlay).toEqual({ enabled: true, key: SECRET });
+    expect(loadConfig({ ...local, LEVELPLAY_PRIVATE_KEY_FILE: keyFile(`  ${SECRET}\n`) }).levelPlay).toEqual({ enabled: false, key: SECRET });
+  });
+
+  it("refuses the switch on without a key, and an unknown switch value", () => {
+    expect(message({ ...local, LEVELPLAY_REWARDS: "on" })).toBe("Invalid environment configuration: LEVELPLAY_PRIVATE_KEY_FILE required when LEVELPLAY_REWARDS=on");
+    expect(message({ ...local, LEVELPLAY_REWARDS: "yes" })).toContain("LEVELPLAY_REWARDS");
+  });
+
+  it("refuses an empty key, a short key, one with whitespace or control characters inside, and a missing file, without echoing the key or path", () => {
+    for (const bad of ["", "  \n", "short-key", `${SECRET} with space`, `${SECRET}\nsecond-line`, `${SECRET}\u0007`]) {
+      const error = message({ ...local, LEVELPLAY_PRIVATE_KEY_FILE: keyFile(bad) });
+      expect(error, JSON.stringify(bad)).toBe("Invalid environment configuration: LEVELPLAY_PRIVATE_KEY_FILE");
+      expect(error).not.toContain(SECRET);
+    }
+    const missing = message({ ...local, LEVELPLAY_PRIVATE_KEY_FILE: join(dir, "nope") });
+    expect(missing).toBe("Invalid environment configuration: LEVELPLAY_PRIVATE_KEY_FILE");
+    expect(missing).not.toContain(dir);
+  });
+
+  it("refuses a key file inside the repo", () => {
+    expect(message({ ...local, LEVELPLAY_PRIVATE_KEY_FILE: "package.json" })).toBe("Invalid environment configuration: LEVELPLAY_PRIVATE_KEY_FILE must point outside the working directory");
+  });
+
+  it("validates a key file even with the switch off", () => {
+    expect(message({ ...local, LEVELPLAY_REWARDS: "off", LEVELPLAY_PRIVATE_KEY_FILE: keyFile("short") })).toBe("Invalid environment configuration: LEVELPLAY_PRIVATE_KEY_FILE");
+  });
+
+  it("production with the switch on needs TRUST_PROXY; off or with it, it starts", () => {
+    const on = { ...production, LEVELPLAY_REWARDS: "on", LEVELPLAY_PRIVATE_KEY_FILE: keyFile() };
+    expect(message(on)).toBe("Invalid environment configuration: LEVELPLAY_REWARDS=on with APP_ENV=production needs TRUST_PROXY");
+    expect(loadConfig({ ...on, TRUST_PROXY: "1" }).levelPlay.enabled).toBe(true);
+    expect(loadConfig({ ...production, LEVELPLAY_PRIVATE_KEY_FILE: keyFile() }).levelPlay.enabled).toBe(false);
   });
 });

@@ -7,7 +7,8 @@ import { players, storeAccounts, storeSubscriptions } from "../db/schema.js";
 import { hasFirstClassPass } from "../rules/first-class.js";
 
 export type EntitlementsView = {
-  commerceToken: string;
+  /** Null for a Firebase Anonymous guest (rewarded-ad hint, T32 U-A): no token is created for a guest and none is shown. */
+  commerceToken: string | null;
   firstClassPass: boolean;
   firstClassUntil: string | null;
   productId: string | null;
@@ -19,22 +20,29 @@ export type EntitlementsView = {
 export class EntitlementsService {
   constructor(private readonly database: DatabaseService) {}
 
-  /** The view, or null when the player row does not exist. */
-  async get(principal: string): Promise<EntitlementsView | null> {
+  /**
+   * The view, or null when the player row does not exist. A `guest` (the verified token's flag, as @AccountRequired reads it) gets
+   * `commerceToken: null` and no store_accounts row is created: guests cannot buy and earn no rewarded-ad hints (T32 U-A).
+   */
+  async get(principal: string, guest = false): Promise<EntitlementsView | null> {
     const { db } = this.database;
     const [player] = await db.select().from(players).where(eq(players.id, principal));
     if (!player) return null;
 
-    // Create-once: the database default makes the random UUID; a race inserts nothing and both read the same row.
-    try {
-      await db.insert(storeAccounts).values({ playerId: principal }).onConflictDoNothing({ target: storeAccounts.playerId });
-    } catch (error) {
-      // The player was erased between the read and the insert (FK violation): same answer as no player.
-      if ((rootCause(error) as { code?: unknown } | null)?.code === "23503") return null;
-      throw error;
+    let commerceToken: string | null = null;
+    if (!guest) {
+      // Create-once: the database default makes the random UUID; a race inserts nothing and both read the same row.
+      try {
+        await db.insert(storeAccounts).values({ playerId: principal }).onConflictDoNothing({ target: storeAccounts.playerId });
+      } catch (error) {
+        // The player was erased between the read and the insert (FK violation): same answer as no player.
+        if ((rootCause(error) as { code?: unknown } | null)?.code === "23503") return null;
+        throw error;
+      }
+      const [account] = await db.select().from(storeAccounts).where(eq(storeAccounts.playerId, principal));
+      if (!account) return null;
+      commerceToken = account.commerceToken;
     }
-    const [account] = await db.select().from(storeAccounts).where(eq(storeAccounts.playerId, principal));
-    if (!account) return null;
 
     const evaluatedAt = await databaseNow(db);
     const firstClassPass = hasFirstClassPass(player.firstClassUntil, evaluatedAt);
@@ -49,7 +57,7 @@ export class EntitlementsService {
       productId = subscription?.productId ?? null;
     }
     return {
-      commerceToken: account.commerceToken,
+      commerceToken,
       firstClassPass,
       firstClassUntil: player.firstClassUntil?.toISOString() ?? null,
       productId,

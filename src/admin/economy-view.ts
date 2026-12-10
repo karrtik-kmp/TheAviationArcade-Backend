@@ -1,3 +1,4 @@
+import { AD_REWARD_HINTS_PER_DAY, AD_REWARD_HINTS_PER_EVENT, AD_REWARDS_PER_24H } from "../rules/ad-rewards.js";
 import { MAX_FLIGHTS_AT_OWN_RANK, MAX_FLIGHTS_PER_AIRPORT } from "../rules/catalog.js";
 import { MILES_HINT_PACK, HINTS_PER_ROUND, STARTER_HINTS } from "../rules/hints.js";
 import { RANKS, RANK_THRESHOLDS, type Rank } from "../rules/ranks.js";
@@ -42,6 +43,11 @@ export type EconomySettings = {
     readonly daysPerEarnedHint: number;
     readonly memberHintsPerDay: number;
   };
+  readonly adRewards: {
+    readonly hintsPerEvent: number;
+    readonly hintsPerDay: number;
+    readonly maxPer24Hours: number;
+  };
   readonly dealing: {
     readonly maxFlightsAtOwnRank: number;
     readonly maxFlightsPerAirport: number;
@@ -76,6 +82,7 @@ export function economyView(): EconomySettings {
       daysPerEarnedHint: DAYS_PER_HINT,
       memberHintsPerDay: MEMBER_HINTS_PER_DAY,
     },
+    adRewards: { hintsPerEvent: AD_REWARD_HINTS_PER_EVENT, hintsPerDay: AD_REWARD_HINTS_PER_DAY, maxPer24Hours: AD_REWARDS_PER_24H },
     dealing: { maxFlightsAtOwnRank: MAX_FLIGHTS_AT_OWN_RANK, maxFlightsPerAirport: MAX_FLIGHTS_PER_AIRPORT },
   };
 }

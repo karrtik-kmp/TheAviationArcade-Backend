@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 import { APP_FILTER, APP_GUARD } from "@nestjs/core";
 import { ThrottlerModule } from "@nestjs/throttler";
 import { AccountsModule } from "./accounts/accounts.module.js";
+import { AdsModule } from "./ads/ads.module.js";
 import { AdminRefreshModule } from "./admin-refresh/admin-refresh.module.js";
 import { AdminModule } from "./admin/admin.module.js";
 import { GrantsModule } from "./admin/grants/grants.module.js";
@@ -50,6 +51,7 @@ import { UgsModule } from "./ugs/ugs.module.js";
     LogbookModule,
     RoundsModule,
     TripsModule,
+    AdsModule,
     ShopModule,
     StoreModule,
     PurchasesModule,

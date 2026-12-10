@@ -1,10 +1,25 @@
 openapi: 3.1.0
 info:
   title: Airplane Games backend API
-  version: 0.51.0
+  version: 0.52.0
   description: |
     Contract for the Unity client. The code is the source of truth; `test/openapi.e2e.test.ts` fails when
     this file and the code drift (routes, error codes, enums, sample responses).
+
+    **Changelog 0.52.0 (rewarded-ad hint: LevelPlay server-to-server callback; docs/plans/rewarded-ad-hint.md; migration 0046; T32).**
+    Built but OFF until `LEVELPLAY_REWARDS=on` on the server (the owner's sign-off). A completed rewarded video pays +1 hint, at most 2 per local
+    day and at most 4 in any rolling 24 hours (Pass holders included), through LevelPlay's server-to-server callback (no app request pays it):
+    new public route `GET /v1/ads/levelplay/reward` (not for the app; `security: []`; text/plain `<eventId>:OK` on success) and new hint ledger
+    kind `ad_reward` (ref = LevelPlay `eventId`). New route `GET /v1/me/ad-rewards?localDate=&utcOffsetMinutes=` returns how many are left
+    today (`{ localDate, limit, used, remaining }`); it is for signed-in accounts only, so a guest gets 403 `account_required`, and 422
+    `local_date_mismatch` uses the same 15 minute window as the Trip open. New error code `invalid_signature` (401, callback only).
+    **Contract change (read this): `GET /v1/me/entitlements` `commerceToken` is now nullable.** A Firebase Anonymous guest gets `commerceToken: null`
+    and no token is created for it; a signed-in account gets the same token as before. Hide the rewarded-video offer when it is null. For the offer,
+    set LevelPlay's user id to the `commerceToken` as 32 hex digits WITHOUT hyphens (never the Firebase uid), before each show and again after an
+    account switch; set `LevelPlay_Rewarded_Server_Params = ["utcOffsetMinutes=<int>"]` (LevelPlay SDK 8.11.0 or later); never credit locally:
+    refresh `GET /v1/me/progress` after the video ("on its way" until `progress.hints` rises); set the dashboard reward amount to 1 (the server
+    ignores the amount). `GET /v1/admin/economy` gains `adRewards` (`hintsPerEvent`, `hintsPerDay`, `maxPer24Hours`) and `adRewardEvents24h`
+    (event counts by outcome over the last 24 hours).
 
     **Changelog 0.51.0 (First Class Pass hints: a daily hint and a faster Trip hint; docs/plans/member-hints.md; migration 0045; T31).**
     Additive. (Vocabulary: a backend Round is one Unity Flight, and a Flight Segment is a Unity Trip, ADR-0007; this text says Flight and Trip.)
@@ -678,6 +693,8 @@ tags:
   - name: shop
   - name: store
     description: The store product catalog (player listing, staff editing); the store notification webhooks are still planned (wave P4).
+  - name: ads
+    description: The LevelPlay rewarded-video callback (server to server, not for the app).
   - name: purchases
     description: Verified store purchases and the player's entitlements (purchases plan).
   - name: admin
@@ -1090,6 +1107,123 @@ paths:
         "426": { $ref: "#/components/responses/ClientUpdateRequired" }
         "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/me/ad-rewards:
+    get:
+      tags: [player]
+      operationId: getAdRewards
+      summary: Rewarded videos left today
+      description: |
+        For the rewarded-video offer ("N left today"). Signed-in accounts only: a Firebase Anonymous guest earns nothing and gets 403 `account_required`
+        (the app also sees `commerceToken: null` on `GET /v1/me/entitlements`). `localDate` must be the date of server time plus `utcOffsetMinutes`
+        (15 minutes either side, as for `POST /v1/trips`), else 422 `local_date_mismatch`. `used` counts the rewards paid for that local date;
+        `remaining` is the smaller of `limit - used` and what the rolling 24 hour cap still allows, never negative. A read: no write, no
+        `progress.version` change. The callback is the judge: the day a reward is filed under comes from LevelPlay's event time and the offset
+        the app sent, so `remaining` can read higher than the callback will pay.
+      parameters:
+        - $ref: "#/components/parameters/XClientVersion"
+        - name: localDate
+          in: query
+          required: true
+          schema: { type: string, pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' }
+        - name: utcOffsetMinutes
+          in: query
+          required: true
+          schema: { type: integer, minimum: -720, maximum: 840 }
+      responses:
+        "200":
+          description: The allowance for that local date.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdRewardsStatus" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/AccountRequired" }
+        "404": { $ref: "#/components/responses/PlayerNotFound" }
+        "422":
+          description: "`local_date_mismatch`: `localDate` does not match server time plus `utcOffsetMinutes`."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [local_date_mismatch]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "426": { $ref: "#/components/responses/ClientUpdateRequired" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/ads/levelplay/reward:
+    get:
+      tags: [ads]
+      operationId: receiveLevelPlayReward
+      summary: LevelPlay rewarded-video callback (server to server)
+      description: |
+        Called by LevelPlay after a completed rewarded video, never by the app: no Firebase token, exempt from the client version gate, its own per-IP
+        rate bucket. The only credential is the signature: lowercase hex `md5(timestamp + eventId + appUserId + rewards + privateKey)` over the
+        decoded strings exactly as received (`appUserId` as sent, hyphens or not), compared in constant time. The dashboard URL template is
+        `https://<host>/v1/ads/levelplay/reward?appUserId=[USER_ID]&rewards=[REWARDS]&eventId=[EVENT_ID]&itemName=[ITEM_NAME]`; LevelPlay adds `timestamp`
+        (`YYYYMMDDHHMM`, read as UTC), `signature` and the app's `custom_*` parameters. Checks run in this order: the per-IP rate limit, the `LEVELPLAY_REWARDS` switch (off is 503),
+        the shape of the parameters (a missing or repeated one, 400), the signature (401), then the lookup.
+
+        Success is HTTP 200 with the text `<eventId>:OK` and nothing else, also for an event that paid nothing: a duplicate (dedupe on the event id), a third
+        reward in a local day or a fifth in 24 hours (recorded `capped`), an unknown or erased user (recorded `orphan`). A player still stamped as a guest (a leftover token, or an account that linked but has not yet called `PUT /v1/me`) is answered 503 and nothing is recorded, so LevelPlay retries after `PUT /v1/me` clears the stamp. The amount is always +1, from the
+        server's rules; `rewards` is signed and checked but never used. The local day comes from the event time plus `custom_utcOffsetMinutes`; if that
+        offset is more than 15 minutes from the player's last Trip offset, the last Trip offset is used; with neither, UTC. A timestamp more than 15 minutes
+        ahead of the database clock is replaced by the database clock.
+
+        Every answer other than 200 `:OK` makes LevelPlay retry (20 times in 24 hours, then daily for about 7 days); an event older than that is lost.
+        A wrong dashboard URL or key therefore means about a week of retries. The 503 (ours: the switch is off, or a database error) is retried and
+        nothing is recorded.
+      security: []
+      parameters:
+        - { name: appUserId, in: query, required: true, description: The player's `commerceToken`, 32 hex digits (a hyphenated UUID is accepted and signed as sent)., schema: { type: string, maxLength: 36 } }
+        - { name: rewards, in: query, required: true, description: "LevelPlay's reward amount. Signed, never used.", schema: { type: string, pattern: '^[0-9]{1,6}$' } }
+        - { name: eventId, in: query, required: true, description: "LevelPlay's event id; the global dedupe key. Echoed in the reply.", schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' } }
+        - { name: timestamp, in: query, required: true, description: "`YYYYMMDDHHMM`, UTC.", schema: { type: string, pattern: '^[0-9]{12}$' } }
+        - { name: signature, in: query, required: true, description: 32 hex digits in either case., schema: { type: string, maxLength: 128 } }
+        - { name: custom_utcOffsetMinutes, in: query, required: false, description: "The app's UTC offset in minutes (-720 to 840), sent through `LevelPlay_Rewarded_Server_Params`. Unsigned and untrusted; ignored when invalid or repeated.", schema: { type: string } }
+      responses:
+        "200":
+          description: Recorded (granted, capped, orphan or duplicate). The body is exactly `<eventId>:OK`.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            text/plain:
+              schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}:OK$' }
+        "400":
+          description: A required parameter is missing or repeated, or one has a bad shape (including an impossible timestamp). Nothing is recorded; LevelPlay retries.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [invalid_request]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401":
+          description: The signature does not match (wrong length, not hex, or wrong value). Nothing is read or written.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [invalid_signature]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503":
+          description: Ours, transient or switched off (`LEVELPLAY_REWARDS=off`); LevelPlay retries. Nothing is recorded.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+            Retry-After: { $ref: "#/components/headers/RetryAfter" }
+          x-error-codes: [service_unavailable]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
   /v1/me/active-rank:
     put:
@@ -2013,7 +2147,7 @@ paths:
         Signed-in player (404 `player_not_found` before `PUT /v1/me`). `commerceToken` is the opaque per-player UUID the app
         hands to the stores as Apple `appAccountToken` (the UUID) and, as 32 hex digits without hyphens, as Google
         `obfuscatedExternalAccountId` (and later the ad network's user id). It is random, created on the first read (every later read
-        returns the same value), and never derived from the Firebase uid. `firstClassPass` is true while `firstClassUntil` is in the
+        returns the same value), and never derived from the Firebase uid. **Null for a Firebase Anonymous guest (0.52.0)**: no token is created for a guest, which is how the app knows to hide the rewarded-video offer. `firstClassPass` is true while `firstClassUntil` is in the
         future on the database clock (`evaluatedAt`, the same instant `Progress` uses); `productId` is the product of the subscription
         that sets `firstClassUntil` (null without a Pass, and null while only a staff grant holds the window, 0.43.0). `firstClassUntil` is the greater of the latest store subscription end and the latest staff Pass grant end. Reads do not bump `progress.version`.
       parameters:
@@ -6782,6 +6916,7 @@ components:
                 - end_date_not_future
                 - contact_invalid
                 - content_version_mismatch
+                - invalid_signature
             message:
               type: string
               description: For logs, not for display or logic.
@@ -6906,7 +7041,7 @@ components:
       type: object
       additionalProperties: false
       description: The live economy numbers, read from the same constants the server rules use (OI-09). Read only.
-      required: [format, scoring, ranks, hints, trips, dealing]
+      required: [format, scoring, ranks, hints, trips, adRewards, dealing, adRewardEvents24h]
       properties:
         format: { type: string, const: economy.v1, description: Shape marker. }
         scoring:
@@ -6952,6 +7087,23 @@ components:
             tripsPerEarnedHintWithPass: { type: integer, description: Trips that earn one hint for a First Class Pass member. }
             daysPerEarnedHint: { type: integer, description: Days of play that earn one hint. }
             memberHintsPerDay: { type: integer, description: Hints a First Class Pass member is paid for each new local day. }
+        adRewards:
+          type: object
+          additionalProperties: false
+          required: [hintsPerEvent, hintsPerDay, maxPer24Hours]
+          properties:
+            hintsPerEvent: { type: integer, description: Hints one verified rewarded video pays. }
+            hintsPerDay: { type: integer, description: Most rewarded videos paid per local day. }
+            maxPer24Hours: { type: integer, description: Most rewarded videos paid in any rolling 24 hours (the backstop against an offset flip). }
+        adRewardEvents24h:
+          type: object
+          additionalProperties: false
+          description: LevelPlay callbacks recorded in the last 24 hours, by outcome.
+          required: [granted, capped, orphan]
+          properties:
+            granted: { type: integer, minimum: 0 }
+            capped: { type: integer, minimum: 0 }
+            orphan: { type: integer, minimum: 0 }
         dealing:
           type: object
           additionalProperties: false
@@ -8172,16 +8324,26 @@ components:
           oneOf: [{ $ref: "#/components/schemas/StorePurchase" }, { type: "null" }]
           description: The recorded grant; null when `status` is `pending`.
         progress: { $ref: "#/components/schemas/Progress" }
+    AdRewardsStatus:
+      type: object
+      additionalProperties: false
+      required: [localDate, limit, used, remaining]
+      properties:
+        localDate: { type: string, format: date, description: The date asked for, echoed. }
+        limit: { type: integer, description: Rewarded videos that pay per local day. }
+        used: { type: integer, minimum: 0, description: Rewards already paid and filed under `localDate`. }
+        remaining: { type: integer, minimum: 0, description: "The smaller of `limit - used` and the rolling 24 hour allowance still open; never negative." }
+
     Entitlements:
       type: object
       additionalProperties: false
       required: [commerceToken, firstClassPass, firstClassUntil, productId, evaluatedAt]
       properties:
         commerceToken:
-          type: string
+          type: [string, "null"]
           format: uuid
           description: |
-            Opaque per-player token for the stores: Apple `appAccountToken` as this UUID, Google `obfuscatedExternalAccountId` as 32 hex
+            Null for a Firebase Anonymous guest (0.52.0). Otherwise the opaque per-player token for the stores: Apple `appAccountToken` as this UUID, Google `obfuscatedExternalAccountId` as 32 hex
             digits without hyphens. Random, stable once created, unrelated to the Firebase uid.
         firstClassPass: { type: boolean, description: True while `firstClassUntil` is in the future at `evaluatedAt`. }
         firstClassUntil: { type: [string, "null"], format: date-time }

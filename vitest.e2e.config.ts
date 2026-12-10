@@ -31,6 +31,9 @@ delete process.env.DEAL_FROM_ITEMS;
 // Nor release delivery (docs/plans/server-dealt-trips.md): test/military-dealt-trips.e2e.test.ts sets it per app.
 delete process.env.DEAL_FROM_RELEASES;
 delete process.env.RELEASE_DELIVERY_SINCE;
+// Nor the LevelPlay callback (docs/plans/rewarded-ad-hint.md): test/ad-rewards.e2e.test.ts sets its own switch and a throw-away key.
+delete process.env.LEVELPLAY_REWARDS;
+delete process.env.LEVELPLAY_PRIVATE_KEY_FILE;
 
 // Local throwaway default (matches docker-compose.yml). Never the dev database.
 const DEFAULT_TEST_DATABASE_URL =
