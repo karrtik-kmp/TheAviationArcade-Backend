@@ -166,3 +166,7 @@ export type StoreRefundSource = (typeof STORE_REFUND_SOURCES)[number];
 /** What a store notification handler did with the event (store_notifications.outcome). */
 export const STORE_NOTIFICATION_OUTCOMES = ["applied", "stale", "ignored", "unknown_ref", "tombstoned"] as const;
 export type StoreNotificationOutcome = (typeof STORE_NOTIFICATION_OUTCOMES)[number];
+
+/** Rewarded-ad hint (docs/plans/rewarded-ad-hint.md, migration 0046): what the LevelPlay callback did with an event (ad_reward_events.outcome). */
+export const AD_REWARD_OUTCOMES = ["granted", "capped", "orphan"] as const;
+export type AdRewardOutcome = (typeof AD_REWARD_OUTCOMES)[number];

@@ -22,6 +22,7 @@ import {
 } from "drizzle-orm/pg-core";
 import type {
   AccountRole,
+  AdRewardOutcome,
   AdminAuditAction,
   AdminRefreshFamilyState,
   AdminRefreshRevokeReason,
@@ -174,6 +175,8 @@ export const trips = pgTable(
     // At most one open segment per player, enforced by the database.
     uniqueIndex("trips_one_open_per_player").on(t.playerId).where(sql`${t.status} = 'open'`),
     index("trips_player_completed").on(t.playerId, t.closedAt).where(sql`${t.status} = 'completed'`),
+    // Migration 0046 (T32): the last Trip's offset for the rewarded-ad day, newest first.
+    index("trips_player_opened").on(t.playerId, t.openedAt.desc()),
     check("trips_module_check", sql`${t.module} IN ${MODULE_LIST}`),
     check("trips_rank_check", sql`${t.rank} IN ${RANK_LIST}`),
     check("trips_status_check", sql`${t.status} IN ('open', 'completed', 'abandoned')`),
@@ -369,7 +372,7 @@ export const hintLedger = pgTable(
     check("hint_ledger_delta_check", sql`${t.delta} <> 0`),
     check(
       "hint_ledger_kind_check",
-      sql`${t.kind} IN ('starter', 'hint_pack', 'round_spend', 'trip_grant', 'day_streak_grant', 'member_day_grant', 'store_purchase', 'store_refund')`,
+      sql`${t.kind} IN ('starter', 'hint_pack', 'round_spend', 'trip_grant', 'day_streak_grant', 'member_day_grant', 'ad_reward', 'store_purchase', 'store_refund')`,
     ),
   ],
 );
@@ -1547,6 +1550,38 @@ export const storeRefunds = pgTable(
     check("store_refunds_source_check", sql`${t.source} IN ('apple_notification', 'google_rtdn', 'google_voided', 'apple_catchup')`),
     check("store_refunds_granted_check", sql`${t.granted} > 0`),
     check("store_refunds_clawed_check", sql`${t.clawed} >= 0 AND ${t.clawed} <= ${t.granted}`),
+  ],
+);
+
+/**
+ * Every LevelPlay rewarded-ad callback that passed its signature (migration 0046, T32; docs/plans/rewarded-ad-hint.md). UNIQUE (network,
+ * event_id) is the global dedupe key. `granted` rows are the cap's count and carry the ledger row (kind ad_reward, ref = event_id);
+ * `capped` and `orphan` rows record an event that paid nothing, so a late retry is never counted on a new day. `player_id` is null for an
+ * orphan (an unknown or guest token) and cascades with the player (user ruling R4: account deletion is final); `local_date` is null
+ * for an orphan. Append-only from migration 0046 with the 0027 trigger (UPDATE refused; DELETE only as the players cascade). No token,
+ * principal text or signature is stored. Written only by src/ads/ad-rewards.service.ts.
+ */
+export const adRewardEvents = pgTable(
+  "ad_reward_events",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    network: text("network").notNull().default("levelplay"),
+    eventId: text("event_id").notNull(),
+    playerId: text("player_id").references(() => players.id, { onDelete: "cascade" }),
+    localDate: date("local_date", { mode: "string" }),
+    outcome: text("outcome").$type<AdRewardOutcome>().notNull(),
+    /** The callback's own time (UTC), or the database clock when it claimed to be more than 15 minutes ahead. */
+    eventTime: timestamp("event_time", { withTimezone: true }).notNull(),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("ad_reward_events_network_event").on(t.network, t.eventId),
+    // The cap's two counts: a local day, and a rolling 24 hours by event time.
+    index("ad_reward_events_granted_day").on(t.playerId, t.localDate).where(sql`${t.outcome} = 'granted'`),
+    index("ad_reward_events_granted_time").on(t.playerId, t.eventTime).where(sql`${t.outcome} = 'granted'`),
+    index("ad_reward_events_received").on(t.receivedAt),
+    check("ad_reward_events_outcome_check", sql`${t.outcome} IN ('granted', 'capped', 'orphan')`),
+    check("ad_reward_events_event_id_check", sql`${t.eventId} ~ '^[A-Za-z0-9_-]{1,64}$'`),
   ],
 );
 

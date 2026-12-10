@@ -2,6 +2,7 @@ import { getTableConfig, PgDialect, type PgTable } from "drizzle-orm/pg-core";
 import { HINT_LEDGER_KINDS, MILES_LEDGER_KINDS } from "../src/balance/ledger-kinds.js";
 import {
   ACCOUNT_ROLES,
+  AD_REWARD_OUTCOMES,
   ADMIN_AUDIT_ACTIONS,
   STORED_DOCUMENT_NAMES,
   CONTENT_SOURCES,
@@ -106,6 +107,7 @@ export const EXPECTED_ENUM_CHECKS: Readonly<Record<string, readonly string[]>> =
   "store_claims.store_claims_kind_check": STORE_CLAIM_KINDS,
   "store_subscriptions.store_subscriptions_store_check": STORES,
   "store_subscriptions.store_subscriptions_status_check": STORE_SUBSCRIPTION_STATUSES,
+  "ad_reward_events.ad_reward_events_outcome_check": AD_REWARD_OUTCOMES,
   "store_refunds.store_refunds_store_check": STORES,
   "store_refunds.store_refunds_kind_check": STORE_REFUND_KINDS,
   "store_refunds.store_refunds_source_check": STORE_REFUND_SOURCES,
