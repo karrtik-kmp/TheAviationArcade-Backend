@@ -330,6 +330,13 @@
       "when": 1796812894119,
       "tag": "0046_rewarded_ad_hint",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796880094333,
+      "tag": "0047_community_forum",
+      "breakpoints": true
     }
   ]
 }

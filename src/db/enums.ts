@@ -48,6 +48,7 @@ export const ADMIN_AUDIT_ACTIONS = [
   "rank_grant",
   "pass_grant",
   "store_refund",
+  "forum_action",
 ] as const;
 /** Retailers of a marketplace product (migration 0036). Only Bookshop.org so far (brief marketplace-bookshop-2026-12-04). */
 export const MARKETPLACE_RETAILERS = ["bookshop"] as const;
@@ -170,3 +171,57 @@ export type StoreNotificationOutcome = (typeof STORE_NOTIFICATION_OUTCOMES)[numb
 /** Rewarded-ad hint (docs/plans/rewarded-ad-hint.md, migration 0046): what the LevelPlay callback did with an event (ad_reward_events.outcome). */
 export const AD_REWARD_OUTCOMES = ["granted", "capped", "orphan"] as const;
 export type AdRewardOutcome = (typeof AD_REWARD_OUTCOMES)[number];
+
+/** Community forum (docs/plans/community-forum.md T43, migration 0047). */
+export const FORUM_TOPIC_STATUSES = ["published", "hidden"] as const;
+export const FORUM_COMMENT_STATES = ["pending", "visible", "removed", "deleted"] as const;
+/** The five report reasons are our wording (user answer U-4), for the client to confirm. */
+export const FORUM_REPORT_REASONS = ["spam", "abuse", "off_topic", "inappropriate", "other"] as const;
+export const FORUM_REPORT_STATUSES = ["open", "dismissed", "actioned"] as const;
+export const FORUM_SANCTION_KINDS = ["suspension", "ban"] as const;
+export const FORUM_APPEAL_STATUSES = ["open", "accepted", "rejected"] as const;
+export const FORUM_ACTION_KINDS = [
+  "category_create",
+  "category_edit",
+  "topic_create",
+  "topic_edit",
+  "topic_hide",
+  "topic_unhide",
+  "topic_lock",
+  "topic_unlock",
+  "comment_approve",
+  "comment_remove",
+  "comment_restore",
+  "report_dismiss",
+  "sanction_suspend",
+  "sanction_ban",
+  "sanction_lift",
+  "appeal_accept",
+  "appeal_reject",
+] as const;
+/** The only action kinds that may carry no reason (editorial create and edit, and an approval); every other kind needs one (a CHECK). */
+export const FORUM_ACTION_KINDS_WITHOUT_REASON = ["category_create", "category_edit", "topic_create", "topic_edit", "comment_approve"] as const;
+/** The only keys `forum_moderation_actions.detail` may hold (a CHECK): ids, counts and flags, never comment text. */
+export const FORUM_ACTION_DETAIL_KEYS = [
+  "categoryId",
+  "topicId",
+  "commentId",
+  "sanctionId",
+  "appealId",
+  "reportIds",
+  "count",
+  "noop",
+  "decision",
+  "previousStatus",
+  "previousState",
+  "endsAt",
+  "fields",
+  "reasonLength",
+] as const;
+export type ForumTopicStatus = (typeof FORUM_TOPIC_STATUSES)[number];
+export type ForumCommentState = (typeof FORUM_COMMENT_STATES)[number];
+export type ForumReportReason = (typeof FORUM_REPORT_REASONS)[number];
+export type ForumReportStatus = (typeof FORUM_REPORT_STATUSES)[number];
+export type ForumSanctionKind = (typeof FORUM_SANCTION_KINDS)[number];
+export type ForumAppealStatus = (typeof FORUM_APPEAL_STATUSES)[number];
+export type ForumActionKind = (typeof FORUM_ACTION_KINDS)[number];

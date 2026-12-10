@@ -42,6 +42,14 @@ import {
   ADMIN_REFRESH_FAMILY_STATES,
   ADMIN_REFRESH_REVOKE_REASONS,
   ADMIN_REFRESH_TOKEN_STATES,
+  FORUM_ACTION_KINDS,
+  FORUM_ACTION_KINDS_WITHOUT_REASON,
+  FORUM_APPEAL_STATUSES,
+  FORUM_COMMENT_STATES,
+  FORUM_REPORT_REASONS,
+  FORUM_REPORT_STATUSES,
+  FORUM_SANCTION_KINDS,
+  FORUM_TOPIC_STATUSES,
 } from "../src/db/enums.js";
 import { MEDIA_IMPORT_SOURCE_SYSTEMS } from "../src/content/media/media-import.js";
 import * as schema from "../src/db/schema.js";
@@ -124,6 +132,14 @@ export const EXPECTED_ENUM_CHECKS: Readonly<Record<string, readonly string[]>> =
   "rank_grants.rank_grants_to_rank_check": RANKS,
   "contact_messages.contact_messages_category_check": CONTACT_CATEGORIES,
   "contact_messages.contact_messages_status_check": CONTACT_STATUSES,
+  "forum_topics.forum_topics_status_check": FORUM_TOPIC_STATUSES,
+  "forum_comments.forum_comments_state_check": FORUM_COMMENT_STATES,
+  "forum_reports.forum_reports_reason_check": FORUM_REPORT_REASONS,
+  "forum_reports.forum_reports_status_check": FORUM_REPORT_STATUSES,
+  "forum_sanctions.forum_sanctions_kind_check": FORUM_SANCTION_KINDS,
+  "forum_appeals.forum_appeals_status_check": FORUM_APPEAL_STATUSES,
+  "forum_moderation_actions.forum_moderation_actions_kind_check": FORUM_ACTION_KINDS,
+  "forum_moderation_actions.forum_moderation_actions_reason_check": FORUM_ACTION_KINDS_WITHOUT_REASON,
 };
 
 /**
@@ -157,6 +173,14 @@ const RULE_CHECKS: ReadonlySet<string> = new Set([
   "marketplace_products.marketplace_products_bookshop_isbn_check",
   // `(status = 'sent') = (sent_at IS NOT NULL)` (migration 0039): a rule, tested in migration-0039.e2e.test.ts.
   "contact_messages.contact_messages_sent_at_check",
+  // Forum rules (migration 0047) that compare a state or kind with one literal; tested by behaviour in migration-0047.e2e.test.ts.
+  "forum_comments.forum_comments_deleted_body_check",
+  "forum_comments.forum_comments_deleted_at_check",
+  "forum_comments.forum_comments_visible_check",
+  "forum_comments.forum_comments_removed_check",
+  "forum_reports.forum_reports_decided_check",
+  "forum_sanctions.forum_sanctions_ends_check",
+  "forum_appeals.forum_appeals_decided_check",
 ]);
 
 /** The quoted string literals of a CHECK expression, in order. Works on schema.ts text and on pg_get_constraintdef output. */

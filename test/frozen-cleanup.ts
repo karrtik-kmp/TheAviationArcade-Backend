@@ -16,6 +16,7 @@ export const FROZEN_TRIGGERS = {
   store_transactions: "store_transactions_append_only",
   ugs_link_events: "ugs_link_events_append_only",
   ad_reward_events: "ad_reward_events_append_only",
+  forum_moderation_actions: "forum_moderation_actions_append_only",
   media_versions: "media_versions_published_frozen",
 } as const;
 

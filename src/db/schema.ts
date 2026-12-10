@@ -32,6 +32,13 @@ import type {
   ContentStatus,
   DeckFormat,
   EditorialKind,
+  ForumActionKind,
+  ForumAppealStatus,
+  ForumCommentState,
+  ForumReportReason,
+  ForumReportStatus,
+  ForumSanctionKind,
+  ForumTopicStatus,
   PrepStage,
   EditorialStatus,
   ReleaseActivationKind,
@@ -821,7 +828,7 @@ export const adminAudit = pgTable(
   (t) => [
     check(
       "admin_audit_action_check",
-      sql`${t.action} IN ('content_import', 'content_publish', 'content_edit', 'content_retire', 'content_restore', 'role_request', 'role_approve', 'role_reject', 'role_grant', 'role_revoke', 'role_block', 'role_unblock', 'role_email_edit', 'media_upload', 'media_version', 'media_edit', 'media_publish', 'media_withdraw', 'content_media_link', 'media_rights', 'media_import', 'store_product_create', 'store_product_edit', 'store_product_retire', 'store_product_restore', 'editorial_create', 'editorial_save', 'content_prepare', 'release_create', 'release_activate', 'release_restore', 'media_review', 'role_self_activate', 'refresh_reuse', 'marketplace_import', 'marketplace_edit', 'rank_grant', 'pass_grant', 'store_refund')`,
+      sql`${t.action} IN ('content_import', 'content_publish', 'content_edit', 'content_retire', 'content_restore', 'role_request', 'role_approve', 'role_reject', 'role_grant', 'role_revoke', 'role_block', 'role_unblock', 'role_email_edit', 'media_upload', 'media_version', 'media_edit', 'media_publish', 'media_withdraw', 'content_media_link', 'media_rights', 'media_import', 'store_product_create', 'store_product_edit', 'store_product_retire', 'store_product_restore', 'editorial_create', 'editorial_save', 'content_prepare', 'release_create', 'release_activate', 'release_restore', 'media_review', 'role_self_activate', 'refresh_reuse', 'marketplace_import', 'marketplace_edit', 'rank_grant', 'pass_grant', 'store_refund', 'forum_action')`,
     ),
   ],
 );
@@ -1800,5 +1807,265 @@ export const marketplaceProducts = pgTable(
     check("marketplace_products_version_check", sql`${t.version} >= 1`),
     check("marketplace_products_created_by_check", sql`length(${t.createdBy}) BETWEEN 1 AND 256`),
     check("marketplace_products_updated_by_check", sql`length(${t.updatedBy}) BETWEEN 1 AND 256`),
+  ],
+);
+
+/**
+ * Community forum (docs/plans/community-forum.md T43, migration 0047). Plain text only; nothing here references the media tables. All
+ * timestamps are written from the database clock by the services. Ids are bigint identities read as JSON integers (safe below 2^53).
+ */
+export const forumVisibleSeq = pgSequence("forum_visible_seq");
+
+/** Seeded by the migration with the four client category names, no descriptions. Staff add or rename; there is no delete. */
+export const forumCategories = pgTable(
+  "forum_categories",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    slug: text("slug").notNull(),
+    name: text("name").notNull(),
+    position: integer("position").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("forum_categories_slug").on(t.slug),
+    check("forum_categories_slug_check", sql`${t.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$' AND char_length(${t.slug}) BETWEEN 3 AND 60`),
+    check("forum_categories_name_check", sql`char_length(${t.name}) BETWEEN 1 AND 80`),
+  ],
+);
+
+/** Admin-written topics. `slug` and `category_id` never change. `last_activity_at` only orders the list and can read stale-high after an erasure. */
+export const forumTopics = pgTable(
+  "forum_topics",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    categoryId: bigint("category_id", { mode: "number" })
+      .notNull()
+      .references(() => forumCategories.id, { onDelete: "restrict" }),
+    slug: text("slug").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    status: text("status").$type<ForumTopicStatus>().notNull().default("published"),
+    lockedAt: timestamp("locked_at", { withTimezone: true }),
+    lockedBy: text("locked_by"),
+    lastActivityAt: timestamp("last_activity_at", { withTimezone: true }).notNull().defaultNow(),
+    createdBy: text("created_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("forum_topics_category_slug").on(t.categoryId, t.slug),
+    index("forum_topics_activity").on(t.categoryId, t.lastActivityAt.desc(), t.id.desc()).where(sql`${t.status} = 'published'`),
+    check("forum_topics_slug_check", sql`${t.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$' AND char_length(${t.slug}) BETWEEN 3 AND 60`),
+    check("forum_topics_title_check", sql`char_length(${t.title}) BETWEEN 3 AND 120`),
+    check("forum_topics_body_check", sql`char_length(${t.body}) BETWEEN 1 AND 20000`),
+    check("forum_topics_status_check", sql`${t.status} IN ('published', 'hidden')`),
+    check("forum_topics_locked_check", sql`(${t.lockedAt} IS NULL) = (${t.lockedBy} IS NULL)`),
+    check("forum_topics_created_by_check", sql`char_length(${t.createdBy}) BETWEEN 1 AND 256`),
+  ],
+);
+
+/**
+ * Member comments. `author_id` cascades with the player (erasure deletes every comment, removed ones too). Every state change goes through
+ * `transitionComment` (src/forum/forum-comment-state.ts). `visible_seq` (from `forum_visible_seq`) is assigned when the comment first
+ * becomes visible and orders the thread. One pending comment per member is a unique index.
+ */
+export const forumComments = pgTable(
+  "forum_comments",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    topicId: bigint("topic_id", { mode: "number" })
+      .notNull()
+      .references(() => forumTopics.id, { onDelete: "restrict" }),
+    authorId: text("author_id")
+      .notNull()
+      .references(() => players.id, { onDelete: "cascade" }),
+    body: text("body").notNull(),
+    state: text("state").$type<ForumCommentState>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    visibleAt: timestamp("visible_at", { withTimezone: true }),
+    visibleSeq: bigint("visible_seq", { mode: "number" }),
+    approvedBy: text("approved_by"),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    removedBy: text("removed_by"),
+    removedAt: timestamp("removed_at", { withTimezone: true }),
+    removalReason: text("removal_reason"),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("forum_comments_thread").on(t.topicId, t.visibleSeq).where(sql`${t.visibleSeq} IS NOT NULL AND ${t.state} IN ('visible', 'removed')`),
+    index("forum_comments_visible_count").on(t.topicId).where(sql`${t.state} = 'visible'`),
+    index("forum_comments_trusted").on(t.authorId).where(sql`${t.approvedAt} IS NOT NULL`),
+    uniqueIndex("forum_comments_one_pending").on(t.authorId).where(sql`${t.state} = 'pending'`),
+    index("forum_comments_queue").on(t.createdAt, t.id).where(sql`${t.state} = 'pending'`),
+    index("forum_comments_author").on(t.authorId, t.createdAt.desc()),
+    check("forum_comments_state_check", sql`${t.state} IN ('pending', 'visible', 'removed', 'deleted')`),
+    check("forum_comments_body_check", sql`char_length(${t.body}) <= 2000`),
+    // A deleted comment has its body wiped; every other state has one.
+    check("forum_comments_deleted_body_check", sql`(${t.state} = 'deleted') = (${t.body} = '')`),
+    check("forum_comments_deleted_at_check", sql`(${t.state} = 'deleted') = (${t.deletedAt} IS NOT NULL)`),
+    check("forum_comments_visible_check", sql`${t.state} <> 'visible' OR ${t.visibleAt} IS NOT NULL`),
+    check("forum_comments_visible_seq_check", sql`(${t.visibleAt} IS NULL) = (${t.visibleSeq} IS NULL)`),
+    check("forum_comments_approved_check", sql`(${t.approvedBy} IS NULL) = (${t.approvedAt} IS NULL)`),
+    check(
+      "forum_comments_removed_check",
+      sql`(${t.state} = 'removed') = (${t.removedBy} IS NOT NULL AND ${t.removedAt} IS NOT NULL AND ${t.removalReason} IS NOT NULL) AND (${t.removedBy} IS NULL) = (${t.removedAt} IS NULL) AND (${t.removedAt} IS NULL) = (${t.removalReason} IS NULL)`,
+    ),
+    check("forum_comments_removal_reason_check", sql`${t.removalReason} IS NULL OR char_length(${t.removalReason}) BETWEEN 1 AND 500`),
+  ],
+);
+
+/** One like per member per comment. Both sides cascade. */
+export const forumLikes = pgTable(
+  "forum_likes",
+  {
+    commentId: bigint("comment_id", { mode: "number" })
+      .notNull()
+      .references(() => forumComments.id, { onDelete: "cascade" }),
+    memberId: text("member_id")
+      .notNull()
+      .references(() => players.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ name: "forum_likes_pk", columns: [t.commentId, t.memberId] }), index("forum_likes_member").on(t.memberId, t.commentId)],
+);
+
+/** A member's report of a comment. The report outlives an erased reporter (`reporter_id` -> NULL). One per member per comment. */
+export const forumReports = pgTable(
+  "forum_reports",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    commentId: bigint("comment_id", { mode: "number" })
+      .notNull()
+      .references(() => forumComments.id, { onDelete: "cascade" }),
+    reporterId: text("reporter_id").references(() => players.id, { onDelete: "set null" }),
+    reason: text("reason").$type<ForumReportReason>().notNull(),
+    note: text("note"),
+    status: text("status").$type<ForumReportStatus>().notNull().default("open"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    decidedBy: text("decided_by"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decisionReason: text("decision_reason"),
+  },
+  (t) => [
+    uniqueIndex("forum_reports_comment_reporter").on(t.commentId, t.reporterId),
+    index("forum_reports_open").on(t.createdAt, t.id).where(sql`${t.status} = 'open'`),
+    check("forum_reports_reason_check", sql`${t.reason} IN ('spam', 'abuse', 'off_topic', 'inappropriate', 'other')`),
+    check("forum_reports_status_check", sql`${t.status} IN ('open', 'dismissed', 'actioned')`),
+    check("forum_reports_note_check", sql`${t.note} IS NULL OR char_length(${t.note}) <= 500`),
+    check(
+      "forum_reports_decided_check",
+      sql`(${t.status} = 'open') = (${t.decidedBy} IS NULL) AND (${t.decidedBy} IS NULL) = (${t.decidedAt} IS NULL) AND (${t.decidedBy} IS NULL) = (${t.decisionReason} IS NULL)`,
+    ),
+  ],
+);
+
+/**
+ * Suspensions and bans. `member_id` has NO foreign key (like `account_roles`): erasing game data never lifts a sanction. Active =
+ * lifted_at IS NULL AND (ends_at IS NULL OR ends_at > now), judged at read time with the database clock; there is no expiry job.
+ */
+export const forumSanctions = pgTable(
+  "forum_sanctions",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    memberId: text("member_id").notNull(),
+    kind: text("kind").$type<ForumSanctionKind>().notNull(),
+    reason: text("reason").notNull(),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull().defaultNow(),
+    endsAt: timestamp("ends_at", { withTimezone: true }),
+    issuedBy: text("issued_by").notNull(),
+    liftedAt: timestamp("lifted_at", { withTimezone: true }),
+    liftedBy: text("lifted_by"),
+    liftReason: text("lift_reason"),
+  },
+  (t) => [
+    uniqueIndex("forum_sanctions_one_ban").on(t.memberId).where(sql`${t.kind} = 'ban' AND ${t.liftedAt} IS NULL`),
+    index("forum_sanctions_member").on(t.memberId, t.id.desc()),
+    check("forum_sanctions_kind_check", sql`${t.kind} IN ('suspension', 'ban')`),
+    check("forum_sanctions_member_check", sql`char_length(${t.memberId}) BETWEEN 1 AND 512`),
+    check("forum_sanctions_reason_check", sql`char_length(${t.reason}) BETWEEN 1 AND 500`),
+    check("forum_sanctions_issued_by_check", sql`char_length(${t.issuedBy}) BETWEEN 1 AND 256`),
+    check("forum_sanctions_ends_check", sql`(${t.kind} = 'ban') = (${t.endsAt} IS NULL) AND (${t.endsAt} IS NULL OR ${t.endsAt} > ${t.startsAt})`),
+    check(
+      "forum_sanctions_lifted_check",
+      sql`(${t.liftedAt} IS NULL) = (${t.liftedBy} IS NULL) AND (${t.liftedAt} IS NULL) = (${t.liftReason} IS NULL)`,
+    ),
+    check("forum_sanctions_lift_reason_check", sql`${t.liftReason} IS NULL OR char_length(${t.liftReason}) BETWEEN 1 AND 500`),
+  ],
+);
+
+/**
+ * A member's appeal of a sanction or of a removal (exactly one target; one appeal per target, ever). `member_id` has no foreign key: an
+ * appeal of a sanction survives erasure with its body blanked and `erased_at` stamped (ForumErasure, G9); an appeal of a removal dies with the comment.
+ */
+export const forumAppeals = pgTable(
+  "forum_appeals",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    memberId: text("member_id").notNull(),
+    sanctionId: bigint("sanction_id", { mode: "number" }).references(() => forumSanctions.id),
+    commentId: bigint("comment_id", { mode: "number" }).references(() => forumComments.id, { onDelete: "cascade" }),
+    body: text("body").notNull(),
+    erasedAt: timestamp("erased_at", { withTimezone: true }),
+    status: text("status").$type<ForumAppealStatus>().notNull().default("open"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    decidedBy: text("decided_by"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decisionReason: text("decision_reason"),
+  },
+  (t) => [
+    uniqueIndex("forum_appeals_sanction").on(t.sanctionId),
+    uniqueIndex("forum_appeals_comment").on(t.commentId),
+    index("forum_appeals_open").on(t.createdAt, t.id).where(sql`${t.status} = 'open'`),
+    index("forum_appeals_member").on(t.memberId, t.id.desc()),
+    check("forum_appeals_member_check", sql`char_length(${t.memberId}) BETWEEN 1 AND 512`),
+    check("forum_appeals_target_check", sql`(${t.sanctionId} IS NULL) <> (${t.commentId} IS NULL)`),
+    check("forum_appeals_body_check", sql`char_length(${t.body}) <= 1000 AND (char_length(${t.body}) >= 1 OR ${t.erasedAt} IS NOT NULL)`),
+    check("forum_appeals_status_check", sql`${t.status} IN ('open', 'accepted', 'rejected')`),
+    check(
+      "forum_appeals_decided_check",
+      sql`(${t.status} = 'open') = (${t.decidedBy} IS NULL) AND (${t.decidedBy} IS NULL) = (${t.decidedAt} IS NULL) AND (${t.decidedBy} IS NULL) = (${t.decisionReason} IS NULL)`,
+    ),
+  ],
+);
+
+/**
+ * Append-only log of moderation actions (migration 0047 adds the 0027 refuse triggers: UPDATE, DELETE and TRUNCATE all refused). No foreign
+ * keys, so no cascade can touch it; it survives account erasure with principal text and the staff reason (user ruling U-1). `detail` holds
+ * ids and counts only (a CHECK on its keys), never comment text. System actions use the actor `system:forum`.
+ */
+export const forumModerationActions = pgTable(
+  "forum_moderation_actions",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    actor: text("actor").notNull(),
+    kind: text("kind").$type<ForumActionKind>().notNull(),
+    reason: text("reason"),
+    memberId: text("member_id"),
+    commentId: bigint("comment_id", { mode: "number" }),
+    topicId: bigint("topic_id", { mode: "number" }),
+    sanctionId: bigint("sanction_id", { mode: "number" }),
+    appealId: bigint("appeal_id", { mode: "number" }),
+    reportId: bigint("report_id", { mode: "number" }),
+    detail: jsonb("detail").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("forum_moderation_actions_member").on(t.memberId, t.id.desc()),
+    check("forum_moderation_actions_actor_check", sql`char_length(${t.actor}) BETWEEN 1 AND 256`),
+    check(
+      "forum_moderation_actions_kind_check",
+      sql`${t.kind} IN ('category_create', 'category_edit', 'topic_create', 'topic_edit', 'topic_hide', 'topic_unhide', 'topic_lock', 'topic_unlock', 'comment_approve', 'comment_remove', 'comment_restore', 'report_dismiss', 'sanction_suspend', 'sanction_ban', 'sanction_lift', 'appeal_accept', 'appeal_reject')`,
+    ),
+    // Only these kinds may omit the reason; every other kind needs a non-blank one (it is shown to the member).
+    check(
+      "forum_moderation_actions_reason_check",
+      sql`${t.kind} IN ('category_create', 'category_edit', 'topic_create', 'topic_edit', 'comment_approve') OR coalesce(char_length(btrim(${t.reason})), 0) >= 1`,
+    ),
+    check("forum_moderation_actions_reason_length_check", sql`${t.reason} IS NULL OR char_length(${t.reason}) <= 500`),
+    check(
+      "forum_moderation_actions_detail_check",
+      sql`${t.detail} - ARRAY['categoryId', 'topicId', 'commentId', 'sanctionId', 'appealId', 'reportIds', 'count', 'noop', 'decision', 'previousStatus', 'previousState', 'endsAt', 'fields', 'reasonLength'] = '{}'::jsonb`,
+    ),
   ],
 );
