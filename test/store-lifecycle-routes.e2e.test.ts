@@ -136,7 +136,7 @@ async function seedGooglePass(playerId: string, days = 30): Promise<{ purchaseTo
   );
   await sql.query(
     `INSERT INTO store_subscriptions (store, original_ref, player_id, product_id, status, expires_at, period_expires_at, state_as_of, last_event_at, created_at, updated_at)
-     VALUES ('google', $1, $2, $3, 'active', $4, $4, now(), now(), now(), now())`,
+     VALUES ('google', $1, $2, $3, 'active', $4, $4, now() - interval '1 minute', now() - interval '1 minute', now(), now())`,
     [purchaseToken, playerId, DEMO_PASS_MONTHLY, expires],
   );
   await sql.query("UPDATE players SET first_class_until = $2 WHERE id = $1", [playerId, expires]);

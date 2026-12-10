@@ -89,7 +89,7 @@ async function seedPass(playerId: string, status = "active"): Promise<{ original
   );
   await sql.query(
     `INSERT INTO store_subscriptions (store, original_ref, player_id, product_id, status, expires_at, period_expires_at, state_as_of, last_event_at, created_at, updated_at)
-     VALUES ('apple', $1, $2, $3, $4, $5, $5, now(), now(), now(), now())`,
+     VALUES ('apple', $1, $2, $3, $4, $5, $5, now() - interval '1 minute', now() - interval '1 minute', now(), now())`,
     [original, playerId, DEMO_PASS_MONTHLY, status, expires],
   );
   return { original, expires };
