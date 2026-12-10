@@ -391,7 +391,7 @@ cleanup on a hosted database now needs `DISABLE TRIGGER` (also sign-off).
 
 | # | Job | State | Notes |
 |---|---|---|---|
-| 6.8 | ATC Match and Call Sign Match dealt from items (dev). Two content modules, `atc-match` and `call-sign-match`, import the client masters as delivered: one item is one 5-pair round. `matching.v1` decks (migration 0048) deal own-rank rounds with `grid-draw.v1` at Trip open, behind `DEAL_FROM_ITEMS`. Root `matchingBoards` on `POST /v1/trips`. Import cap is 7,000 rows. API 0.54.0. [MG-MOD-05, MG-MOD-06] | **Done (local)** 2026-12-10, not deployed | Plan [plans/server-dealt-matching.md](plans/server-dealt-matching.md) §0a. Delivery stays off until all of these: Josh J-1 (10/15 pairs) and J-4 (timers); typed mode at Check Airman and Chief Pilot (user ruling 12-10); the `matches` tap-order fact (pinned in §0a, cap 300); Unity's `matchingBoards` mapper. User ruling 12-10: the masters may be imported into hosted dev after local verification. |
+| 6.8 | ATC Match and Call Sign Match dealt from items (dev). Two content modules, `atc-match` and `call-sign-match`, import the client masters as delivered: one item is one 5-pair round. `matching.v1` decks (migration 0048) deal own-rank rounds with `grid-draw.v1` at Trip open, behind `DEAL_FROM_ITEMS`. Root `matchingBoards` on `POST /v1/trips`. Import cap is 7,000 rows. API 0.54.0. [MG-MOD-05, MG-MOD-06] | **Done (local)** 2026-12-10; on hosted dev (0.54.0, deployed and both masters imported 2026-12-10, `DEAL_FROM_ITEMS` off), not prod | Plan [plans/server-dealt-matching.md](plans/server-dealt-matching.md) §0a. Hosted dev import 12-10: `atc-match` 6,000 created, `call-sign-match` 3,750 created (see the verification log). Delivery stays off until all of these: Josh J-1 (10/15 pairs) and J-4 (timers); typed mode at Check Airman and Chief Pilot (user ruling 12-10); the `matches` tap-order fact (pinned in §0a, cap 300); Unity's `matchingBoards` mapper. User ruling 12-10: the masters may be imported into hosted dev after local verification. |
 
 ### Self-serve photographer wave (2026-11-26)
 
@@ -675,7 +675,7 @@ are history.
 | SH-14 | Public Picture of the Day reads | **Done (local) 2026-12-08, API 0.41.0 / migration 0037; not deployed, plan [plane-of-the-day-gallery](plans/plane-of-the-day-gallery.md)** | Today's entry built; the archive with paging, search and a consented handle is Backlog. The plan adds the paged archive, search, by-id and the consent-gated handle to the public Plane of the Day reads. |
 | SH-15 | Site-only `faq` document: staff writes, public read, outside the game manifest | Done, on hosted dev | 6.9 (API 0.33.0, migration 0032). Stored in `content_documents` / `content_drafts`, left out of `GET /v1/content/manifest`. SRS says planned and queued behind the deploy; it is deployed to dev (0.33.0, then 0.34.0), not prod |
 | NFR-06 | Security rules; no secrets committed | Done (standing rule) | Principal from a verified token only, roles from `account_roles`, strict request schemas, `.env*` ignored except `.env.example` (CLAUDE.md). Rules, not a deliverable; reviewed per wave |
-| NFR-09 | Hostinger hosting, dev and prod separated | Partial | Hosted dev (`dev.api.`) runs API 0.34.0 with its own database; Bunny is split by environment (dev and local share `airplanegames-dev`, prod gets another zone; Decisions 2026-11-23). No prod backend yet; `api.` waits for the user's sign-off (`../server/`) |
+| NFR-09 | Hostinger hosting, dev and prod separated | Partial | Hosted dev (`dev.api.`) runs API 0.54.0 (2026-12-10) with its own database; Bunny is split by environment (dev and local share `airplanegames-dev`, prod gets another zone; Decisions 2026-11-23). No prod backend yet; `api.` waits for the user's sign-off (`../server/`) |
 | NFR-07 | Photographer privacy and erasure | **Done (local) 2026-12-08, API 0.41.0 / migration 0037; not deployed, plan [plane-of-the-day-gallery](plans/plane-of-the-day-gallery.md)** | Handle and full name are owner-private; `instagramDisplayConsent` stored (6.5); owner or admin can erase by PATCH. Not built: a dedicated erase route, and what happens to submissions when `DELETE /v1/me` runs (plan `photo-submission-v2.md`, question 5); the public read's `instagram` is staff-typed and not gated by consent. The plan gates the public Instagram handle on `instagramDisplayConsent`, so an unconsented handle is never served. |
 | NFR-08 | Idempotent purchase grants, transient errors stay pending | Done (client-driven retry) | One grant per store transaction (store claims, tombstones, wave P); a transient store failure is 503 / `pending`; Google acknowledge retry is background and bounded. The durable sweeper is P4 |
 
@@ -911,6 +911,13 @@ Open (perfect-trip-bonus): the "Flawless Dispatch" Logbook Endorsement is not in
 
 ## Verification log
 
+- 2026-12-10 (hosted dev, deploy to API 0.54.0 `ea2f30c` and the M-MX master import, user sign-off; the user ran both, reported by the root session).
+  - Health 200; served `/api/docs/openapi.yaml` says `version: 0.54.0`.
+  - Import under ruling 12-10 (d), root `tasks/import-matching-masters.ps1`: dry run, then apply through `POST /v1/admin/content/{module}/imports` with an admin token.
+  - `atc-match`: `ATC_Match_Master_V2.xlsx` (sha256 `1758972…6f9360`), 6,000 created, 0 updated, 0 unchanged, 0 retired; import id `427447b8-ebf2-428c-8552-7d5cda38648a`, 11:55:13 UTC.
+  - `call-sign-match`: `Call_Sign_Match_Master.xlsx` (sha256 `5104ff6…e730f`), 3,750 created, 0 updated, 0 unchanged, 0 retired; import id `e045d939-d7b7-43a0-9cb9-e5590c18a318`, 11:55:22 UTC.
+  - Receipts: root `tasks/import-atc-match-20261210-1725.json` and `tasks/import-call-sign-match-20261210-1725.json`.
+  - `DEAL_FROM_ITEMS` stays off on dev; nothing changes for players. Switch-on waits on Josh J-1 and J-4, typed mode at Check Airman and Chief Pilot, the `matches` fact and Unity's `matchingBoards` mapper.
 - 2026-12-10 (local, T42 M-MX: ATC Match and Call Sign Match dealt from items, API 0.54.0, migration 0048; plan [server-dealt-matching](plans/server-dealt-matching.md) §0a).
   - Gate: senior-lead, backend-expert and game-domain-expert all approved with changes (G1-G13). User answers 12-10 are in the plan.
   - Slices M1 (importer), M2 (deal, open and replay) and M3 (contract and e2e).
