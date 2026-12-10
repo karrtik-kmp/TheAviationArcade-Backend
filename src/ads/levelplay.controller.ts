@@ -66,7 +66,7 @@ export class LevelPlayController {
 
   constructor(
     private readonly rewards: AdRewardsService,
-    private readonly storage: ThrottlerStorage,
+    @Inject(ThrottlerStorage) private readonly storage: ThrottlerStorage,
     @Inject(APP_CONFIG) private readonly config: Pick<AppConfig, "levelPlay">,
   ) {}
 
