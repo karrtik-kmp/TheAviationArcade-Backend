@@ -27,7 +27,7 @@ import {
   withLiveStreak,
 } from "./trip-store.js";
 import type { LivePlayer, TripView } from "./trip-store.js";
-import { RELEASE_MODULE } from "../content/releases/release-rules.js";
+import { isReleaseModule } from "../content/releases/release-modules.js";
 import { readActiveRelease } from "./active-release.js";
 import type { ActiveRelease } from "./active-release.js";
 import { dealCodeSearchDeck, dealReleaseTripDeck, dealsDeck, readCodeSearchBoards, readTripFlights } from "./trip-deck.js";
@@ -144,7 +144,7 @@ export class TripsService {
         // A replay answers the stored deck (if the Trip was dealt one), never a fresh draw.
         const boards = await readCodeSearchBoards(tx, existing.id);
         // Fresh links for the stored Flights (the deck stores no URLs). The release version is the one in the echoed contentVersion (`r<n>-<hash>`).
-        const flights = existing.module === RELEASE_MODULE ? await readTripFlights(tx, existing.id, this.config.cdn, now) : undefined;
+        const flights = isReleaseModule(existing.module) ? await readTripFlights(tx, existing.id, this.config.cdn, now) : undefined;
         return {
           value: {
             kind: "replayed",
@@ -165,7 +165,7 @@ export class TripsService {
       // before the previous Trip is abandoned, so a refusal writes nothing.
       let release: ActiveRelease | null = null;
       const since = this.config.releaseDeliverySince;
-      if (input.module === RELEASE_MODULE && since !== undefined && (this.config.dealFromReleases as readonly string[]).includes(input.module)) {
+      if (isReleaseModule(input.module) && since !== undefined && (this.config.dealFromReleases as readonly string[]).includes(input.module)) {
         release = await readActiveRelease(tx, input.module, since);
         if (release && input.contentVersion !== release.contentVersion) {
           return { value: { kind: "content_version_mismatch", activeContentVersion: release.contentVersion } };

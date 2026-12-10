@@ -7,6 +7,7 @@ import type { Rank } from "../../rules/ranks.js";
 import { compareIds } from "../content-modules.js";
 import { rowToDealItem } from "../deal-items.js";
 import { formatMediaId } from "../item-media-id.js";
+import type { ReleaseModule } from "./release-modules.js";
 
 /**
  * Pure rules of Military releases (docs/plans/website-content.md W3 section 3.3): a port of the website's `lib/military.ts`
@@ -14,7 +15,6 @@ import { formatMediaId } from "../item-media-id.js";
  * rows. Nothing here touches the database. A release is RECORDED, NOT DELIVERED: no player route reads it and nothing deals from it.
  */
 
-export const RELEASE_MODULE = "aircraft-identifier-military";
 export const MAX_RELEASE_ITEMS = 2000;
 export const MAX_RELEASE_NOTE = 500;
 /** Ids longer than this cannot exist (`mil-a<n>` is at most 11 characters); the same cap as the Trip coverage route. */
@@ -163,7 +163,8 @@ export function selectionErrors(itemIds: readonly string[], rows: ReadonlyMap<st
 const isStale = (row: ReleaseItemRow): boolean => row.prepVersion !== null && row.prepVersion !== row.version;
 
 /** Every item `approved` and not stale; every item a published, non-demo photo; no two items share a photo hash. */
-export function readinessErrors(chosen: readonly ReleaseItemRow[], media: ReadonlyMap<number, MediaFact>): string[] {
+// `module` is required (no default); Military is the only releasable module, so its prep_stage rule is the only one (G4).
+export function readinessErrors(module: ReleaseModule, chosen: readonly ReleaseItemRow[], media: ReadonlyMap<number, MediaFact>): string[] {
   const errors: string[] = [];
   const hashes = new Map<string, string>();
   for (const row of chosen) {
@@ -197,7 +198,7 @@ export function readinessErrors(chosen: readonly ReleaseItemRow[], media: Readon
  * What a Trip at each rank would hold, by the backend's own Military dealer (`capped-distinct-answer`, dealer v2), plus the
  * items that cannot be dealt at all. `flights` is 10, or 0 when the own rank and below hold no dealable question.
  */
-export function releaseCoverage(chosen: readonly ReleaseItemRow[]): { perRank: Record<Rank, RankCoverage>; unusable: string[]; noSource: string[] } {
+export function releaseCoverage(module: ReleaseModule, chosen: readonly ReleaseItemRow[]): { perRank: Record<Rank, RankCoverage>; unusable: string[]; noSource: string[] } {
   const ordered = [...chosen].sort((a, b) => compareIds(a.id, b.id));
   const pool = [];
   const unusable: string[] = [];
@@ -208,7 +209,7 @@ export function releaseCoverage(chosen: readonly ReleaseItemRow[]): { perRank: R
     else if (item.photoKey === "") noSource.push(row.id); // a blank source file cannot be dealt: name it instead of dropping it silently
     else pool.push(item);
   }
-  return { perRank: tripCoverage(RELEASE_MODULE, pool), unusable, noSource };
+  return { perRank: tripCoverage(module, pool), unusable, noSource };
 }
 
 /**
@@ -226,14 +227,15 @@ export function coverageErrors(coverage: { perRank: Record<Rank, { flights: numb
 }
 
 /** The Card key to freeze into the release row: the item's own key, else the key of its answer as stored (null when blank). */
-export function releaseCardKey(row: Pick<ReleaseItemRow, "cardKey" | "data">): string | null {
+// shortcut: Military-only (falls back to militaryCardKey); S2 must branch on module before a second module joins RELEASE_MODULES.
+export function releaseCardKey(module: ReleaseModule, row: Pick<ReleaseItemRow, "cardKey" | "data">): string | null {
   if (row.cardKey) return row.cardKey;
   const answer = (row.data as { answer?: unknown } | null)?.answer;
   return (typeof answer === "string" ? militaryCardKey(answer) : "") || null;
 }
 
 /** Items whose preparation is approved and current, per rank. Non-blocking: shows an own-rank shortage next to the release gate (staff information only). */
-export function ownRankCounts(rows: readonly Pick<ReleaseItemRow, "rank" | "status" | "version" | "prepStage" | "prepVersion">[]): Record<Rank, number> {
+export function ownRankCounts(module: ReleaseModule, rows: readonly Pick<ReleaseItemRow, "rank" | "status" | "version" | "prepStage" | "prepVersion">[]): Record<Rank, number> {
   const out = Object.fromEntries(RANKS.map((rank) => [rank, 0])) as Record<Rank, number>;
   for (const row of rows) {
     if (row.status !== "approved" || row.prepStage !== "approved" || row.prepVersion !== row.version) continue;

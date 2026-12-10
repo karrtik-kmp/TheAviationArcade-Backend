@@ -4,7 +4,8 @@ import { ApiError } from "../../common/errors.js";
 import { APP_CONFIG } from "../../config/config.module.js";
 import type { AppConfig } from "../../config/config.module.js";
 import { readActiveRelease } from "../../trips/active-release.js";
-import { RELEASE_MODULE } from "../releases/release-rules.js";
+import { RELEASE_MODULES } from "../releases/release-modules.js";
+import type { ReleaseModule } from "../releases/release-modules.js";
 import { DatabaseService } from "../../database/database.module.js";
 import { DocumentIntegrityError, anyDocument, documentsInForce, findDocument, seedContentDocuments, verifiedBytes } from "./document-store.js";
 import { DocumentValidationError } from "./documents.js";
@@ -83,9 +84,12 @@ export class ContentDocumentsService implements OnModuleInit, OnModuleDestroy {
     const active: ActiveContentVersions = {};
     const since = this.config?.releaseDeliverySince;
     // The same eligibility function openTrip uses (F4), behind the same switch.
-    if (since !== undefined && this.config?.dealFromReleases.includes(RELEASE_MODULE)) {
-      const release = await readActiveRelease(db, RELEASE_MODULE, since);
-      if (release) active[RELEASE_MODULE] = release.contentVersion;
+    if (since !== undefined) {
+      for (const module of Object.keys(RELEASE_MODULES) as ReleaseModule[]) {
+        if (!this.config?.dealFromReleases.includes(module)) continue;
+        const release = await readActiveRelease(db, module, since);
+        if (release) active[module] = release.contentVersion;
+      }
     }
     return buildManifest(await documentsInForce(db), active);
   }

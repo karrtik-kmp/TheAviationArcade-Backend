@@ -4,14 +4,17 @@ import { Roles } from "../../auth/roles.js";
 import { ApiError } from "../../common/errors.js";
 import { ZodValidationPipe } from "../../common/zod-validation.pipe.js";
 import { SkipClientVersion } from "../../platform/client-version.js";
-import { RELEASE_MODULE, pointerBody, uploadBody } from "./release-rules.js";
+import { isReleaseModule } from "./release-modules.js";
+import type { ReleaseModule } from "./release-modules.js";
+import { pointerBody, uploadBody } from "./release-rules.js";
 import type { PointerBody, UploadBody } from "./release-rules.js";
 import { ReleaseStore } from "./release-store.js";
 import { SessionCookieAllowed } from "../../auth/session-cookie.decorator.js";
 
-/** Only the Military module has releases; any other module (or an unknown name) is a 404, like an unknown route. */
-function militaryOnly(module: string): void {
-  if (module !== RELEASE_MODULE) throw new ApiError(404, "not_found", "No such endpoint.");
+/** Only a module in RELEASE_MODULES has releases; any other module (or an unknown name) is a 404, like an unknown route. */
+function releasable(module: string): ReleaseModule {
+  if (!isReleaseModule(module)) throw new ApiError(404, "not_found", "No such endpoint.");
+  return module;
 }
 
 /** A release number is a positive integer; anything else cannot exist (404). */
@@ -33,8 +36,7 @@ export class ReleasesController {
   @SessionCookieAllowed()
   @Get(":module/releases")
   async list(@Param("module") module: string) {
-    militaryOnly(module);
-    return this.releases.list();
+    return this.releases.list(releasable(module));
   }
 
   @SessionCookieAllowed()
@@ -44,8 +46,7 @@ export class ReleasesController {
     @Param("module") module: string,
     @Body(new ZodValidationPipe(uploadBody, "Expected { itemIds: 1 to 2000 item ids, basis: string, previewed: boolean, note?: string } and nothing else.")) body: UploadBody,
   ) {
-    militaryOnly(module);
-    return this.releases.upload(body, principal);
+    return this.releases.upload(releasable(module), body, principal);
   }
 
   // `restore` is a different path shape from `:version/activate`, so the two never compete for a request.
@@ -57,8 +58,7 @@ export class ReleasesController {
     @Param("module") module: string,
     @Body(new ZodValidationPipe(pointerBody, "Expected { expectedPointerVersion: integer, note?: string } and nothing else.")) body: PointerBody,
   ) {
-    militaryOnly(module);
-    return this.releases.restore(body.expectedPointerVersion, body.note, principal);
+    return this.releases.restore(releasable(module), body.expectedPointerVersion, body.note, principal);
   }
 
   @SessionCookieAllowed()
@@ -70,7 +70,6 @@ export class ReleasesController {
     @Param("version") version: string,
     @Body(new ZodValidationPipe(pointerBody, "Expected { expectedPointerVersion: integer, note?: string } and nothing else.")) body: PointerBody,
   ) {
-    militaryOnly(module);
-    return this.releases.activate(releaseNumber(version), body.expectedPointerVersion, body.note, principal);
+    return this.releases.activate(releasable(module), releaseNumber(version), body.expectedPointerVersion, body.note, principal);
   }
 }

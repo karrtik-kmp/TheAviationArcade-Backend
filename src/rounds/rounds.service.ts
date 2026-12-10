@@ -32,7 +32,7 @@ import {
   withLiveStreak,
 } from "../trips/trip-store.js";
 import type { LivePlayer } from "../trips/trip-store.js";
-import { RELEASE_MODULE } from "../content/releases/release-rules.js";
+import { isReleaseModule } from "../content/releases/release-modules.js";
 
 export const ROUND_TTL_SECONDS = 30 * 60;
 
@@ -287,7 +287,7 @@ export class RoundsService {
 
       // A server-dealt Military Flight (choice.v1 deck, WB-6/F9): the identity is the stored deck's, never the client's. The deck is read
       // for Military only; no deck = client mode and everything below is as before.
-      const dealt = round.module === RELEASE_MODULE ? await readDealtFlight(tx, trip.id, round.flightNumber) : undefined;
+      const dealt = isReleaseModule(round.module) ? await readDealtFlight(tx, trip.id, round.flightNumber) : undefined;
       // The facts that score. On a dealt Round with `picks` they are derived from the taps and win over the client's (G2); a
       // disagreement is only logged. Without picks they are the client's (v1), unless DEALT_PICKS_REQUIRED.
       let facts = { finished: input.finished, errorCount: input.errorCount, attempts: input.attempts, aircraftKey: input.aircraftKey };

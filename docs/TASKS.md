@@ -426,6 +426,11 @@ Plan [plans/client-answers-2026-11-25.md](plans/client-answers-2026-11-25.md) (b
 | CA-2 | Clipper Cards 2026-11-28: 48 cards (23 Commercial, 25 Military; the brief says 49/26) | **Recorded** (plan item 2) | Commercial table vs cards: no family for ERJ-140, Dash 8, MD-80, MD-11, DC-3, Cessna 208; CRJ700 + CRJ900 vs one `CRJ`; families with no card 707, 727, A220, A300, A310, A318, DC-8 (fix with Unity). Military cards group by family (C14/J2, implied by card names; confirm before changing the frozen `mil:` keys). Earnable today about 33 Cards: Fleet Admiral, Heavy Metal, Regional, Great Rivalry and Rotorhead unreachable; thresholds unchanged, asked of Josh (Q10 and new questions in the plan) |
 | CA-3..7 | Liveries, member downloads, Aviation Community, marketplace, FAQ, OI-34 | **Recorded** (plan items 3-7) | Already in "Final scope" items 8, 9, 11 and Q3, Q6, Q16, Q17; the plan adds the download-collection shape (proposed, waits on Q6) and the marketplace shape (affiliate links only). OI-34 is decided (5 pairs); the Flight Manual agrees |
 
+### Wave B content candidates (2026-12-10, plan [server-dealt-identifier](plans/server-dealt-identifier.md) G5)
+
+- The 2026-11-18 Identifier sheet (`Airplane Identifier v1.xlsx`, 269 rows) and the Airport Spotter sheet (115 rows) are **candidates, not imported**. Whether they supersede the earlier imports (31-row Identifier, 45-row Airport Spotter) is **unconfirmed (U-6)**; nothing is imported over the dev database until Josh confirms.
+- `ATC_Match_Master_V2.xlsx` and `Call_Sign_Match_Master.xlsx` (2026-11-15) are **delivered**, so the Q-U9 "missing" note for ATC and Call Sign (task 5.Q) is stale. M-MX (Match-Up) stays blocked on the matching format and Josh's timers.
+
 ### Follow-ups (2026-11-04)
 
 - **`not_owner` error code** (website request): 403 for a non-owner admin on owner-only media routes, apart from
@@ -896,6 +901,17 @@ Open (perfect-trip-bonus): the "Flawless Dispatch" Logbook Endorsement is not in
 - Do guests (not signed in) get rewarded-ad hints? Built as no (user ruling 2026-12-09); confirm with the client.
 
 ## Verification log
+
+- 2026-12-10 (local, T42 S1: release store keyed by a module table, plan [server-dealt-identifier](plans/server-dealt-identifier.md) §0; no migration, no API change).
+  Full run from PowerShell:
+  - `npm run typecheck`: clean.
+  - `npm test`: 81 files, 1810/1810 (adds release-modules).
+  - `npm run db:generate`: "No schema changes".
+  - `npm run contracts:write`: no diff.
+  - `npm run test:e2e`: 108 files, 2199/2199. The new test closes a dealt Military Round server-checked after the delivery list is emptied.
+
+  Gate: senior-lead, backend-expert, game-domain-expert, all approve with changes. Only S1 is built; S2, S3 and S5 wait on Josh (T42-1..9 in Unity CLIENT_CONTENT_IMPORT.md).
+  Code-reviewer: ship.
 
 - 2026-12-10 (local, T43 community forum, plan [community-forum](plans/community-forum.md), API 0.53.0, migration 0047).
   Full run from PowerShell:

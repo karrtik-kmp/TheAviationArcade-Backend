@@ -27,6 +27,8 @@ import {
 } from "../src/content/releases/release-rules.js";
 import type { FrozenItem, MediaFact, Pointer, ReleaseItemRow } from "../src/content/releases/release-rules.js";
 
+const MIL = "aircraft-identifier-military" as const;
+
 // Wave W3, commit 2 (docs/plans/website-content.md 3.3 and 3.4): the pure rules of Military releases.
 
 const item = (n: number, over: Partial<ReleaseItemRow> = {}): ReleaseItemRow => ({
@@ -164,28 +166,28 @@ describe("readiness errors (every reason at once)", () => {
   const good = [item(1), item(2)];
   const published = facts(fact(1), fact(2));
   it("approved, current, published, distinct photos: no errors", () => {
-    expect(readinessErrors(good, published)).toEqual([]);
+    expect(readinessErrors(MIL, good, published)).toEqual([]);
   });
   it("a package below approved, and a stale approved one (version moved past prep_version), are refused", () => {
-    expect(readinessErrors([item(1, { prepStage: "previewed" })], published)).toEqual(["mil-a1: the package is not approved (it is at previewed)."]);
-    expect(readinessErrors([item(1, { prepStage: null, prepVersion: null })], published)).toEqual(["mil-a1: the package is not approved (it is at no stage)."]);
-    expect(readinessErrors([item(1, { version: 4 })], published)).toEqual(["mil-a1: the package changed after approval. Step it back to Previewed and approve it again."]);
+    expect(readinessErrors(MIL, [item(1, { prepStage: "previewed" })], published)).toEqual(["mil-a1: the package is not approved (it is at previewed)."]);
+    expect(readinessErrors(MIL, [item(1, { prepStage: null, prepVersion: null })], published)).toEqual(["mil-a1: the package is not approved (it is at no stage)."]);
+    expect(readinessErrors(MIL, [item(1, { version: 4 })], published)).toEqual(["mil-a1: the package changed after approval. Step it back to Previewed and approve it again."]);
   });
   it("a missing photo link is refused whatever the photo source (licensed evidence does not replace a stored photo)", () => {
-    expect(readinessErrors([item(1, { mediaId: null })], published)).toEqual(["mil-a1: link a published photo. A release needs a stored photograph for every item."]);
+    expect(readinessErrors(MIL, [item(1, { mediaId: null })], published)).toEqual(["mil-a1: link a published photo. A release needs a stored photograph for every item."]);
   });
   it("an unknown, unpublished, withdrawn or demo-owned photo is refused", () => {
-    expect(readinessErrors([item(1)], facts())).toEqual(["mil-a1: the linked photo med-1 does not exist."]);
-    expect(readinessErrors([item(1)], facts(fact(1, { state: "unverified", publishedVersion: null, sha256: null })))).toEqual(["mil-a1: the linked photo med-1 is not published."]);
-    expect(readinessErrors([item(1)], facts(fact(1, { state: "withdrawn", publishedVersion: null, sha256: null })))).toEqual(["mil-a1: the linked photo med-1 is not published."]);
-    expect(readinessErrors([item(1)], facts(fact(1, { ownerIsDemo: true })))).toEqual(["mil-a1: the linked photo med-1 belongs to the shared demo account and cannot be used."]);
+    expect(readinessErrors(MIL, [item(1)], facts())).toEqual(["mil-a1: the linked photo med-1 does not exist."]);
+    expect(readinessErrors(MIL, [item(1)], facts(fact(1, { state: "unverified", publishedVersion: null, sha256: null })))).toEqual(["mil-a1: the linked photo med-1 is not published."]);
+    expect(readinessErrors(MIL, [item(1)], facts(fact(1, { state: "withdrawn", publishedVersion: null, sha256: null })))).toEqual(["mil-a1: the linked photo med-1 is not published."]);
+    expect(readinessErrors(MIL, [item(1)], facts(fact(1, { ownerIsDemo: true })))).toEqual(["mil-a1: the linked photo med-1 belongs to the shared demo account and cannot be used."]);
   });
   it("two items sharing one photo hash are refused, naming the first", () => {
     const same = "c".repeat(64);
-    expect(readinessErrors(good, facts(fact(1, { sha256: same }), fact(2, { sha256: same })))).toEqual(["mil-a2: uses the same photograph as mil-a1."]);
+    expect(readinessErrors(MIL, good, facts(fact(1, { sha256: same }), fact(2, { sha256: same })))).toEqual(["mil-a2: uses the same photograph as mil-a1."]);
   });
   it("reasons from several items are all listed", () => {
-    const errors = readinessErrors([item(1, { prepStage: "content_prepared" }), item(2, { mediaId: null })], published);
+    const errors = readinessErrors(MIL, [item(1, { prepStage: "content_prepared" }), item(2, { mediaId: null })], published);
     expect(errors).toHaveLength(2);
   });
 });
@@ -199,7 +201,7 @@ describe("coverage uses the backend dealer", () => {
     // Ten questions, all Chief Pilot. nearest-ranks used to deal them at every rank; the hard cap never deals above the pilot's rank,
     // so every rank under Chief Pilot has nothing to deal.
     const pool = Array.from({ length: 10 }, (_, i) => ranked(i + 1, "chief-pilot"));
-    const { perRank, unusable } = releaseCoverage(pool);
+    const { perRank, unusable } = releaseCoverage(MIL, pool);
     expect(unusable).toEqual([]);
     expect(perRank["chief-pilot"]).toEqual({ flights: 10, distinct: 10, constraintHeld: true });
     for (const rank of ["trainee", "first-officer", "captain", "check-airman"] as const) expect(perRank[rank], rank).toEqual({ flights: 0, distinct: 0, constraintHeld: true });
@@ -208,7 +210,7 @@ describe("coverage uses the backend dealer", () => {
 
   it("a thin pool is NOT refused: one Trainee question fills Trips at every rank by repeating (distinct under 10 is shown on the coverage route only)", () => {
     const pool = [ranked(1, "trainee"), ...Array.from({ length: 3 }, (_, i) => ranked(i + 2, "captain"))];
-    const { perRank, unusable } = releaseCoverage(pool);
+    const { perRank, unusable } = releaseCoverage(MIL, pool);
     expect(perRank.trainee).toEqual({ flights: 10, distinct: 1, constraintHeld: true });
     expect(perRank.captain.distinct).toBe(4);
     for (const rank of RANKS) expect(perRank[rank].flights, rank).toBe(10);
@@ -217,13 +219,13 @@ describe("coverage uses the backend dealer", () => {
 
   it("a pool that starts at Captain refuses only Trainee and First Officer", () => {
     const pool = Array.from({ length: 4 }, (_, i) => ranked(i + 1, "captain"));
-    expect(coverageErrors(releaseCoverage(pool))).toEqual(["trainee", "first-officer"].map(noQuestion));
+    expect(coverageErrors(releaseCoverage(MIL, pool))).toEqual(["trainee", "first-officer"].map(noQuestion));
   });
 
   it("an item whose stored question is unusable is named and left out of the pool", () => {
     const broken = item(11, { rank: "trainee", data: { answer: "x", wrong: ["only one"], sourceFile: "f.jpg" } });
     const pool = [...Array.from({ length: 10 }, (_, i) => ranked(i + 1, "trainee")), broken];
-    const result = releaseCoverage(pool);
+    const result = releaseCoverage(MIL, pool);
     expect(result.unusable).toEqual(["mil-a11"]);
     expect(coverageErrors(result)).toEqual(["mil-a11: the stored question is not usable (an answer and three wrong answers are needed)."]);
   });
@@ -231,14 +233,14 @@ describe("coverage uses the backend dealer", () => {
   it("an item with a blank source file is named, not silently dropped from coverage", () => {
     const blank = item(11, { rank: "trainee", data: { answer: "x", wrong: ["a", "b", "c"], sourceFile: "  ", photographer: "P" } });
     const pool = [...Array.from({ length: 10 }, (_, i) => ranked(i + 1, "trainee")), blank];
-    const result = releaseCoverage(pool);
+    const result = releaseCoverage(MIL, pool);
     expect(result.noSource).toEqual(["mil-a11"]);
     expect(result.unusable).toEqual([]);
     expect(coverageErrors(result)).toEqual(["mil-a11: the stored question has no source file."]);
   });
 
   it("ownRankCounts counts approved, current, non-retired packages per rank (non-blocking)", () => {
-    const counts = ownRankCounts([
+    const counts = ownRankCounts(MIL, [
       item(1, { rank: "trainee" }),
       item(2, { rank: "trainee" }),
       item(3, { rank: "trainee", prepStage: "previewed" }),
@@ -253,10 +255,10 @@ describe("coverage uses the backend dealer", () => {
 
 describe("Card key freeze", () => {
   it("keeps the item's own key; derives one from the stored answer when there is none; null for a blank key", () => {
-    expect(releaseCardKey({ cardKey: "kept", data: { answer: "Other" } })).toBe("kept");
-    expect(releaseCardKey({ cardKey: null, data: { answer: "Boeing B-52H Stratofortress" } })).toBeTruthy();
-    expect(releaseCardKey({ cardKey: null, data: { answer: "   " } })).toBeNull();
-    expect(releaseCardKey({ cardKey: null, data: null })).toBeNull();
+    expect(releaseCardKey(MIL, { cardKey: "kept", data: { answer: "Other" } })).toBe("kept");
+    expect(releaseCardKey(MIL, { cardKey: null, data: { answer: "Boeing B-52H Stratofortress" } })).toBeTruthy();
+    expect(releaseCardKey(MIL, { cardKey: null, data: { answer: "   " } })).toBeNull();
+    expect(releaseCardKey(MIL, { cardKey: null, data: null })).toBeNull();
   });
 });
 

@@ -423,6 +423,24 @@ describe("Rounds of a dealt Trip", () => {
     expect(before.find((r: any) => r.id === flights[0].itemId).card_key).toBeNull();
   });
 
+  it("identity follows the stored deck, not the delivery list: with DEAL_FROM_RELEASES emptied the Round still closes server-checked and the replay still answers the deck", async () => {
+    const { p, tripId, flights } = await dealt();
+    const roundId = await issue(on, p, tripId);
+    const config = cfg();
+    const saved = config.dealFromReleases;
+    config.dealFromReleases = [];
+    try {
+      const other = ids(ITEMS).find((x) => x !== flights[0].itemId)!;
+      const bad = await result(on, p, roundId, { aircraftKey: other });
+      expect(bad.status, JSON.stringify(bad.body)).toBe(400); // the stored deck still decides: a different question is refused
+      const good = await result(on, p, roundId, { aircraftKey: null });
+      expect(good.status, JSON.stringify(good.body)).toBe(200);
+      expect((await sql.query("SELECT aircraft_key, card_key FROM rounds WHERE id = $1", [roundId])).rows[0]).toEqual({ aircraft_key: flights[0].itemId, card_key: flights[0].cardKey });
+    } finally {
+      config.dealFromReleases = saved;
+    }
+  });
+
   it("the dealt itemId as aircraftKey is accepted; a different one (even another real question) is 400 and banks nothing", async () => {
     const { p, tripId, flights } = await dealt();
     const roundId = await issue(on, p, tripId);
