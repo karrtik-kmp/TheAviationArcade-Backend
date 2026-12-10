@@ -79,6 +79,14 @@ describe("xlsx reading and writing", () => {
     expect((await failure(readFirstSheet(wide))).message).toContain("columns");
   });
 
+  it("MAX_ROWS is 7000 (the ATC master has 6001 rows): 7001 rows are refused by the scanner and by the row check", async () => {
+    expect(MAX_ROWS).toBe(7000);
+    const sheet = await xlsx(Array.from({ length: 7001 }, (_, i) => [`r${i}`]));
+    expect(() => assertSafeToUnpack(sheet)).toThrow(/rows|columns/);
+    expect((await failure(readFirstSheet(sheet))).tooLarge).toBe(true);
+    expect(await readFirstSheet(await xlsx(Array.from({ length: 6001 }, (_, i) => [`r${i}`])))).toHaveLength(6001);
+  });
+
   describe("sparse sheets (read-excel-file would allocate up to the highest cell)", () => {
     /** A real one-cell xlsx with its cell and dimension rewritten to `ref`, as a hostile file would be. */
     async function sparse(ref: string, dimension = `A1:${ref}`): Promise<Uint8Array> {
@@ -95,7 +103,7 @@ describe("xlsx reading and writing", () => {
       return zipSync(files);
     }
 
-    for (const ref of ["XFD1048576", "ZZ100000", "A5001", "AY1", "B1048576"]) {
+    for (const ref of ["XFD1048576", "ZZ100000", `A${MAX_ROWS + 1}`, "AY1", "B1048576"]) {
       it(`${ref} is refused up front, quickly, without allocating the sheet`, async () => {
         const bytes = await sparse(ref);
         expect(bytes.length).toBeLessThan(10_000);
@@ -114,8 +122,8 @@ describe("xlsx reading and writing", () => {
       expect((await failure(readFirstSheet(bytes))).tooLarge).toBe(true);
     });
 
-    it("the limits themselves are fine: column AX (50) and row 5000", async () => {
-      expect(await readFirstSheet(await sparse("AX5000"))).toHaveLength(5000);
+    it("the limits themselves are fine: column AX (50) and row MAX_ROWS", async () => {
+      expect(await readFirstSheet(await sparse(`AX${MAX_ROWS}`))).toHaveLength(MAX_ROWS);
     });
 
     it("sees a tag split across inflate chunks", () => {

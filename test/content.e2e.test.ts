@@ -187,7 +187,7 @@ describe("staff gate", () => {
 
 describe("import validation", () => {
   it("a module without a mapping, or an unknown one, is 404 not_found", async () => {
-    for (const module of ["atc-match", "call-sign-match", "bogus"]) {
+    for (const module of ["runway-identifier", "bogus"]) {
       for (const [method, suffix] of [["post", "imports"], ["get", "items"], ["get", "export"]] as const) {
         const call = request(server)[method](`/v1/admin/content/${module}/${suffix}`).set(staff);
         const res = await (method === "post" ? call.set("Content-Type", XLSX_MIME).send(await clientSheet(1)) : call);

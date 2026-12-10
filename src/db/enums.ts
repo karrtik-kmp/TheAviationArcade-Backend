@@ -54,8 +54,8 @@ export const ADMIN_AUDIT_ACTIONS = [
 export const MARKETPLACE_RETAILERS = ["bookshop"] as const;
 export type MarketplaceRetailer = (typeof MARKETPLACE_RETAILERS)[number];
 export const TRIP_STATUSES = ["open", "completed", "abandoned"] as const;
-/** Formats of a stored Trip deck (`trip_decks.format`, migration 0030). Only Code Search deals one: `grid.v1` (docs/plans/code-search.md section G). */
-export const DECK_FORMATS = ["grid.v1", "choice.v1"] as const;
+/** Formats of a stored Trip deck (`trip_decks.format`, migration 0030). Code Search deals `grid.v1`, Military releases `choice.v1`, ATC and Call Sign Match `matching.v1`. */
+export const DECK_FORMATS = ["grid.v1", "choice.v1", "matching.v1"] as const;
 export type DeckFormat = (typeof DECK_FORMATS)[number];
 export const TRIP_OUTCOMES = ["all_correct", "not_all_correct"] as const;
 export const CONTENT_DOCUMENT_NAMES = ["field-awards", "clipper-cards", "aircraft-tags"] as const;

@@ -222,7 +222,7 @@ describe("Identifier import: a fixture sheet", () => {
   it("another module is untouched, and a module with no mapping is still 404", async () => {
     await upload(fixture);
     expect((await request(server).get("/v1/admin/content/aircraft-identifier-military/items").set(staff)).body).toEqual({ items: [] });
-    expect((await request(server).get("/v1/admin/content/atc-match/items").set(staff)).status).toBe(404);
+    expect((await request(server).get("/v1/admin/content/runway-identifier/items").set(staff)).status).toBe(404);
   });
 });
 

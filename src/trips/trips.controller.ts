@@ -139,6 +139,7 @@ export class TripsController {
           hintGrants: outcome.hintGrants,
           progress: progressView(outcome.player),
           ...(outcome.codeSearchBoards ? { codeSearchBoards: outcome.codeSearchBoards } : {}),
+          ...(outcome.matchingBoards ? { matchingBoards: outcome.matchingBoards } : {}),
           ...(outcome.flights ? { flights: outcome.flights } : {}),
         };
     }

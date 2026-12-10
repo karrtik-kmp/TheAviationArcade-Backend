@@ -191,6 +191,6 @@ describe("Airport Spotter module routes", () => {
   it("lists the module as importable (empty), exports a header-only file, and other modules without a mapping stay 404", async () => {
     expect((await request(server).get(`${BASE}/items`).set(staff)).body).toEqual({ items: [] });
     expect(((await readFirstSheet(await exportBytes())) as TestCell[][]).length).toBe(1);
-    expect((await request(server).get("/v1/admin/content/atc-match/items").set(staff)).status).toBe(404);
+    expect((await request(server).get("/v1/admin/content/runway-identifier/items").set(staff)).status).toBe(404);
   });
 });

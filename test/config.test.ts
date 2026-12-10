@@ -227,6 +227,11 @@ describe("loadConfig", () => {
       expect(loadConfig({ ...local, APP_ENV: "test", DEAL_FROM_ITEMS: "code-search" }).dealFromItems).toEqual(["code-search"]);
     });
 
+    it("accepts atc-match and call-sign-match, deduplicated (docs/plans/server-dealt-matching.md)", () => {
+      expect(loadConfig({ ...local, DEAL_FROM_ITEMS: "atc-match,call-sign-match,atc-match" }).dealFromItems).toEqual(["atc-match", "call-sign-match"]);
+      expect(loadConfig({ ...local, DEAL_FROM_ITEMS: "code-search, atc-match" }).dealFromItems).toEqual(["code-search", "atc-match"]);
+    });
+
     it("refuses any other module or a stray comma, naming the variable and not the value", () => {
       for (const bad of ["identifier", "military-aircraft-identifier", "Code-Search", "code-search,identifier", "code-search,", ","]) {
         const text = message({ ...local, DEAL_FROM_ITEMS: bad });

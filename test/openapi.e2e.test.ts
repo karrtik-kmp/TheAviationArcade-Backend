@@ -570,7 +570,7 @@ describe("openapi contract: real responses validate against the spec", () => {
     const garbage = await upload(Buffer.from("nope"));
     expect(garbage.status).toBe(400);
     check("Error", garbage.body);
-    const unknownModule = await request(server).get("/v1/admin/content/atc-match/items").set(staff);
+    const unknownModule = await request(server).get("/v1/admin/content/runway-identifier/items").set(staff);
     expect(unknownModule.status).toBe(404);
     check("Error", unknownModule.body);
     rejects("ImportInvalid", { error: invalid.body.error });

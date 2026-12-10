@@ -60,6 +60,15 @@ Vocabulary: a backend Round = a Unity Flight; a backend Trip = a Unity Flight Se
   - Before M3 edits, check whether `OpenedTrip` is `additionalProperties: false` and the `api.test.ts` count (R9).
   - Record the loss of staged release and rollback in TASKS Decisions. A matching module never turns on `contentVersion` or the 409 flow while the switch is its only path.
 
+**Future `matches` fact (not in this wave; agreed with Unity 2026-12-10, pinned here for its own slice).**
+- Shape: `matches: [{left, right, hint?: true}]`, optional on the Round result and ordered by time.
+- One element = one completed link attempt. Correct attempts are included.
+- Identical wrong elements may repeat, because a wrong attempt locks nothing (MatchingRound.cs:108-149).
+- A Reveal Pair hint is one element with `hint: true`. It never covers an already-matched pair.
+- Derived from the list: `errorCount`, `attempts`, `finished`, `usedHint` and `perfect`.
+- Refused: an id that isn't on the board, a pair matched correctly twice, any element after completion, and sent v1 facts that disagree with the derived ones.
+- **Cap: 300 elements** (Unity option a). That is 8+ links per second over the longest 35 s clock, which no player reaches. 300 elements of the longest callsign ids (~43 bytes each) stay under the 16 KB JSON body limit (`app.setup.ts:145`). Over 300 is 400.
+
 **Defaults taken (no user question).** U-4: dev switch only, production unset. U-5: global 7000. U-7: 0048 / 0.54.0, and Identifier S2 becomes 0049. U-8: own rank only.
 
 **User answers 2026-12-10 (binding).**

@@ -387,6 +387,12 @@ cleanup on a hosted database now needs `DISABLE TRIGGER` (also sign-off).
 |---|---|---|---|
 | 6.7 | Code Search dealt from items (dev): `code-search` content module (one item = one board of the client's master pack), port of Unity `WordGridPuzzleValidator` + `CodeSearchLadder`, deal rule `grid-draw.v1` (`contracts/grid.v1.json`), `trip_decks` (migration 0030), `codeSearchBoards` on `POST /v1/trips` behind `DEAL_FROM_ITEMS=code-search`, `npm run demo:seed-code-search` (API 0.31.0) [MG-MOD-07, AD-CNT-07] | **Done (local)** 2026-11-25; migration 0030 on hosted dev (0.33.0 deploy, 2026-11-26), not prod; `DEAL_FROM_ITEMS=code-search` and the seed have not been run on hosted dev | Plan [plans/code-search.md](plans/code-search.md) (plan gate: senior-lead, backend-expert, game-domain-expert, approve with changes, folded in as §G). User ruling R-6 (2026-11-25, "All ten at Trip open"), an exception to R-1. Source: Unity `c18a93c` `code_search_master.json` (3,740 boards, read-only). `dealer.v1.json` unchanged (Unity parity test). Independent review: ship after fixes (a concurrent-open race in the board cache, two caches, `trip_decks` direct DELETE/TRUNCATE, memo reset in test helpers, nits), all fixed. Verification 2026-11-25, PowerShell in `H:\Work\TheAviationArcade\Backend`: `npm run typecheck` clean; `npm test` 56 files / 1358 passed (all 3,740 real boards validate through the port); `npm run test:e2e` 63 files / 1437 passed on a fresh database migrated from 0000 (incl. migration-0030, code-search content, seed, trips and flow, openapi, schema parity; an earlier run on that database had 9 failures in one file that the cut-off log does not name, while Docker Desktop was going down; the rerun after restarting it was green); `npm run db:generate` no changes; `npm run contracts:write` regenerated `grid.v1.json` only; CLI dry run on a fresh migrated local database: "would create 3740 boards" (748/742/750/750/750). Unity follow-ups: a `/v1/trips` client that decodes `codeSearchBoards`, `grid-draw.v1` parity, mocks at Active Rank (plan §G). |
 
+### Matching on the server (M-MX, 2026-12-10)
+
+| # | Job | State | Notes |
+|---|---|---|---|
+| 6.8 | ATC Match and Call Sign Match dealt from items (dev). Two content modules, `atc-match` and `call-sign-match`, import the client masters as delivered: one item is one 5-pair round. `matching.v1` decks (migration 0048) deal own-rank rounds with `grid-draw.v1` at Trip open, behind `DEAL_FROM_ITEMS`. Root `matchingBoards` on `POST /v1/trips`. Import cap is 7,000 rows. API 0.54.0. [MG-MOD-05, MG-MOD-06] | **Done (local)** 2026-12-10, not deployed | Plan [plans/server-dealt-matching.md](plans/server-dealt-matching.md) §0a. Delivery stays off until all of these: Josh J-1 (10/15 pairs) and J-4 (timers); typed mode at Check Airman and Chief Pilot (user ruling 12-10); the `matches` tap-order fact (pinned in §0a, cap 300); Unity's `matchingBoards` mapper. User ruling 12-10: the masters may be imported into hosted dev after local verification. |
+
 ### Self-serve photographer wave (2026-11-26)
 
 | # | Job | State | Notes |
@@ -886,6 +892,9 @@ are history.
 - 2026-12-09 T31 (plan [member-hints](plans/member-hints.md), API 0.51.0): user answers: the member daily hint is paid on any day the app opens (Home calls `POST /v1/me/daily-hint`; Trip open also pays), with no back-fill for days the app is never opened. The monotonic date guard is kept (a westbound traveller can lose a day). The Trip cadence uses the Pass at the 10th Flight's bank time (T30 G2): a natural lapse after it keeps cadence 2, and a refund that clears the Pass gives 4.
 - 2026-12-09 T32 (plan [rewarded-ad-hint](plans/rewarded-ad-hint.md), API 0.52.0): user answers: rewarded-ad hints for signed-in accounts only (guests get `commerceToken: null`); the ad day follows the phone's offset (last Trip's offset when they differ by more than 15 min, else UTC) with a hard backstop of 4 in any 24h; a backend switch `LEVELPLAY_REWARDS` default off (503 while off; LevelPlay retries about 8 days); separate LevelPlay keys and callback URLs per environment and a path-only nginx log for the callback. Unconfirmed until the dashboard Test call: the timestamp zone (assumed UTC), parameter names, retry re-signing.
 
+- 2026-12-10: ATC Match and Call Sign Match deal from items through the `DEAL_FROM_ITEMS` dev switch, not the release store (plan server-dealt-matching §0a G13). This gives up staged release, activation and rollback for these modules. A matching module never turns on `contentVersion` or the 409 flow while the switch is its only path. Settle this before delivery is enabled in production.
+- 2026-12-10: the xlsx import row cap is raised globally from 5,000 to 7,000, because the ATC master has 6,001 rows. The zip-bomb bounds stay the 25 MB unpack cap and the entry cap.
+
 ## Open questions for Josh
 
 See README "Open questions". Also: Apple's App Store guidelines generally require Sign in with Apple
@@ -901,6 +910,25 @@ Open (perfect-trip-bonus): the "Flawless Dispatch" Logbook Endorsement is not in
 - Do guests (not signed in) get rewarded-ad hints? Built as no (user ruling 2026-12-09); confirm with the client.
 
 ## Verification log
+
+- 2026-12-10 (local, T42 M-MX: ATC Match and Call Sign Match dealt from items, API 0.54.0, migration 0048; plan [server-dealt-matching](plans/server-dealt-matching.md) §0a).
+  - Gate: senior-lead, backend-expert and game-domain-expert all approved with changes (G1-G13). User answers 12-10 are in the plan.
+  - Slices M1 (importer), M2 (deal, open and replay) and M3 (contract and e2e).
+  - Code review approved with five minor items. All five were fixed: a fixture line ending, stale comments, the openapi id wording, a redundant `>>> 0`, and a pinned literal seed.
+  - Run from PowerShell:
+    - `npm run typecheck` is clean.
+    - `npm test`: 84 files, 1841 passed. The real client masters validate: ATC 6,000 rounds at 750/2000/1500/750/1000 per rank, and Call Sign 3,750 rounds at 750 per rank, all with 0 issues.
+    - `npm run db:generate` reports no changes.
+    - `npm run contracts:write` adds only `trip-open.matching.v1.json`. The other contracts are byte-identical.
+    - `npm run test:e2e`: 111 files, 2231 passed on the third run.
+  - The first full run failed 4 tests. Three were stale probes that used `atc-match` as an unmapped module; they now use `runway-identifier`. The fourth was media-versions, which passes on its own (timing).
+  - The second full run failed 8 tests in member-hints. Root cause: when the T31 planner assertion `max(ref) served by hint_ledger_idempotency` failed, it skipped `ROLLBACK` and returned an open transaction to the pool, so later tests timed out with 503s. On a tiny table the planner flips between two player-leading indexes. The fix accepts either index and rolls back in `finally`. The file now passes 44/44 on its own.
+  - Timing: a 6,000-row full-update re-import takes 4.9 s locally, and the first apply 0.9 s.
+  - Unity's T32 client side is committed as `20f631a` (EditMode 2871/2871, PlayMode 179/180 with 1 skip). The LevelPlay SDK is not in yet. Its `GET /v1/me/ad-rewards?localDate&utcOffsetMinutes` matches our strict query.
+- 2026-12-10 T31 live run (Unity Editor against the local Backend, local test account; the Pass was set by a direct dev-DB write):
+  - Home load paid `member_day_grant` +1.
+  - Trip 1 paid no `trip_grant`; Trip 2 paid `trip_grant` +1.
+  - Hints went 5 -> 6 -> 7, matching the client.
 
 - 2026-12-10 (local, T42 S1: release store keyed by a module table, plan [server-dealt-identifier](plans/server-dealt-identifier.md) §0; no migration, no API change).
   Full run from PowerShell:

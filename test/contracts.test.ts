@@ -4,7 +4,7 @@ import { renderCatalogJson } from "../src/rules/catalog.js";
 import { renderDealerJson } from "../src/rules/dealer-fixture.js";
 import { renderGridJson } from "../src/rules/grid-fixture.js";
 import { RANKS } from "../src/rules/ranks.js";
-import { renderTripOpenChoiceJson } from "../src/trips/trip-open-fixture.js";
+import { renderTripOpenChoiceJson, renderTripOpenMatchingJson } from "../src/trips/trip-open-fixture.js";
 
 type CatalogFile = {
   format: string;
@@ -175,5 +175,35 @@ describe("contracts/trip-open.choice.v1.json (server-dealt Military Trips)", () 
 
   it("leaves dealer.v2.json byte-identical to its renderer (the deal itself is unchanged)", () => {
     expect(readFileSync(dealerFile, "utf8")).toBe(renderDealerJson());
+  });
+});
+
+describe("contracts/trip-open.matching.v1.json (server-dealt ATC Match and Call Sign Match Trips)", () => {
+  const file = new URL("../contracts/trip-open.matching.v1.json", import.meta.url);
+  const fixture = JSON.parse(renderTripOpenMatchingJson()) as {
+    format: string;
+    cases: { rank: string; trip: unknown; matchingBoards: { id: string; seed: number; pairs: { id: string; left: string; right: string }[] }[] }[];
+  };
+
+  it("is exactly what renderTripOpenMatchingJson() produces (byte for byte): it regenerates with no diff", () => {
+    expect(
+      readFileSync(file, "utf8") === renderTripOpenMatchingJson(),
+      "contracts/trip-open.matching.v1.json is out of date. Run `npm run contracts:write` and commit the result; never hand-edit it.",
+    ).toBe(true);
+  });
+
+  it("holds ten distinct synthetic boards of five pairs, Unity key order, a non-negative int32 seed, no timer or photo", () => {
+    expect(fixture.format).toBe("trip-open.matching.v1");
+    const c = fixture.cases[0]!;
+    expect(c.trip).toEqual({ mode: "dealt", release: null });
+    expect(c.matchingBoards).toHaveLength(10);
+    expect(new Set(c.matchingBoards.map((b) => b.id)).size).toBe(10);
+    for (const b of c.matchingBoards) {
+      expect(Object.keys(b)).toEqual(["id", "seed", "pairs"]);
+      expect(b.id).toMatch(/^FIXTURE-/);
+      expect(Number.isInteger(b.seed) && b.seed >= 0 && b.seed <= 0x7fffffff).toBe(true);
+      expect(b.pairs).toHaveLength(5);
+      expect(Object.keys(b.pairs[0]!)).toEqual(["id", "left", "right"]);
+    }
   });
 });

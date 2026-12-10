@@ -2,6 +2,8 @@ import type { MediaVersionRow } from "../content/media/media-view.js";
 import type { Rank } from "../rules/ranks.js";
 import { dealReleaseDeck, releaseContentVersion } from "./release-deck.js";
 import type { ReleaseHeader, ReleaseItemRow } from "./release-deck.js";
+import { drawGridBoards } from "../rules/grid-draw.js";
+import { deckToMatchingBoards, matchingSeed } from "./matching-deck.js";
 import { deckToFlights } from "./trip-deck.js";
 
 /**
@@ -99,6 +101,40 @@ export function renderTripOpenChoiceJson(): string {
       trip: { mode: "dealt", release: { version: HEADER.version, contentVersion } },
       flights: deckToFlights(dealReleaseDeck(pool, rank, tripId, "capped-distinct-answer"), versions, CDN, NOW),
     })),
+  };
+  return `${JSON.stringify(fixture, null, 2)}\n`;
+}
+
+/**
+ * The frozen source of `contracts/trip-open.matching.v1.json` (docs/plans/server-dealt-matching.md, G8): the root `matchingBoards` of a
+ * dealt ATC Match Trip, built through the service's own mapper (`deckToMatchingBoards`) from the real draw (`drawGridBoards`) and seed
+ * recipe (`matchingSeed`) over a SYNTHETIC `FIXTURE-` pool with a fixed Trip id. Call Sign Match has the same shape.
+ */
+export const TRIP_OPEN_MATCHING_FORMAT = "trip-open.matching.v1";
+const MATCHING_TRIP_ID = "00000000-0000-4000-8000-0000000000b1";
+
+export function renderTripOpenMatchingJson(): string {
+  const pool = Array.from({ length: 14 }, (_, i) => ({ id: `FIXTURE-${String(i + 1).padStart(2, "0")}`, rank: "trainee" as Rank }));
+  const deck = drawGridBoards(pool, "trainee", MATCHING_TRIP_ID).map((entry, i) => ({
+    itemId: entry.id,
+    itemVersion: 1,
+    board: {
+      id: entry.id,
+      seed: matchingSeed(MATCHING_TRIP_ID, i + 1),
+      pairs: Array.from({ length: 5 }, (_, p) => ({ id: `FX${i + 1}${p + 1}`, left: `Fixture Left ${i + 1}-${p + 1}`, right: `Fixture Right ${i + 1}-${p + 1}` })),
+    },
+  }));
+  const fixture = {
+    format: TRIP_OPEN_MATCHING_FORMAT,
+    note: "Synthetic FIXTURE- pool and fixed Trip id. `trip.mode`, `trip.release` and `matchingBoards` are what POST /v1/trips returns for a dealt matching Trip (ATC Match or Call Sign Match). No timer, no photos, 5 pairs.",
+    cases: [
+      {
+        rank: "trainee",
+        tripId: MATCHING_TRIP_ID,
+        trip: { mode: "dealt", release: null },
+        matchingBoards: deckToMatchingBoards(deck),
+      },
+    ],
   };
   return `${JSON.stringify(fixture, null, 2)}\n`;
 }

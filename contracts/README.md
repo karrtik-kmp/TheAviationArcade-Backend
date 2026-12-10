@@ -179,3 +179,23 @@ links are reproducible. Never hand-edit it.
 - `photo` is the full `ImageRef` of the release's frozen `(mediaId, version)`; links last 24 h and a replay of the open mints new ones.
 - Unity compares shape and deal against its own decoder; the signed `url` values depend on the fixture's key and are not a contract.
 - Format: 2-space indent, LF, one trailing newline. Versioning rules are as for the catalog.
+
+## trip-open.matching.v1.json
+
+What `POST /v1/trips` carries for an ATC Match or Call Sign Match Trip dealt from items (API 0.54.0,
+`docs/plans/server-dealt-matching.md`; dev switch `DEAL_FROM_ITEMS`, off by default). Generated from `src/trips/trip-open-fixture.ts` by
+`npm run contracts:write`: the boards go through the route's own mapper (`deckToMatchingBoards`) after the real draw (`drawGridBoards`) and
+seed recipe over a synthetic `FIXTURE-` pool with a fixed Trip id. Never hand-edit it.
+
+```
+{ "format": "trip-open.matching.v1", "note": "..",
+  "cases": [{ "rank", "tripId",
+              "trip": { "mode": "dealt", "release": null },
+              "matchingBoards": [{ "id", "seed": 0..2147483647, "pairs": [{ "id", "left", "right" }] x5 }] }] }   // 10, root `matchingBoards`
+```
+
+- Vocabulary (ADR-0007): a backend Round is a Unity Flight and a Flight Segment is a Trip; `matchingBoards[]` is the deck of the Trip's ten Rounds.
+- Boards are 5 pairs at every rank, with no timer and no photos (`durationSeconds` and `leftImageUrl` are omitted). ATC: left = label, right =
+  IATA code, pair `id` = the IATA code. Call Sign: left = callsign, right = airline, pair `id` = the callsign.
+- Unity compares shape and deal against its own decoder. The fixture's pair text is not real content.
+- Format: 2-space indent, LF, one trailing newline. Versioning rules are as for the catalog.

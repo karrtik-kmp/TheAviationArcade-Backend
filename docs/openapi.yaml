@@ -1,10 +1,23 @@
 openapi: 3.1.0
 info:
   title: Airplane Games backend API
-  version: 0.53.0
+  version: 0.54.0
   description: |
     Contract for the Unity client. The code is the source of truth; `test/openapi.e2e.test.ts` fails when
     this file and the code drift (routes, error codes, enums, sample responses).
+
+    **Changelog 0.54.0 (server-dealt ATC Match and Call Sign Match, dev switch only; docs/plans/server-dealt-matching.md; migration 0048; T42 M-MX).**
+    ADDITIVE for every client, no existing field changes. `POST /v1/trips` (201 and 200) gains the OPTIONAL root `matchingBoards` (ten `MatchingBoard`s in
+    deal order, with `trip.mode` `dealt` and `trip.release` null), present ONLY for an `atc-match` or `call-sign-match` Trip the server dealt, and only where
+    the server runs with `DEAL_FROM_ITEMS` listing the module (the default, and the production setting, is OFF: Trips open in client mode, no boards). It is
+    also absent when the rank has fewer than ten approved rounds. A replay returns the same stored boards. The two modules become importable, exportable,
+    listable, editable and retirable on the `/v1/admin/content/{module}/...` routes (ids `ATM-(TR|FO|CA|CK|CP)-nnnn` and `CSM-(TRN|FO|CAP|CHK|CHP)-nnnn`; one item
+    = one stored 5-pair round). `POST .../trip-coverage` still answers 404 for them. The import row limit is now 7,000 (the ATC master has 6,001 rows).
+    - **No timer.** The server sends no `durationSeconds`; Unity keeps its own clock table. **No photos.** `leftImageUrl` is omitted.
+    - **5 pairs at every rank.** The master holds only 5-pair rounds; the client's 12-02 ruling (5/10/15 pairs) is not yet applied. Answers: ATC left = label,
+      right = IATA code, pair `id` = the code; Call Sign left = callsign, right = airline, pair `id` = the callsign.
+    - **Vocabulary (Unity ADR-0007).** A backend Round is one Unity Flight and a backend Flight Segment is a Unity Trip; `matchingBoards[]` is the deck of the Trip's ten Rounds.
+    - Round routes are unchanged: a dealt matching Round takes the v1 facts only (`picks` and a non-null `aircraftKey` are 400).
 
     **Changelog 0.53.0 (community forum: public reads, member writes and the staff moderation routes; docs/plans/community-forum.md; migration 0047; T43).**
     Additive: no existing route or schema changes, except that `Error.code` and `AuditEvent.action` gain values. 38 operations, tag `forum`. Built but CLOSED
@@ -3237,7 +3250,10 @@ paths:
         Admin only. The body is the raw `.xlsx` (Content-Type
         `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, at most 5 MB; also bounded when
         unpacked). The first worksheet is read. Only modules with a mapping can be imported (today
-        `aircraft-identifier-military`, `airport-spotter`, `identifier` and `code-search`); any other module is 404 `not_found`.
+        `aircraft-identifier-military`, `airport-spotter`, `identifier`, `code-search`, `atc-match` and `call-sign-match`); any other module is 404 `not_found`.
+
+        `atc-match` and `call-sign-match` (the client's matching masters; one item = one 5-pair round; at most 7,000 rows): ids come from the sheet. The `Level Rank`
+        must agree with `Level`; the id prefix is checked at import only, so a later rank edit may leave an id whose prefix names another rank.
 
         `code-search` (the client's Code Search master pack; one item = one board; sheet columns `Game ID`, `Level`, `Letters`,
         `Targets`, the last holding the pack's target list as JSON; an admin export adds `Id`, `Version` and `Status`): ids come from the
@@ -3438,7 +3454,7 @@ paths:
         empty body, `{}` and `{ "itemIds": [] }` are valid (the last counts nothing). Any other field is 400.
 
         Only modules with a content mapping AND a deal policy answer (today `aircraft-identifier-military`,
-        `airport-spotter`, `identifier` and `code-search`, whose policy is `grid-draw.v1`: boards at the rank, capped at ten); any other
+        `airport-spotter`, `identifier` and `code-search`, whose policy is `grid-draw.v1`; `atc-match` and `call-sign-match` are not covered: boards at the rank, capped at ten); any other
         module is 404 `not_found`. Order of checks: auth (401, 403), body size (413), body validation
         (400, then 415), and only then the module (404): a bad body for an unmapped module is 400, not 404.
       parameters:
@@ -7717,7 +7733,7 @@ components:
       name: module
       in: path
       required: true
-      description: A module ID. Only modules with an import mapping are served (today `aircraft-identifier-military`, `airport-spotter`, `identifier` and `code-search`); others are 404.
+      description: A module ID. Only modules with an import mapping are served (today `aircraft-identifier-military`, `airport-spotter`, `identifier`, `code-search`, `atc-match` and `call-sign-match`); others are 404.
       schema: { $ref: "#/components/schemas/ModuleId" }
 
     ReleaseNumber:
@@ -10132,6 +10148,16 @@ components:
             the rank has fewer than ten dealable boards). A replay (200) returns the same stored boards. A board reveals its answers
             (the targets), as the client's own bundled pack does.
           items: { $ref: "#/components/schemas/CodeSearchBoard" }
+        matchingBoards:
+          type: array
+          minItems: 10
+          maxItems: 10
+          description: |
+            0.54.0. The ten matching boards dealt to this ATC Match or Call Sign Match Trip, in deal order. Present ONLY when the Trip's module is
+            `atc-match` or `call-sign-match`, the server dealt it a deck (`trip.mode` `dealt`, `trip.release` null) and `DEAL_FROM_ITEMS` lists the
+            module; absent in client mode (the default) and for every other module. A replay (200) returns the same stored boards, even if the
+            switch is since off.
+          items: { $ref: "#/components/schemas/MatchingBoard" }
         flights:
           type: array
           minItems: 10
@@ -10170,6 +10196,26 @@ components:
               label: { type: string, minLength: 1 }
         correctIndex: { type: integer, minimum: 0, maximum: 3, description: Index into `options` of the right answer. }
         repeat: { type: boolean, description: True when this question already appeared earlier in the same Trip (D5). }
+    MatchingBoard:
+      type: object
+      additionalProperties: false
+      description: One matching board, Unity `MatchingBoardWire` (keys in this order). Five pairs; no timer and no photo are sent.
+      required: [id, seed, pairs]
+      properties:
+        id: { type: string, minLength: 1, description: "The stored round id (`ATM-...` or `CSM-...`; the prefix names the rank at import only, and a staff rank edit may leave it naming another)." }
+        seed: { type: integer, minimum: 0, maximum: 2147483647, description: "fnv1a(tripId:flightNumber) masked to a non-negative int32; flightNumber is 1-based." }
+        pairs:
+          type: array
+          minItems: 5
+          maxItems: 5
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, left, right]
+            properties:
+              id: { type: string, minLength: 1, description: "Distinct within the board: the IATA code (ATC) or the callsign (Call Sign)." }
+              left: { type: string, minLength: 1, description: "ATC: the label. Call Sign: the callsign." }
+              right: { type: string, minLength: 1, description: "ATC: the IATA code. Call Sign: the airline." }
     CodeSearchBoard:
       type: object
       additionalProperties: false

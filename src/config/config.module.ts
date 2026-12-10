@@ -100,7 +100,7 @@ export type AppConfig = {
   apiDocs: boolean;
   /**
    * DEAL_FROM_ITEMS (docs/plans/code-search.md section G): modules whose Trips are dealt from approved `content_items` at open. Dev
-   * only (releases cannot deliver yet); only `code-search` exists. Empty = off, the default everywhere, production included.
+   * only (releases cannot deliver yet); `code-search`, `atc-match` and `call-sign-match` (docs/plans/server-dealt-matching.md). Empty = off, the default everywhere, production included.
    */
   dealFromItems: readonly DealFromItemsModule[];
   /**
@@ -153,8 +153,8 @@ export type SmtpConfig = {
 /** The shortest internal key accepted, in bytes after trimming (`head -c 32 /dev/urandom | base64` gives 44 characters). */
 export const MIN_INTERNAL_KEY_BYTES = 32;
 
-export type DealFromItemsModule = "code-search";
-export const DEAL_FROM_ITEMS_MODULES: readonly DealFromItemsModule[] = ["code-search"];
+export type DealFromItemsModule = "code-search" | "atc-match" | "call-sign-match";
+export const DEAL_FROM_ITEMS_MODULES: readonly DealFromItemsModule[] = ["code-search", "atc-match", "call-sign-match"];
 
 export type DealFromReleasesModule = "aircraft-identifier-military";
 export const DEAL_FROM_RELEASES_MODULES: readonly DealFromReleasesModule[] = ["aircraft-identifier-military"];
@@ -304,7 +304,7 @@ const forumLimit = (fallback: number) =>
 const EMAIL_SHAPE = /^[^\s\p{Cc}\p{Cf}"',<>@]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/u;
 
 const envSchema = z.object({
-  /** Comma list of modules dealt from content items at Trip open. Only code-search; any other entry refuses to boot. Default empty = off. */
+  /** Comma list of modules dealt from content items at Trip open. code-search, atc-match, call-sign-match; any other entry refuses to boot. Default empty = off. */
   DEAL_FROM_ITEMS: optionalText,
   /** Comma list of modules dealt from their active content release at Trip open. Only aircraft-identifier-military. Default empty = off. */
   DEAL_FROM_RELEASES: optionalText,

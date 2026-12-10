@@ -32,6 +32,8 @@ import { readActiveRelease } from "./active-release.js";
 import type { ActiveRelease } from "./active-release.js";
 import { dealCodeSearchDeck, dealReleaseTripDeck, dealsDeck, readCodeSearchBoards, readTripFlights } from "./trip-deck.js";
 import type { WireFlight } from "./trip-deck.js";
+import { dealMatchingDeck, dealsMatching, readMatchingBoards } from "./matching-deck.js";
+import type { MatchingWireBoard } from "./matching-deck.js";
 import { completeFullTrip, completionChange, storedCompletion } from "./trip-completion.js";
 import { memberDayHint, withPostings } from "./member-day-hint.js";
 import type { CompletionLists } from "./trip-completion.js";
@@ -47,7 +49,7 @@ export type OpenTripInput = {
 export type TripDealing = { mode: "client" | "dealt"; release: { version: number; contentVersion: string } | null };
 
 export type OpenTripOutcome =
-  | ({ kind: "opened" | "replayed"; trip: TripView; player: LivePlayer; hintGrants: HintGrant[]; codeSearchBoards?: GridWireBoard[]; flights?: WireFlight[] } & TripDealing)
+  | ({ kind: "opened" | "replayed"; trip: TripView; player: LivePlayer; hintGrants: HintGrant[]; codeSearchBoards?: GridWireBoard[]; matchingBoards?: MatchingWireBoard[]; flights?: WireFlight[] } & TripDealing)
   | { kind: "no_player" }
   /** Military delivery is on, a release is active and the client sent another contentVersion (409; nothing was written). */
   | { kind: "content_version_mismatch"; activeContentVersion: string }
@@ -118,7 +120,7 @@ export class TripsService {
    * is abandoned as before.
    */
   async openTrip(principal: string, idempotencyKey: string, input: OpenTripInput): Promise<OpenTripOutcome> {
-    type Dealt = TripDealing & { hintGrants: HintGrant[]; codeSearchBoards?: GridWireBoard[]; flights?: WireFlight[] };
+    type Dealt = TripDealing & { hintGrants: HintGrant[]; codeSearchBoards?: GridWireBoard[]; matchingBoards?: MatchingWireBoard[]; flights?: WireFlight[] };
     type Inner =
       | ({ kind: "opened"; trip: TripView } & Dealt)
       | ({ kind: "replayed"; trip: TripView } & Dealt)
@@ -143,6 +145,8 @@ export class TripsService {
         ) return { value: { kind: "idempotency_key_reused" } };
         // A replay answers the stored deck (if the Trip was dealt one), never a fresh draw.
         const boards = await readCodeSearchBoards(tx, existing.id);
+        // Matching decks replay from storage whatever the switch says now (G7).
+        const matching = await readMatchingBoards(tx, existing.id);
         // Fresh links for the stored Flights (the deck stores no URLs). The release version is the one in the echoed contentVersion (`r<n>-<hash>`).
         const flights = isReleaseModule(existing.module) ? await readTripFlights(tx, existing.id, this.config.cdn, now) : undefined;
         return {
@@ -152,8 +156,9 @@ export class TripsService {
             // What this open paid, read back from its own row (a replay pays nothing).
             hintGrants: existing.memberDayGrant ? [{ kind: "member_day_grant", hints: MEMBER_HINTS_PER_DAY, ref: existing.localDate }] : [],
             ...(boards ? { codeSearchBoards: boards } : {}),
+            ...(matching ? { matchingBoards: matching } : {}),
             ...(flights ? { flights } : {}),
-            mode: boards || flights ? "dealt" : "client",
+            mode: boards || matching || flights ? "dealt" : "client",
             release: flights ? { version: releaseVersionOf(existing.contentVersion), contentVersion: existing.contentVersion } : null,
           },
         };
@@ -219,6 +224,11 @@ export class TripsService {
       if (dealsDeck(input.module, this.config.dealFromItems) && (await dealCodeSearchDeck(tx, tripId, rank, now))) {
         boards = await readCodeSearchBoards(tx, tripId);
       }
+      // The same for ATC Match and Call Sign Match (matching.v1; fewer than ten valid rounds at the rank = client mode).
+      let matching: MatchingWireBoard[] | undefined;
+      if (dealsMatching(input.module, this.config.dealFromItems) && (await dealMatchingDeck(tx, input.module, tripId, rank, now))) {
+        matching = await readMatchingBoards(tx, tripId);
+      }
       let flights: WireFlight[] | undefined;
       if (release) {
         await dealReleaseTripDeck(tx, tripId, rank, release, now);
@@ -230,8 +240,9 @@ export class TripsService {
           trip: await tripView(tx, row, 0, now),
           hintGrants: day.grants,
           ...(boards ? { codeSearchBoards: boards } : {}),
+          ...(matching ? { matchingBoards: matching } : {}),
           ...(flights ? { flights } : {}),
-          mode: boards || flights ? "dealt" : "client",
+          mode: boards || matching || flights ? "dealt" : "client",
           release: release ? { version: release.version, contentVersion: release.contentVersion } : null,
         },
         ...(change ? { change } : {}),
@@ -244,7 +255,7 @@ export class TripsService {
     if (result.kind === "insufficient") throw new Error("Opening a Flight Segment was refused for funds.");
     const value = result.value;
     if (value.kind === "opened" || value.kind === "replayed") {
-      const { kind, trip, hintGrants, codeSearchBoards, flights, mode, release } = value;
+      const { kind, trip, hintGrants, codeSearchBoards, matchingBoards, flights, mode, release } = value;
       return {
         kind,
         trip,
@@ -253,6 +264,7 @@ export class TripsService {
         mode,
         release,
         ...(codeSearchBoards ? { codeSearchBoards } : {}),
+        ...(matchingBoards ? { matchingBoards } : {}),
         ...(flights ? { flights } : {}),
       };
     }

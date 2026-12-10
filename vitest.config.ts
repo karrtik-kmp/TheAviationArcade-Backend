@@ -40,7 +40,7 @@ export default defineConfig({
       "test/editorial-rules.test.ts", "test/local-day.test.ts", "test/military-preparation.test.ts", "test/release-rules.test.ts", "test/demo-seed.test.ts", "test/firebase-accounts.test.ts",
       "test/session-revocation.test.ts", "test/session-cookie.test.ts",
       "test/word-grid.test.ts", "test/code-search-ladder.test.ts", "test/grid-draw.test.ts", "test/grid-boards.test.ts",
-      "test/code-search-mapping.test.ts", "test/code-search-seed.test.ts", "test/faq.test.ts",
+      "test/code-search-mapping.test.ts", "test/matching-boards.test.ts", "test/matching-mapping.test.ts", "test/matching-deck.test.ts", "test/code-search-seed.test.ts", "test/faq.test.ts",
       "test/guests.test.ts",
       "test/admin-refresh.test.ts", "test/marketplace-import.test.ts",
       "test/contact.test.ts", "test/community.test.ts",

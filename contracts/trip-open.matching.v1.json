@@ -1,0 +1,326 @@
+{
+  "format": "trip-open.matching.v1",
+  "note": "Synthetic FIXTURE- pool and fixed Trip id. `trip.mode`, `trip.release` and `matchingBoards` are what POST /v1/trips returns for a dealt matching Trip (ATC Match or Call Sign Match). No timer, no photos, 5 pairs.",
+  "cases": [
+    {
+      "rank": "trainee",
+      "tripId": "00000000-0000-4000-8000-0000000000b1",
+      "trip": {
+        "mode": "dealt",
+        "release": null
+      },
+      "matchingBoards": [
+        {
+          "id": "FIXTURE-11",
+          "seed": 1287064753,
+          "pairs": [
+            {
+              "id": "FX11",
+              "left": "Fixture Left 1-1",
+              "right": "Fixture Right 1-1"
+            },
+            {
+              "id": "FX12",
+              "left": "Fixture Left 1-2",
+              "right": "Fixture Right 1-2"
+            },
+            {
+              "id": "FX13",
+              "left": "Fixture Left 1-3",
+              "right": "Fixture Right 1-3"
+            },
+            {
+              "id": "FX14",
+              "left": "Fixture Left 1-4",
+              "right": "Fixture Right 1-4"
+            },
+            {
+              "id": "FX15",
+              "left": "Fixture Left 1-5",
+              "right": "Fixture Right 1-5"
+            }
+          ]
+        },
+        {
+          "id": "FIXTURE-06",
+          "seed": 1236731896,
+          "pairs": [
+            {
+              "id": "FX21",
+              "left": "Fixture Left 2-1",
+              "right": "Fixture Right 2-1"
+            },
+            {
+              "id": "FX22",
+              "left": "Fixture Left 2-2",
+              "right": "Fixture Right 2-2"
+            },
+            {
+              "id": "FX23",
+              "left": "Fixture Left 2-3",
+              "right": "Fixture Right 2-3"
+            },
+            {
+              "id": "FX24",
+              "left": "Fixture Left 2-4",
+              "right": "Fixture Right 2-4"
+            },
+            {
+              "id": "FX25",
+              "left": "Fixture Left 2-5",
+              "right": "Fixture Right 2-5"
+            }
+          ]
+        },
+        {
+          "id": "FIXTURE-02",
+          "seed": 1253509515,
+          "pairs": [
+            {
+              "id": "FX31",
+              "left": "Fixture Left 3-1",
+              "right": "Fixture Right 3-1"
+            },
+            {
+              "id": "FX32",
+              "left": "Fixture Left 3-2",
+              "right": "Fixture Right 3-2"
+            },
+            {
+              "id": "FX33",
+              "left": "Fixture Left 3-3",
+              "right": "Fixture Right 3-3"
+            },
+            {
+              "id": "FX34",
+              "left": "Fixture Left 3-4",
+              "right": "Fixture Right 3-4"
+            },
+            {
+              "id": "FX35",
+              "left": "Fixture Left 3-5",
+              "right": "Fixture Right 3-5"
+            }
+          ]
+        },
+        {
+          "id": "FIXTURE-03",
+          "seed": 1337397610,
+          "pairs": [
+            {
+              "id": "FX41",
+              "left": "Fixture Left 4-1",
+              "right": "Fixture Right 4-1"
+            },
+            {
+              "id": "FX42",
+              "left": "Fixture Left 4-2",
+              "right": "Fixture Right 4-2"
+            },
+            {
+              "id": "FX43",
+              "left": "Fixture Left 4-3",
+              "right": "Fixture Right 4-3"
+            },
+            {
+              "id": "FX44",
+              "left": "Fixture Left 4-4",
+              "right": "Fixture Right 4-4"
+            },
+            {
+              "id": "FX45",
+              "left": "Fixture Left 4-5",
+              "right": "Fixture Right 4-5"
+            }
+          ]
+        },
+        {
+          "id": "FIXTURE-13",
+          "seed": 1354175229,
+          "pairs": [
+            {
+              "id": "FX51",
+              "left": "Fixture Left 5-1",
+              "right": "Fixture Right 5-1"
+            },
+            {
+              "id": "FX52",
+              "left": "Fixture Left 5-2",
+              "right": "Fixture Right 5-2"
+            },
+            {
+              "id": "FX53",
+              "left": "Fixture Left 5-3",
+              "right": "Fixture Right 5-3"
+            },
+            {
+              "id": "FX54",
+              "left": "Fixture Left 5-4",
+              "right": "Fixture Right 5-4"
+            },
+            {
+              "id": "FX55",
+              "left": "Fixture Left 5-5",
+              "right": "Fixture Right 5-5"
+            }
+          ]
+        },
+        {
+          "id": "FIXTURE-01",
+          "seed": 1303842372,
+          "pairs": [
+            {
+              "id": "FX61",
+              "left": "Fixture Left 6-1",
+              "right": "Fixture Right 6-1"
+            },
+            {
+              "id": "FX62",
+              "left": "Fixture Left 6-2",
+              "right": "Fixture Right 6-2"
+            },
+            {
+              "id": "FX63",
+              "left": "Fixture Left 6-3",
+              "right": "Fixture Right 6-3"
+            },
+            {
+              "id": "FX64",
+              "left": "Fixture Left 6-4",
+              "right": "Fixture Right 6-4"
+            },
+            {
+              "id": "FX65",
+              "left": "Fixture Left 6-5",
+              "right": "Fixture Right 6-5"
+            }
+          ]
+        },
+        {
+          "id": "FIXTURE-04",
+          "seed": 1320619991,
+          "pairs": [
+            {
+              "id": "FX71",
+              "left": "Fixture Left 7-1",
+              "right": "Fixture Right 7-1"
+            },
+            {
+              "id": "FX72",
+              "left": "Fixture Left 7-2",
+              "right": "Fixture Right 7-2"
+            },
+            {
+              "id": "FX73",
+              "left": "Fixture Left 7-3",
+              "right": "Fixture Right 7-3"
+            },
+            {
+              "id": "FX74",
+              "left": "Fixture Left 7-4",
+              "right": "Fixture Right 7-4"
+            },
+            {
+              "id": "FX75",
+              "left": "Fixture Left 7-5",
+              "right": "Fixture Right 7-5"
+            }
+          ]
+        },
+        {
+          "id": "FIXTURE-05",
+          "seed": 1136066182,
+          "pairs": [
+            {
+              "id": "FX81",
+              "left": "Fixture Left 8-1",
+              "right": "Fixture Right 8-1"
+            },
+            {
+              "id": "FX82",
+              "left": "Fixture Left 8-2",
+              "right": "Fixture Right 8-2"
+            },
+            {
+              "id": "FX83",
+              "left": "Fixture Left 8-3",
+              "right": "Fixture Right 8-3"
+            },
+            {
+              "id": "FX84",
+              "left": "Fixture Left 8-4",
+              "right": "Fixture Right 8-4"
+            },
+            {
+              "id": "FX85",
+              "left": "Fixture Left 8-5",
+              "right": "Fixture Right 8-5"
+            }
+          ]
+        },
+        {
+          "id": "FIXTURE-07",
+          "seed": 1152843801,
+          "pairs": [
+            {
+              "id": "FX91",
+              "left": "Fixture Left 9-1",
+              "right": "Fixture Right 9-1"
+            },
+            {
+              "id": "FX92",
+              "left": "Fixture Left 9-2",
+              "right": "Fixture Right 9-2"
+            },
+            {
+              "id": "FX93",
+              "left": "Fixture Left 9-3",
+              "right": "Fixture Right 9-3"
+            },
+            {
+              "id": "FX94",
+              "left": "Fixture Left 9-4",
+              "right": "Fixture Right 9-4"
+            },
+            {
+              "id": "FX95",
+              "left": "Fixture Left 9-5",
+              "right": "Fixture Right 9-5"
+            }
+          ]
+        },
+        {
+          "id": "FIXTURE-09",
+          "seed": 1160294163,
+          "pairs": [
+            {
+              "id": "FX101",
+              "left": "Fixture Left 10-1",
+              "right": "Fixture Right 10-1"
+            },
+            {
+              "id": "FX102",
+              "left": "Fixture Left 10-2",
+              "right": "Fixture Right 10-2"
+            },
+            {
+              "id": "FX103",
+              "left": "Fixture Left 10-3",
+              "right": "Fixture Right 10-3"
+            },
+            {
+              "id": "FX104",
+              "left": "Fixture Left 10-4",
+              "right": "Fixture Right 10-4"
+            },
+            {
+              "id": "FX105",
+              "left": "Fixture Left 10-5",
+              "right": "Fixture Right 10-5"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

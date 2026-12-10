@@ -380,7 +380,7 @@ Errors: new `content_version_mismatch` (409), `photo_invalid` (422); reused `sto
 | M-RW | Runway adapter | I2, R4, Q-U11 |
 | M-ID | I3 importer + Identifier adapter | R1, R4 |
 | M-TL | Tail importer + adapter | M-ID, Q-U9 |
-| M-MX | matching kind: ATC + Call Sign mappings, `matching-draw.v1`, `contracts/matching.v1.json` | R4, Q-U9 |
+| M-MX | matching kind: ATC + Call Sign mappings, stored client rounds dealt with `grid-draw.v1` behind `DEAL_FROM_ITEMS` (not the release store: no media, item table media columns are NOT NULL), `contracts/trip-open.matching.v1.json` (**built 2026-12-10**, dev dealing from items, delivery off; [plan](../plans/server-dealt-matching.md)) | Josh J-1..J-4, typed mode, `matches` fact |
 | M-CS | grid kind: board-pack mapping, validator port, `grid-draw.v1`, `contracts/grid.v1.json` (**built 2026-11-25**, dev dealing from items; [plan](../plans/code-search.md)) | R4, Unity exporter |
 
 Waves: B1 = R0 ∥ R1 ∥ P1; B2 = R2 ∥ P2; B3 = R3 ∥ R4; B4 = M-AS ∥ M-RW ∥ M-ID; B5 = M-TL ∥ M-MX ∥ M-CS. Shared hot files

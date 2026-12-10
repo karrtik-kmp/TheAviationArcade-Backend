@@ -10,7 +10,7 @@ export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 export const MAX_UNPACKED_BYTES = 25 * 1024 * 1024;
 export const MAX_ZIP_ENTRIES = 100;
 /** Parsed-sheet bounds. */
-export const MAX_ROWS = 5000;
+export const MAX_ROWS = 7000;
 export const MAX_COLUMNS = 50;
 
 /** A cell as read from the sheet. Blank cells are null. */

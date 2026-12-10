@@ -230,7 +230,7 @@ export const tripDecks = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
   },
   (t) => [
-    check("trip_decks_format_check", sql`${t.format} IN ('grid.v1', 'choice.v1')`),
+    check("trip_decks_format_check", sql`${t.format} IN ('grid.v1', 'choice.v1', 'matching.v1')`),
     check("trip_decks_deck_check", sql`jsonb_typeof(${t.deck}) = 'array' AND jsonb_array_length(${t.deck}) = 10`),
   ],
 );
