@@ -396,9 +396,10 @@ describe("the monotonic date guard and the Pass window", () => {
       await client.query("BEGIN");
       await client.query("SET LOCAL enable_seqscan = off");
       const plan = await client.query(`EXPLAIN SELECT max(ref) FROM hint_ledger WHERE player_id = '${p.principal}' AND kind = 'member_day_grant'`);
-      expect(plan.rows.map((r) => r["QUERY PLAN"]).join("\n")).toContain("hint_ledger_idempotency");
-      await client.query("ROLLBACK");
+      // Both player-leading indexes serve it; on a tiny table the planner's pick between them flips with the stats.
+      expect(plan.rows.map((r) => r["QUERY PLAN"]).join("\n")).toMatch(/hint_ledger_(idempotency|player_time)/);
     } finally {
+      await client.query("ROLLBACK"); // never hand an open transaction back to the pool (a failure here used to time out every later test)
       client.release();
     }
   });
