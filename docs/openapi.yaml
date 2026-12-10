@@ -1,10 +1,58 @@
 openapi: 3.1.0
 info:
   title: Airplane Games backend API
-  version: 0.52.0
+  version: 0.53.0
   description: |
     Contract for the Unity client. The code is the source of truth; `test/openapi.e2e.test.ts` fails when
     this file and the code drift (routes, error codes, enums, sample responses).
+
+    **Changelog 0.53.0 (community forum: public reads, member writes and the staff moderation routes; docs/plans/community-forum.md; migration 0047; T43).**
+    Additive: no existing route or schema changes, except that `Error.code` and `AuditEvent.action` gain values. 38 operations, tag `forum`. Built but CLOSED
+    until `FORUM_PARTICIPATION=on` on the server (the owner's sign-off, default off): reads and staff routes work, and comment, like and report answer
+    403 `forum_closed` for members. Admins may post and like while it is closed (staff rehearse and seed); delete-own and appeals always work.
+    Ids are JSON integers. Every text field is PLAIN TEXT, stored as typed (after Unicode NFC and newline normalisation), never stripped or escaped:
+    **render it as text** (paragraphs on blank lines; no Markdown, no HTML, no auto-linking). Limits count code points after NFC and are the `maxLength`
+    of each schema: comment 2,000, appeal 1,000, report note 500, moderation reason 500, topic title 120, topic body 20,000, category name 80. A text that
+    is empty, too long, has refused characters (controls, bidi and zero-width marks, noncharacters; ZWNJ, ZWJ and the emoji selector are allowed) or a lone
+    surrogate is 422 `forum_text_invalid` with `extra.rule` and `extra.max`, never 400.
+    - **Routes.** Public (`security: []`, anonymous, cacheable): `GET /v1/public/forum/categories`, `.../categories/{c}/topics`, `.../topics/{t}`,
+      `.../topics/{t}/comments` (keyset `limit`/`cursor`, `?around=<commentId>` for permalinks). Member (bearer token): `GET /v1/me/forum/standing`,
+      `GET /v1/me/forum/topics/{topicId}/viewer`, `POST .../topics/{topicId}/comments`, `DELETE .../comments/{commentId}`, `PUT` and `DELETE`
+      `.../comments/{commentId}/like`, `POST .../comments/{commentId}/reports`, `POST /v1/me/forum/appeals`. Admin (`/v1/admin/forum/*`): categories, topics
+      (list incl. hidden, create, edit, hide, unhide, lock, unlock), the approval queue, grouped report queue, comment approve, remove and restore, members and sanctions,
+      appeals, the action log and `GET /v1/admin/forum/summary`. Forum routes are exempt from the client version gate.
+    - **Public reads.** One shared cache for everyone: `Cache-Control: public, max-age=60, stale-while-revalidate=300` (categories, topics, one topic) and
+      `public, max-age=30, stale-while-revalidate=60` (comments), a sha256 `ETag` and 304 (which repeats both headers); a 404 sends `public, max-age=30`.
+      A removal can stay in a shared cache about 90 seconds (plus the website's own). The public read never carries a principal, email or account id,
+      only the Callsign (joined live: a changed Callsign renames old comments). **Pending comments never appear in a public read.** A comment an admin
+      removed after it was shown stays as a `ForumCommentPlaceholder` (id and `publishedAt` only); comments removed before they were shown and deleted
+      comments are absent; placeholders are not counted in `commentCount` or `likeCount`. A hidden topic is 404. Paging guarantees no duplicates and no
+      skips for rows untouched while you page; it is not a snapshot.
+    - **First comment and the viewer read.** A member with no admin-approved comment yet gets 201 with `comment.state: pending`; one waiting comment at a time
+      (409 `comment_pending`). After an admin approves it, later comments are `visible` at once. The author sees their pending comment, and their own fresh
+      comments, from `GET /v1/me/forum/topics/{topicId}/viewer` (`pending`, `recent`, `mine`, `liked`), which is `no-store`; show them until the public page catches up.
+    - **Error envelope.** Forum errors may carry a sibling object beside `error`: `{ "extra": { ... }, "error": { code, message, requestId } }` (schema `ForumError`).
+      Read `body.extra.reason` (every `forum_state_conflict`, closed list `ForumStateConflictReason`), `body.extra.sanction` (`{ id, kind, reason, startsAt, endsAt }`
+      on 403 `forum_suspended` and `forum_banned`), `body.extra.rule` and `body.extra.max` (422), `body.extra.bucket` (`hour` or `day`) and
+      `body.extra.retryAfterSeconds` (a forum 429, with `Retry-After`).
+    - **New error codes** (all in `Error.code`): `email_not_verified`, `callsign_required`, `forum_closed`, `forum_suspended`, `forum_banned` (403), `topic_locked`,
+      `comment_pending`, `forum_state_conflict` (409) and `forum_text_invalid` (422). Existing codes keep their meaning: 401 `unauthorized`, 403 `account_required`
+      (a guest), 403 `forbidden` (the demo account, or a non-admin on a staff route), 404 `not_found`, 429 `rate_limited`, 409 `version_conflict` (a stale
+      `updatedAt` or a taken slug).
+    - **Client rules.** (1) Gate order of a write is: 401, guest, `forum_closed` (BEFORE `email_not_verified`, so a closed client never prompts for
+      verification), demo account, `email_not_verified`, `callsign_required`, banned, suspended, then the body checks, rate limit and the transaction.
+      (2) After the member verifies their email, **force-refresh the Firebase ID token**: the verified claim is in the token. (3) `forum_closed` on a write is
+      authoritative over any cached `participationOpen`; treat it as the truth and refresh. (4) A rate-limit unit is used before the transaction, so a 409
+      `topic_locked` or `comment_pending` burns one; 400, 422 and gate refusals do not. (5) A member needs a Callsign (`PUT /v1/me`, then
+      `POST /v1/callsigns/claim`); there is no fallback name. (6) Notices are on `GET /v1/me/forum/standing` only (sanction with `startsAt` and its appeal,
+      removed comments with the staff reason, appeals and decisions); there is no email or push, so the website must not promise one. (7) Removals and
+      sanctions are appealable, one appeal per target, ever; a rejection is final.
+    - **Report reasons** are `spam`, `abuse`, `off_topic`, `inappropriate`, `other`: our own wording (user ruling 2026-12-10), PROVISIONAL until Josh confirms or
+      renames them; the website maps each to a label.
+    - **Staff.** Every state route answers the full updated object. A staff write is one transaction with one append-only `forum_moderation_actions` row and one
+      `admin_audit` row (new `AuditEvent.action` value `forum_action`; principal only, no text). Moderation `reason` text is shown to the affected member verbatim
+      and is kept, with the sanction, after the member deletes their account (a ban survives account deletion); tell staff not to put internal notes in it.
+      Edits carry the `updatedAt` loaded (stale: 409 `version_conflict`); lock, unlock, hide and unhide do not change `updatedAt`. A malformed path id or slug is 400 `invalid_request`; an unknown one is 404 `not_found`.
 
     **Changelog 0.52.0 (rewarded-ad hint: LevelPlay server-to-server callback; docs/plans/rewarded-ad-hint.md; migration 0046; T32).**
     Built but OFF until `LEVELPLAY_REWARDS=on` on the server (the owner's sign-off). A completed rewarded video pays +1 hint, at most 2 per local
@@ -695,6 +743,8 @@ tags:
     description: The store product catalog (player listing, staff editing); the store notification webhooks are still planned (wave P4).
   - name: ads
     description: The LevelPlay rewarded-video callback (server to server, not for the app).
+  - name: forum
+    description: "The community forum (0.53.0): public reads, member writes (comment, like, report, appeal) and the staff moderation routes. Closed until FORUM_PARTICIPATION=on."
   - name: purchases
     description: Verified store purchases and the player's entitlements (purchases plan).
   - name: admin
@@ -6306,6 +6356,1323 @@ paths:
         "415": { $ref: "#/components/responses/BodyRejected" }
         "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /v1/public/forum/categories:
+    get:
+      tags: [forum]
+      operationId: listForumCategories
+      summary: Forum categories, anonymously
+      description: |
+        Public and anonymous (`Authorization` is ignored), not version gated, per-IP rate limit (429). Every text field is plain text: render it as text. A strong `ETag` gives 304 with `If-None-Match`. See the 0.53.0 changelog for caching and the removal delay.
+
+        The four launch categories in client order (position, then id), with the published-topic count and the last activity. `participationOpen` says whether members can write now; `forum_closed` on a write is authoritative over a cached value. No query parameters (an unknown key is 400). Cache-Control: `public, max-age=60, stale-while-revalidate=300`.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: "The page."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/ForumListCache" }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumCategoryList" }
+        "304":
+          description: "Matches `If-None-Match`. No body."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/ForumListCache" }
+            ETag: { $ref: "#/components/headers/ETag" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/public/forum/categories/{c}/topics:
+    get:
+      tags: [forum]
+      operationId: listForumTopics
+      summary: A category's topics, newest activity first
+      description: |
+        Public and anonymous (`Authorization` is ignored), not version gated, per-IP rate limit (429). Every text field is plain text: render it as text. A strong `ETag` gives 304 with `If-None-Match`. See the 0.53.0 changelog for caching and the removal delay.
+
+        `c` is the category slug. Published topics only (a hidden topic is left out), ordered by last activity then id, newest first. Locked topics are listed with `locked: true`. Keyset paging: `limit` 1 to 50 (default 20); `nextCursor` is opaque, `null` on the last page, and anything this API did not issue is 400. Guarantee: no duplicates and no skips for rows untouched while you page; it is not a snapshot. `lastActivityAt` can read later than the newest visible comment after an account erasure; it only orders the list. Cache-Control: `public, max-age=60, stale-while-revalidate=300`. An unknown category is 404.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/ForumCategorySlug"
+        - $ref: "#/components/parameters/ForumLimit"
+        - $ref: "#/components/parameters/ForumCursor"
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: "The page."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/ForumListCache" }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumTopicPage" }
+        "304":
+          description: "Matches `If-None-Match`. No body."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/ForumListCache" }
+            ETag: { $ref: "#/components/headers/ETag" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/ForumPublicNotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/public/forum/categories/{c}/topics/{t}:
+    get:
+      tags: [forum]
+      operationId: getForumTopic
+      summary: One topic with its admin text
+      description: |
+        Public and anonymous (`Authorization` is ignored), not version gated, per-IP rate limit (429). Every text field is plain text: render it as text. A strong `ETag` gives 304 with `If-None-Match`. See the 0.53.0 changelog for caching and the removal delay.
+
+        `c` is the category slug and `t` the topic slug (both stable: a slug never changes). A hidden topic is 404, exactly like an unknown one. `participationOpen` is the launch switch as the server reads it now. `commentCount` counts visible comments only. Cache-Control: `public, max-age=60, stale-while-revalidate=300`.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/ForumCategorySlug"
+        - $ref: "#/components/parameters/ForumTopicSlug"
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: "The page."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/ForumListCache" }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumTopicDetail" }
+        "304":
+          description: "Matches `If-None-Match`. No body."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/ForumListCache" }
+            ETag: { $ref: "#/components/headers/ETag" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/ForumPublicNotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/public/forum/categories/{c}/topics/{t}/comments:
+    get:
+      tags: [forum]
+      operationId: listForumComments
+      summary: A topic's comments, oldest first
+      description: |
+        Public and anonymous (`Authorization` is ignored), not version gated, per-IP rate limit (429). Every text field is plain text: render it as text. A strong `ETag` gives 304 with `If-None-Match`. See the 0.53.0 changelog for caching and the removal delay.
+
+        Ordered by when each comment first became visible (`visible_seq`), oldest first. Visible comments come as `ForumComment` (`state: visible`). A comment an admin removed after it was shown stays as a `ForumCommentPlaceholder` (`state: removed`: id and `publishedAt` only, no text, author or reason) so links and anchors keep working. **Never in this read:** pending comments (the author sees theirs in `GET /v1/me/forum/topics/{topicId}/viewer`), deleted comments, and comments removed before they were ever shown. Placeholders are not counted in `likeCount` or `commentCount`. Only the Callsign identifies an author: never a principal, email or account id; the Callsign is joined live, so a later change renames old comments.
+
+        Paging: `limit` 1 to 50 (default 20), `cursor` as for the topic list. **Permalinks:** `around=<commentId>` returns the page that contains that comment (visible or placeholder) with `nextCursor` and `prevCursor` (the cursor of the page before it, `null` when there is none or when `around` is not used); an id that is not in this topic's public thread (pending, deleted, never shown, another topic) is 404 `not_found`. `around` together with `cursor` is 400. The client rule: after posting, show your own comment from the viewer read until the public page catches up. Cache-Control: `public, max-age=30, stale-while-revalidate=60`.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/ForumCategorySlug"
+        - $ref: "#/components/parameters/ForumTopicSlug"
+        - $ref: "#/components/parameters/ForumLimit"
+        - $ref: "#/components/parameters/ForumCursor"
+        - $ref: "#/components/parameters/ForumAround"
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: "The page."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/ForumCommentsCache" }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumCommentPage" }
+        "304":
+          description: "Matches `If-None-Match`. No body."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/ForumCommentsCache" }
+            ETag: { $ref: "#/components/headers/ETag" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/ForumPublicNotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/me/forum/standing:
+    get:
+      tags: [forum]
+      operationId: getForumStanding
+      summary: The viewer's participation state, sanction, removals and appeals
+      description: |
+        Member route (`forum` is bearer token only; the website calls with the member's own token). Not version gated. A Firebase Anonymous guest is 403 `account_required`. `Cache-Control: no-store`.
+
+        Everything a member needs to see "what happened to me" (there is no email or push at launch; notices live here only). `canParticipate` is true when `blockedBy` is null. `blockedBy` is the first reason that applies, in the gate order of the write routes: `closed` (the launch switch is off; members only, an admin is not blocked by it), `demo`, `email_not_verified`, `callsign_required`, `banned`, `suspended`. `commentsNeedApproval` is true while the member has no approved comment yet (their next post will wait for an admin). `sanction` is the member's active sanction with the appeal of it, if any. `removedComments` and `appeals` are the newest 20. `emailVerified` reads the verified token; after the member verifies their email the client must force-refresh the Firebase ID token, because the claim is in the token.
+      responses:
+        "200":
+          description: "The standing."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumStanding" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/ForumAccountForbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/me/forum/topics/{topicId}/viewer:
+    get:
+      tags: [forum]
+      operationId: getForumViewer
+      summary: The viewer's own data on one topic
+      description: |
+        Member route (`forum` is bearer token only; the website calls with the member's own token). Not version gated. A Firebase Anonymous guest is 403 `account_required`. `Cache-Control: no-store`.
+
+        The public reads are identical for everyone and cacheable, so the viewer's own state comes from here. `participationOpen` is live. `pending` is the viewer's waiting comment, only when it is on this topic. `recent` is the viewer's own visible comments on this topic from the last 10 minutes, so a fresh post shows before the public cache turns over. `mine` and `liked` are the ids, of those in `commentIds` (up to 50 integers, comma separated), that the viewer wrote and liked. Without `commentIds` they cover the newest 200 comments of the topic and `truncated` is true when more exist (it is always false when `commentIds` is sent). A hidden or unknown topic is 404.
+      parameters:
+        - $ref: "#/components/parameters/ForumTopicIdMember"
+        - { name: commentIds, in: query, required: false, schema: { type: string, pattern: '^[1-9][0-9]{0,15}(,[1-9][0-9]{0,15}){0,49}$' }, description: "Comma separated comment ids, at most 50." }
+      responses:
+        "200":
+          description: "The viewer's data on this topic."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumViewer" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/ForumAccountForbidden" }
+        "404": { $ref: "#/components/responses/ForumNotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/me/forum/topics/{topicId}/comments:
+    post:
+      tags: [forum]
+      operationId: postForumComment
+      summary: Post a comment
+      description: |
+        Member route (`forum` is bearer token only; the website calls with the member's own token). Not version gated. A Firebase Anonymous guest is 403 `account_required`. `Cache-Control: no-store`.
+
+        **Gate order (the first that applies wins):** 401; 403 `account_required` (guest); 403 `forum_closed` (the launch switch is off; it comes BEFORE `email_not_verified`, so a closed client never asks for verification; admins are not blocked by it); 403 `forbidden` (the shared demo account); 403 `email_not_verified` (force-refresh the ID token after verifying); 403 `callsign_required` (needs `PUT /v1/me`, then a Callsign claim); 403 `forum_banned` / `forum_suspended` (`extra.sanction`); 400 `invalid_request` (strict body); 422 `forum_text_invalid` (`extra.rule`, `extra.max`); 404 `not_found` (unknown or hidden topic); 429 `rate_limited`; then in one transaction 409 `topic_locked`, 409 `comment_pending`. A rate-limit unit is used before the transaction, so a 409 refusal burns one unit; 400, 422 and gate refusals do not.
+
+        **First comment:** a member with no admin-approved comment yet gets 201 with `comment.state: pending` (only its author ever sees it); one pending comment at a time (a second post is 409 `comment_pending`). Once an admin approves one, later comments are `visible` at once (201 `state: visible`). The text is plain: stored as typed after Unicode NFC and newline normalisation, never stripped or escaped; HTML is just characters. `maxLength` counts code points after NFC. Likes, reports and posts all need a verified email and a Callsign.
+      parameters:
+        - $ref: "#/components/parameters/ForumTopicIdMember"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ForumCommentRequest" }
+      responses:
+        "201":
+          description: "The comment, `visible` or `pending`."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumCommentCreated" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/ForumWriteForbidden" }
+        "404": { $ref: "#/components/responses/ForumNotFound" }
+        "409":
+          description: "`topic_locked`: an admin locked the topic. `comment_pending`: the member already has a comment waiting for approval. Nothing was written."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [topic_locked, comment_pending]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumError" }
+        "413": { $ref: "#/components/responses/BodyRejected" }
+        "415": { $ref: "#/components/responses/BodyRejected" }
+        "422": { $ref: "#/components/responses/ForumTextInvalid" }
+        "429": { $ref: "#/components/responses/ForumRateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/me/forum/comments/{commentId}:
+    delete:
+      tags: [forum]
+      operationId: deleteForumComment
+      summary: Delete your own comment
+      description: |
+        Member route (`forum` is bearer token only; the website calls with the member's own token). Not version gated. A Firebase Anonymous guest is 403 `account_required`. `Cache-Control: no-store`.
+
+        The author deletes a `pending` or `visible` comment: its text is wiped and it leaves the thread (no placeholder). Idempotent: 204 for a comment already deleted by its author. Not gated by the launch switch, the verified-email rule or a sanction, so a banned member can still delete. Every open report on the comment is dismissed by the system in the same transaction. A comment an admin removed cannot be deleted by its author (409 `forum_state_conflict`, `extra.reason: removed_cannot_delete`; the evidence stays). Someone else's or an unknown comment is 404 `not_found`.
+      parameters:
+        - $ref: "#/components/parameters/ForumCommentIdMember"
+      responses:
+        "204":
+          description: "Deleted (or already deleted). No body."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/ForumAccountForbidden" }
+        "404": { $ref: "#/components/responses/ForumNotFound" }
+        "409": { $ref: "#/components/responses/ForumStateConflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/me/forum/comments/{commentId}/like:
+    put:
+      tags: [forum]
+      operationId: likeForumComment
+      summary: Like a comment
+      description: |
+        Member route (`forum` is bearer token only; the website calls with the member's own token). Not version gated. A Firebase Anonymous guest is 403 `account_required`. `Cache-Control: no-store`.
+
+        Idempotent by construction: any number of `PUT`s leave one like and all answer 200 `{ liked: true, likeCount }`. Only a `visible` comment in a published topic can be liked (pending, removed, deleted, in a hidden topic, or unknown is 404). A member may like their own comment, and likes work on a locked topic. Gated like a post (closed, verified email, Callsign, sanction), except that a suspended or banned member's refusal comes before the lookup. Bucket: `FORUM_LIKES_PER_HOUR` (default 300), 429 with `extra.bucket: hour`.
+      parameters:
+        - $ref: "#/components/parameters/ForumCommentIdMember"
+      responses:
+        "200":
+          description: "The like state after the call."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumLikeState" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/ForumWriteForbidden" }
+        "404": { $ref: "#/components/responses/ForumNotFound" }
+        "429": { $ref: "#/components/responses/ForumRateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+    delete:
+      tags: [forum]
+      operationId: unlikeForumComment
+      summary: Remove your like
+      description: |
+        Member route (`forum` is bearer token only; the website calls with the member's own token). Not version gated. A Firebase Anonymous guest is 403 `account_required`. `Cache-Control: no-store`.
+
+        Idempotent: 200 `{ liked: false, likeCount }` whether or not a like existed. Gated and limited like `PUT` (a suspended member cannot touch likes either). Unknown, non-visible or hidden-topic comment is 404.
+      parameters:
+        - $ref: "#/components/parameters/ForumCommentIdMember"
+      responses:
+        "200":
+          description: "The like state after the call."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumLikeState" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/ForumWriteForbidden" }
+        "404": { $ref: "#/components/responses/ForumNotFound" }
+        "429": { $ref: "#/components/responses/ForumRateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/me/forum/comments/{commentId}/reports:
+    post:
+      tags: [forum]
+      operationId: reportForumComment
+      summary: Report a comment
+      description: |
+        Member route (`forum` is bearer token only; the website calls with the member's own token). Not version gated. A Firebase Anonymous guest is 403 `account_required`. `Cache-Control: no-store`.
+
+        One report per member per comment: the first is 201, a repeat is 200 with the existing report and no second row. Only a `visible` comment in a published topic can be reported (else 404). A member cannot report their own comment (409 `forum_state_conflict`, `extra.reason: own_comment`). Gated like a post. Bucket: `FORUM_REPORTS_PER_HOUR` (default 20). The report reasons are PROVISIONAL wording of ours, not client copy; Josh may rename or add. The reporter's name never reaches the author or the public. `note` is optional plain text, at most 500 code points after NFC (422 `forum_text_invalid` otherwise).
+      parameters:
+        - $ref: "#/components/parameters/ForumCommentIdMember"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ForumReportRequest" }
+      responses:
+        "201":
+          description: "Report filed."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumReportReceipt" }
+        "200":
+          description: "This member had already reported the comment; the existing report."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumReportReceipt" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/ForumWriteForbidden" }
+        "404": { $ref: "#/components/responses/ForumNotFound" }
+        "409": { $ref: "#/components/responses/ForumStateConflict" }
+        "413": { $ref: "#/components/responses/BodyRejected" }
+        "415": { $ref: "#/components/responses/BodyRejected" }
+        "422": { $ref: "#/components/responses/ForumTextInvalid" }
+        "429": { $ref: "#/components/responses/ForumRateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/me/forum/appeals:
+    post:
+      tags: [forum]
+      operationId: appealForumDecision
+      summary: Appeal a sanction or a removal
+      description: |
+        Member route (`forum` is bearer token only; the website calls with the member's own token). Not version gated. A Firebase Anonymous guest is 403 `account_required`. `Cache-Control: no-store`.
+
+        Send either `{ sanctionId, body }` (an ACTIVE sanction of the caller) or `{ commentId, body }` (a comment of the caller in state `removed`). One appeal per target, ever: a rejected appeal is final (409 `forum_state_conflict`, `extra.reason: already_appealed`). A target that does not qualify is 409 (`not_active`, `not_appealable`); a target that is not the caller's or does not exist is 404. Not gated by the launch switch, the verified-email rule or a sanction, but the caller needs a player profile (403 `account_required` without one). `body` is plain text, at most 1,000 code points after NFC. Answers the created appeal in the same shape as `standing.appeals`. Appeals of sanctions survive account deletion (blanked); appeals of removals go with the comment.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ForumAppealRequest" }
+      responses:
+        "201":
+          description: "The appeal."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumAppeal" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/ForumAccountForbidden" }
+        "404": { $ref: "#/components/responses/ForumNotFound" }
+        "409": { $ref: "#/components/responses/ForumStateConflict" }
+        "413": { $ref: "#/components/responses/BodyRejected" }
+        "415": { $ref: "#/components/responses/BodyRejected" }
+        "422": { $ref: "#/components/responses/ForumTextInvalid" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/forum/categories:
+    get:
+      tags: [forum]
+      operationId: listAdminForumCategories
+      summary: List every category
+      description: |
+        Admin only (`admin` role, verified email; the Admin's session cookie of at most 24 h is accepted). Not version gated. `Cache-Control: no-store`. A staff write runs in one transaction with one `forum_moderation_actions` row (append-only, the member-facing log) and one `admin_audit` row (action `forum_action`, principal only, never text). A refusal changes nothing. Staff `reason` text is shown to the affected member verbatim (and is kept after account deletion); do not put internal notes in it.
+
+        All categories, by position then id, with the published-topic count. No paging (the list is short).
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      responses:
+        "200":
+          description: "The categories."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumAdminCategoryList" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+    post:
+      tags: [forum]
+      operationId: createForumCategory
+      summary: Create a category
+      description: |
+        Admin only (`admin` role, verified email; the Admin's session cookie of at most 24 h is accepted). Not version gated. `Cache-Control: no-store`. A staff write runs in one transaction with one `forum_moderation_actions` row (append-only, the member-facing log) and one `admin_audit` row (action `forum_action`, principal only, never text). A refusal changes nothing. Staff `reason` text is shown to the affected member verbatim (and is kept after account deletion); do not put internal notes in it.
+
+        Editorial, not moderation: no reason, `forum_action` audited. `position` is optional (omitted: after the last category). The slug is ours and immutable (`^[a-z0-9]+(-[a-z0-9]+)*$`, 3 to 60); the four launch names are seeded by the migration. There is no delete route. A duplicate slug is 409 `version_conflict`. Descriptions are not stored: none were supplied by the client.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ForumCategoryCreateRequest" }
+      responses:
+        "201":
+          description: "The category."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumAdminCategory" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/ForumEditConflict" }
+        "413": { $ref: "#/components/responses/BodyRejected" }
+        "415": { $ref: "#/components/responses/BodyRejected" }
+        "422": { $ref: "#/components/responses/ForumStaffInvalid" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/forum/categories/{id}:
+    patch:
+      tags: [forum]
+      operationId: editForumCategory
+      summary: Rename or reorder a category
+      description: |
+        Admin only (`admin` role, verified email; the Admin's session cookie of at most 24 h is accepted). Not version gated. `Cache-Control: no-store`. A staff write runs in one transaction with one `forum_moderation_actions` row (append-only, the member-facing log) and one `admin_audit` row (action `forum_action`, principal only, never text). A refusal changes nothing. Staff `reason` text is shown to the affected member verbatim (and is kept after account deletion); do not put internal notes in it.
+
+        Send the `updatedAt` you loaded; a stale one is 409 `version_conflict` and nothing is written. Only `name` and `position` change; the slug never does.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ForumCategoryIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ForumCategoryEditRequest" }
+      responses:
+        "200":
+          description: "The category after the edit."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumAdminCategory" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ForumNotFound" }
+        "409": { $ref: "#/components/responses/ForumEditConflict" }
+        "413": { $ref: "#/components/responses/BodyRejected" }
+        "415": { $ref: "#/components/responses/BodyRejected" }
+        "422": { $ref: "#/components/responses/ForumStaffInvalid" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/forum/topics:
+    get:
+      tags: [forum]
+      operationId: listAdminForumTopics
+      summary: List topics, hidden ones included
+      description: |
+        Admin only (`admin` role, verified email; the Admin's session cookie of at most 24 h is accepted). Not version gated. `Cache-Control: no-store`. A staff write runs in one transaction with one `forum_moderation_actions` row (append-only, the member-facing log) and one `admin_audit` row (action `forum_action`, principal only, never text). A refusal changes nothing. Staff `reason` text is shown to the affected member verbatim (and is kept after account deletion); do not put internal notes in it.
+
+        Paged (`limit` 1 to 50, default 20; cursor opaque) and ordered by id, newest first. Filters combine with AND.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ForumLimit"
+        - $ref: "#/components/parameters/ForumCursor"
+        - { name: categoryId, in: query, required: false, schema: { type: integer, minimum: 1 }, description: "Only this category." }
+        - { name: status, in: query, required: false, schema: { type: string, enum: [published, hidden] }, description: "Only this status." }
+        - { name: locked, in: query, required: false, schema: { type: boolean }, description: "Only locked (`true`) or unlocked (`false`) topics." }
+      responses:
+        "200":
+          description: "A page of topics."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumAdminTopicPage" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+    post:
+      tags: [forum]
+      operationId: createForumTopic
+      summary: Create a topic
+      description: |
+        Admin only (`admin` role, verified email; the Admin's session cookie of at most 24 h is accepted). Not version gated. `Cache-Control: no-store`. A staff write runs in one transaction with one `forum_moderation_actions` row (append-only, the member-facing log) and one `admin_audit` row (action `forum_action`, principal only, never text). A refusal changes nothing. Staff `reason` text is shown to the affected member verbatim (and is kept after account deletion); do not put internal notes in it.
+
+        Editorial: no reason. `categoryId`, `slug` and `title`, `body` (admin text, plain). Category and slug never change afterwards, so shared links stay stable. An unknown category is 404; a duplicate slug within the category is 409 `version_conflict`. The new topic is `published` and unlocked.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ForumTopicCreateRequest" }
+      responses:
+        "201":
+          description: "The topic."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumAdminTopic" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ForumNotFound" }
+        "409": { $ref: "#/components/responses/ForumEditConflict" }
+        "413": { $ref: "#/components/responses/BodyRejected" }
+        "415": { $ref: "#/components/responses/BodyRejected" }
+        "422": { $ref: "#/components/responses/ForumStaffInvalid" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/forum/topics/{id}:
+    patch:
+      tags: [forum]
+      operationId: editForumTopic
+      summary: Edit a topic's title or text
+      description: |
+        Admin only (`admin` role, verified email; the Admin's session cookie of at most 24 h is accepted). Not version gated. `Cache-Control: no-store`. A staff write runs in one transaction with one `forum_moderation_actions` row (append-only, the member-facing log) and one `admin_audit` row (action `forum_action`, principal only, never text). A refusal changes nothing. Staff `reason` text is shown to the affected member verbatim (and is kept after account deletion); do not put internal notes in it.
+
+        Editorial: no reason. `{ updatedAt, title?, body? }` with at least one of the two; `updatedAt` is the value you loaded and a stale one is 409 `version_conflict`; an edit bumps `updatedAt`. Category and slug never change. Hide, unhide, lock and unlock are separate routes and do not change `updatedAt`. Every state route answers the full updated object, never a bare 204.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ForumTopicIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ForumTopicEditRequest" }
+      responses:
+        "200":
+          description: "The topic after the edit."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumAdminTopic" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ForumNotFound" }
+        "409": { $ref: "#/components/responses/ForumEditConflict" }
+        "413": { $ref: "#/components/responses/BodyRejected" }
+        "415": { $ref: "#/components/responses/BodyRejected" }
+        "422": { $ref: "#/components/responses/ForumStaffInvalid" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/forum/topics/{id}/comments:
+    get:
+      tags: [forum]
+      operationId: listAdminForumTopicComments
+      summary: A topic's thread in every state
+      description: |
+        Admin only (`admin` role, verified email; the Admin's session cookie of at most 24 h is accepted). Not version gated. `Cache-Control: no-store`. A staff write runs in one transaction with one `forum_moderation_actions` row (append-only, the member-facing log) and one `admin_audit` row (action `forum_action`, principal only, never text). A refusal changes nothing. Staff `reason` text is shown to the affected member verbatim (and is kept after account deletion); do not put internal notes in it.
+
+        Every comment of the topic in every state (`pending`, `visible`, `removed`, `deleted` with no text) with author principal and Callsign, so staff see the context around a report. Ordered by id ascending, paged like the other staff lists. `state` filters to one state.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ForumTopicIdPath"
+        - $ref: "#/components/parameters/ForumLimit"
+        - $ref: "#/components/parameters/ForumCursor"
+        - { name: state, in: query, required: false, schema: { $ref: "#/components/schemas/ForumCommentState" }, description: "Only comments in this state." }
+      responses:
+        "200":
+          description: "A page of comments."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumAdminCommentPage" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ForumNotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/forum/topics/{id}/lock:
+    post:
+      tags: [forum]
+      operationId: lockForumTopic
+      summary: Lock a topic
+      description: |
+        Admin only (`admin` role, verified email; the Admin's session cookie of at most 24 h is accepted). Not version gated. `Cache-Control: no-store`. A staff write runs in one transaction with one `forum_moderation_actions` row (append-only, the member-facing log) and one `admin_audit` row (action `forum_action`, principal only, never text). A refusal changes nothing. Staff `reason` text is shown to the affected member verbatim (and is kept after account deletion); do not put internal notes in it.
+
+        Locks the topic: new comments are refused with 409 `topic_locked` (a post racing the lock either lands before it commits or is refused). Likes, reports, deletes and approvals still work. Reason required. Does not change `updatedAt`. Locking a locked topic is 409 `forum_state_conflict` (`extra.reason: not_active`). Every state route answers the full updated object, never a bare 204.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ForumTopicIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ForumReasonRequest" }
+      responses:
+        "200":
+          description: "The topic after the change."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumAdminTopic" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ForumNotFound" }
+        "409": { $ref: "#/components/responses/ForumStateConflict" }
+        "413": { $ref: "#/components/responses/BodyRejected" }
+        "415": { $ref: "#/components/responses/BodyRejected" }
+        "422": { $ref: "#/components/responses/ForumReasonInvalid" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/forum/topics/{id}/unlock:
+    post:
+      tags: [forum]
+      operationId: unlockForumTopic
+      summary: Unlock a topic
+      description: |
+        Admin only (`admin` role, verified email; the Admin's session cookie of at most 24 h is accepted). Not version gated. `Cache-Control: no-store`. A staff write runs in one transaction with one `forum_moderation_actions` row (append-only, the member-facing log) and one `admin_audit` row (action `forum_action`, principal only, never text). A refusal changes nothing. Staff `reason` text is shown to the affected member verbatim (and is kept after account deletion); do not put internal notes in it.
+
+        Unlocks a locked topic so members can comment again. Reason required. Does not change `updatedAt`. Unlocking an unlocked topic is 409 `forum_state_conflict` (`extra.reason: not_active`). Every state route answers the full updated object, never a bare 204.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ForumTopicIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ForumReasonRequest" }
+      responses:
+        "200":
+          description: "The topic after the change."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumAdminTopic" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ForumNotFound" }
+        "409": { $ref: "#/components/responses/ForumStateConflict" }
+        "413": { $ref: "#/components/responses/BodyRejected" }
+        "415": { $ref: "#/components/responses/BodyRejected" }
+        "422": { $ref: "#/components/responses/ForumReasonInvalid" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/forum/topics/{id}/hide:
+    post:
+      tags: [forum]
+      operationId: hideForumTopic
+      summary: Hide a topic
+      description: |
+        Admin only (`admin` role, verified email; the Admin's session cookie of at most 24 h is accepted). Not version gated. `Cache-Control: no-store`. A staff write runs in one transaction with one `forum_moderation_actions` row (append-only, the member-facing log) and one `admin_audit` row (action `forum_action`, principal only, never text). A refusal changes nothing. Staff `reason` text is shown to the affected member verbatim (and is kept after account deletion); do not put internal notes in it.
+
+        Hides a published topic: it is 404 on every public read, its comments are unreachable there, and members get 404 on it. Staff still see it (`GET /v1/admin/forum/topics`). Reason required. Does not change `updatedAt`. Hiding a hidden topic is 409 `forum_state_conflict` (`extra.reason: not_active`). Every state route answers the full updated object, never a bare 204.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ForumTopicIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ForumReasonRequest" }
+      responses:
+        "200":
+          description: "The topic after the change."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumAdminTopic" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ForumNotFound" }
+        "409": { $ref: "#/components/responses/ForumStateConflict" }
+        "413": { $ref: "#/components/responses/BodyRejected" }
+        "415": { $ref: "#/components/responses/BodyRejected" }
+        "422": { $ref: "#/components/responses/ForumReasonInvalid" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/forum/topics/{id}/unhide:
+    post:
+      tags: [forum]
+      operationId: unhideForumTopic
+      summary: Unhide a topic
+      description: |
+        Admin only (`admin` role, verified email; the Admin's session cookie of at most 24 h is accepted). Not version gated. `Cache-Control: no-store`. A staff write runs in one transaction with one `forum_moderation_actions` row (append-only, the member-facing log) and one `admin_audit` row (action `forum_action`, principal only, never text). A refusal changes nothing. Staff `reason` text is shown to the affected member verbatim (and is kept after account deletion); do not put internal notes in it.
+
+        Publishes a hidden topic again. Reason required. Does not change `updatedAt`. Unhiding a published topic is 409 `forum_state_conflict` (`extra.reason: not_active`). Every state route answers the full updated object, never a bare 204.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ForumTopicIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ForumReasonRequest" }
+      responses:
+        "200":
+          description: "The topic after the change."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumAdminTopic" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ForumNotFound" }
+        "409": { $ref: "#/components/responses/ForumStateConflict" }
+        "413": { $ref: "#/components/responses/BodyRejected" }
+        "415": { $ref: "#/components/responses/BodyRejected" }
+        "422": { $ref: "#/components/responses/ForumReasonInvalid" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/forum/summary:
+    get:
+      tags: [forum]
+      operationId: getAdminForumSummary
+      summary: Counts for the desk's badges
+      description: |
+        Admin only (`admin` role, verified email; the Admin's session cookie of at most 24 h is accepted). Not version gated. `Cache-Control: no-store`. A staff write runs in one transaction with one `forum_moderation_actions` row (append-only, the member-facing log) and one `admin_audit` row (action `forum_action`, principal only, never text). A refusal changes nothing. Staff `reason` text is shown to the affected member verbatim (and is kept after account deletion); do not put internal notes in it.
+
+        `{ pendingComments, openReports, openAppeals }`: pending first comments, comments with at least one open report (grouped, as the report queue counts), and open appeals.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      responses:
+        "200":
+          description: "The counts."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumAdminSummary" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/forum/queue/comments:
+    get:
+      tags: [forum]
+      operationId: listForumApprovalQueue
+      summary: Pending first comments, oldest first
+      description: |
+        Admin only (`admin` role, verified email; the Admin's session cookie of at most 24 h is accepted). Not version gated. `Cache-Control: no-store`. A staff write runs in one transaction with one `forum_moderation_actions` row (append-only, the member-facing log) and one `admin_audit` row (action `forum_action`, principal only, never text). A refusal changes nothing. Staff `reason` text is shown to the affected member verbatim (and is kept after account deletion); do not put internal notes in it.
+
+        Comments waiting for approval, oldest first (by id). Each row carries the topic with its `status` and `locked` and the member's history, so the decision needs no second call. Approving on a locked or hidden topic is allowed.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ForumLimit"
+        - $ref: "#/components/parameters/ForumCursor"
+        - { name: categoryId, in: query, required: false, schema: { type: integer, minimum: 1 }, description: "Only this category." }
+        - { name: topicId, in: query, required: false, schema: { type: integer, minimum: 1 }, description: "Only this topic." }
+      responses:
+        "200":
+          description: "A page of pending comments."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumQueuePage" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/forum/comments/{id}/approve:
+    post:
+      tags: [forum]
+      operationId: approveForumComment
+      summary: Approve a pending comment
+      description: |
+        Admin only (`admin` role, verified email; the Admin's session cookie of at most 24 h is accepted). Not version gated. `Cache-Control: no-store`. A staff write runs in one transaction with one `forum_moderation_actions` row (append-only, the member-facing log) and one `admin_audit` row (action `forum_action`, principal only, never text). A refusal changes nothing. Staff `reason` text is shown to the affected member verbatim (and is kept after account deletion); do not put internal notes in it.
+
+        `pending` to `visible`: sets `approved_by` and `approved_at` (the member is trusted from now on, so their next comment is visible at once), assigns the thread position and bumps the topic's last activity. No request body, no reason. Allowed on a locked or hidden topic. A comment that is no longer pending (another admin decided, or the author deleted it) is 409 `forum_state_conflict` (`extra.reason: not_pending`). Every state route answers the full updated object, never a bare 204.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ForumCommentIdPath"
+      responses:
+        "200":
+          description: "The comment after approval."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumAdminComment" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ForumNotFound" }
+        "409": { $ref: "#/components/responses/ForumStateConflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/forum/comments/{id}/remove:
+    post:
+      tags: [forum]
+      operationId: removeForumComment
+      summary: Remove a comment (or reject a pending one)
+      description: |
+        Admin only (`admin` role, verified email; the Admin's session cookie of at most 24 h is accepted). Not version gated. `Cache-Control: no-store`. A staff write runs in one transaction with one `forum_moderation_actions` row (append-only, the member-facing log) and one `admin_audit` row (action `forum_action`, principal only, never text). A refusal changes nothing. Staff `reason` text is shown to the affected member verbatim (and is kept after account deletion); do not put internal notes in it.
+
+        From `pending` (a rejection: never shown, the member reads the reason in `standing`) or `visible` (a placeholder stays in the public thread) to `removed`. Reason required. Every open report of the comment becomes `actioned` in the same transaction. A comment in any other state is 409 `forum_state_conflict` (`extra.reason: not_visible` or `not_pending`). The member can appeal a removal. Every state route answers the full updated object, never a bare 204.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ForumCommentIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ForumReasonRequest" }
+      responses:
+        "200":
+          description: "The comment after removal."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumAdminComment" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ForumNotFound" }
+        "409": { $ref: "#/components/responses/ForumStateConflict" }
+        "413": { $ref: "#/components/responses/BodyRejected" }
+        "415": { $ref: "#/components/responses/BodyRejected" }
+        "422": { $ref: "#/components/responses/ForumReasonInvalid" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/forum/comments/{id}/restore:
+    post:
+      tags: [forum]
+      operationId: restoreForumComment
+      summary: Restore a removed comment
+      description: |
+        Admin only (`admin` role, verified email; the Admin's session cookie of at most 24 h is accepted). Not version gated. `Cache-Control: no-store`. A staff write runs in one transaction with one `forum_moderation_actions` row (append-only, the member-facing log) and one `admin_audit` row (action `forum_action`, principal only, never text). A refusal changes nothing. Staff `reason` text is shown to the affected member verbatim (and is kept after account deletion); do not put internal notes in it.
+
+        `removed` to `visible`. Reason required. A comment that was never shown gets its thread position now. A restore on a hidden topic leaves the comment absent from public reads (the topic is 404). A restored rejected comment does not make the member trusted. Not removed is 409 `forum_state_conflict` (`extra.reason: not_removed`). Every state route answers the full updated object, never a bare 204.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ForumCommentIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ForumReasonRequest" }
+      responses:
+        "200":
+          description: "The comment after the restore."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumAdminComment" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ForumNotFound" }
+        "409": { $ref: "#/components/responses/ForumStateConflict" }
+        "413": { $ref: "#/components/responses/BodyRejected" }
+        "415": { $ref: "#/components/responses/BodyRejected" }
+        "422": { $ref: "#/components/responses/ForumReasonInvalid" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/forum/reports:
+    get:
+      tags: [forum]
+      operationId: listForumReports
+      summary: The report queue, grouped by comment
+      description: |
+        Admin only (`admin` role, verified email; the Admin's session cookie of at most 24 h is accepted). Not version gated. `Cache-Control: no-store`. A staff write runs in one transaction with one `forum_moderation_actions` row (append-only, the member-facing log) and one `admin_audit` row (action `forum_action`, principal only, never text). A refusal changes nothing. Staff `reason` text is shown to the affected member verbatim (and is kept after account deletion); do not put internal notes in it.
+
+        One row per reported comment (`ForumReportGroup`): the comment, the topic, `reportCount`, the distinct reasons with counts and `firstReportedAt`; ordered by `firstReportedAt` then comment id. `status` defaults to `open`; `dismissed` and `actioned` show the decided groups. Reporter principals are not here: see `GET /v1/admin/forum/comments/{id}/reports`.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ForumLimit"
+        - $ref: "#/components/parameters/ForumCursor"
+        - { name: status, in: query, required: false, schema: { type: string, enum: [open, dismissed, actioned], default: open }, description: "Which reports to group." }
+        - { name: reason, in: query, required: false, schema: { $ref: "#/components/schemas/ForumReportReason" }, description: "Only reports with this reason." }
+        - { name: categoryId, in: query, required: false, schema: { type: integer, minimum: 1 }, description: "Only this category." }
+        - { name: topicId, in: query, required: false, schema: { type: integer, minimum: 1 }, description: "Only this topic." }
+      responses:
+        "200":
+          description: "A page of report groups."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumReportGroupPage" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/forum/comments/{id}/reports:
+    get:
+      tags: [forum]
+      operationId: listForumCommentReports
+      summary: The individual reports of one comment
+      description: |
+        Admin only (`admin` role, verified email; the Admin's session cookie of at most 24 h is accepted). Not version gated. `Cache-Control: no-store`. A staff write runs in one transaction with one `forum_moderation_actions` row (append-only, the member-facing log) and one `admin_audit` row (action `forum_action`, principal only, never text). A refusal changes nothing. Staff `reason` text is shown to the affected member verbatim (and is kept after account deletion); do not put internal notes in it.
+
+        Every report of the comment, newest first, with the reporter (principal and Callsign; null when the reporter's account was deleted). Staff only. No paging: one report per member per comment.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ForumCommentIdPath"
+      responses:
+        "200":
+          description: "The reports."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumCommentReportList" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ForumNotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/forum/comments/{id}/reports/dismiss:
+    post:
+      tags: [forum]
+      operationId: dismissForumReports
+      summary: Dismiss every open report of a comment
+      description: |
+        Admin only (`admin` role, verified email; the Admin's session cookie of at most 24 h is accepted). Not version gated. `Cache-Control: no-store`. A staff write runs in one transaction with one `forum_moderation_actions` row (append-only, the member-facing log) and one `admin_audit` row (action `forum_action`, principal only, never text). A refusal changes nothing. Staff `reason` text is shown to the affected member verbatim (and is kept after account deletion); do not put internal notes in it.
+
+        Reason required. Every open report of the comment becomes `dismissed` with this reason (one `report_dismiss` action row per call, listing the report ids). No open report is 409 `forum_state_conflict` (`extra.reason: already_decided`). Answers the report group with `status: dismissed`.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ForumCommentIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ForumReasonRequest" }
+      responses:
+        "200":
+          description: "The dismissed group."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumReportGroup" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ForumNotFound" }
+        "409": { $ref: "#/components/responses/ForumStateConflict" }
+        "413": { $ref: "#/components/responses/BodyRejected" }
+        "415": { $ref: "#/components/responses/BodyRejected" }
+        "422": { $ref: "#/components/responses/ForumReasonInvalid" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/forum/members/{principal}:
+    get:
+      tags: [forum]
+      operationId: getForumMember
+      summary: A member's forum record
+      description: |
+        Admin only (`admin` role, verified email; the Admin's session cookie of at most 24 h is accepted). Not version gated. `Cache-Control: no-store`. A staff write runs in one transaction with one `forum_moderation_actions` row (append-only, the member-facing log) and one `admin_audit` row (action `forum_action`, principal only, never text). A refusal changes nothing. Staff `reason` text is shown to the affected member verbatim (and is kept after account deletion); do not put internal notes in it.
+
+        The Callsign, the standing, every sanction (newest first), the last 20 comments with their state, and the member's appeals. Find a member by Callsign with `GET /v1/admin/players`. A principal with no forum record answers an empty record (200), not 404.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/AccountPrincipal"
+      responses:
+        "200":
+          description: "The record."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumAdminMember" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/forum/members/{principal}/suspend:
+    post:
+      tags: [forum]
+      operationId: suspendForumMember
+      summary: Suspend a member until a date
+      description: |
+        Admin only (`admin` role, verified email; the Admin's session cookie of at most 24 h is accepted). Not version gated. `Cache-Control: no-store`. A staff write runs in one transaction with one `forum_moderation_actions` row (append-only, the member-facing log) and one `admin_audit` row (action `forum_action`, principal only, never text). A refusal changes nothing. Staff `reason` text is shown to the affected member verbatim (and is kept after account deletion); do not put internal notes in it.
+
+        Blocks posting, liking and reporting until `endsAt` (an ISO-8601 time with an offset, in the future); existing comments stay. It ends by itself (read at request time, no job) or by a lift. Reason required. Another running (unlifted, unexpired) suspension is 409 `forum_state_conflict` (`extra.reason: sanction_exists`); a ban over a suspension is allowed. A principal with no `players` row can be sanctioned. All sanction writes are serialised per member. Every state route answers the full updated object, never a bare 204.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/AccountPrincipal"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ForumSuspendRequest" }
+      responses:
+        "201":
+          description: "The sanction."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumAdminSanction" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/ForumStateConflict" }
+        "413": { $ref: "#/components/responses/BodyRejected" }
+        "415": { $ref: "#/components/responses/BodyRejected" }
+        "422":
+          description: "`end_date_required`: `endsAt` is missing. `end_date_not_future`: `endsAt` is not after now. `reason_required`: blank or missing `reason`. `reason_invalid`: over 500 code points."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [end_date_required, end_date_not_future, reason_required, reason_invalid]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/forum/members/{principal}/ban:
+    post:
+      tags: [forum]
+      operationId: banForumMember
+      summary: Ban a member
+      description: |
+        Admin only (`admin` role, verified email; the Admin's session cookie of at most 24 h is accepted). Not version gated. `Cache-Control: no-store`. A staff write runs in one transaction with one `forum_moderation_actions` row (append-only, the member-facing log) and one `admin_audit` row (action `forum_action`, principal only, never text). A refusal changes nothing. Staff `reason` text is shown to the affected member verbatim (and is kept after account deletion); do not put internal notes in it.
+
+        Blocks posting, liking and reporting with no end; it ends only by a lift or an accepted appeal, and it survives the member deleting their account. Reason required. A second unlifted ban is 409 `forum_state_conflict` (`extra.reason: sanction_exists`). A ban over a suspension wins. Every state route answers the full updated object, never a bare 204.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/AccountPrincipal"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ForumReasonRequest" }
+      responses:
+        "201":
+          description: "The sanction."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumAdminSanction" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/ForumStateConflict" }
+        "413": { $ref: "#/components/responses/BodyRejected" }
+        "415": { $ref: "#/components/responses/BodyRejected" }
+        "422": { $ref: "#/components/responses/ForumReasonInvalid" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/forum/sanctions/{id}/lift:
+    post:
+      tags: [forum]
+      operationId: liftForumSanction
+      summary: Lift a sanction
+      description: |
+        Admin only (`admin` role, verified email; the Admin's session cookie of at most 24 h is accepted). Not version gated. `Cache-Control: no-store`. A staff write runs in one transaction with one `forum_moderation_actions` row (append-only, the member-facing log) and one `admin_audit` row (action `forum_action`, principal only, never text). A refusal changes nothing. Staff `reason` text is shown to the affected member verbatim (and is kept after account deletion); do not put internal notes in it.
+
+        Reason required. Lifts an unlifted sanction that has not expired. Already lifted or expired is 409 `forum_state_conflict` (`extra.reason: not_active`). Every state route answers the full updated object, never a bare 204.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ForumSanctionIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ForumReasonRequest" }
+      responses:
+        "200":
+          description: "The sanction after the lift."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumAdminSanction" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ForumNotFound" }
+        "409": { $ref: "#/components/responses/ForumStateConflict" }
+        "413": { $ref: "#/components/responses/BodyRejected" }
+        "415": { $ref: "#/components/responses/BodyRejected" }
+        "422": { $ref: "#/components/responses/ForumReasonInvalid" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/forum/appeals:
+    get:
+      tags: [forum]
+      operationId: listForumAppeals
+      summary: Appeals, open first by default
+      description: |
+        Admin only (`admin` role, verified email; the Admin's session cookie of at most 24 h is accepted). Not version gated. `Cache-Control: no-store`. A staff write runs in one transaction with one `forum_moderation_actions` row (append-only, the member-facing log) and one `admin_audit` row (action `forum_action`, principal only, never text). A refusal changes nothing. Staff `reason` text is shown to the affected member verbatim (and is kept after account deletion); do not put internal notes in it.
+
+        `status` defaults to `open`. Each row carries the member, the appeal text, and the target (the sanction, or the removed comment with its removal reason). Ordered by id ascending.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ForumLimit"
+        - $ref: "#/components/parameters/ForumCursor"
+        - { name: status, in: query, required: false, schema: { type: string, enum: [open, accepted, rejected], default: open }, description: "Which appeals." }
+      responses:
+        "200":
+          description: "A page of appeals."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumAppealPage" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/forum/appeals/{id}/decide:
+    post:
+      tags: [forum]
+      operationId: decideForumAppeal
+      summary: Accept or reject an appeal
+      description: |
+        Admin only (`admin` role, verified email; the Admin's session cookie of at most 24 h is accepted). Not version gated. `Cache-Control: no-store`. A staff write runs in one transaction with one `forum_moderation_actions` row (append-only, the member-facing log) and one `admin_audit` row (action `forum_action`, principal only, never text). A refusal changes nothing. Staff `reason` text is shown to the affected member verbatim (and is kept after account deletion); do not put internal notes in it.
+
+        Decided once. **Accept** on a sanction lifts it (`lift_reason` = the decision reason); on a removal it restores the comment, both in the same transaction. **Reject** changes nothing else and is final (one appeal per target). A target that stopped qualifying (suspension expired, ban lifted, comment already restored) is decided with no side effect. Reason required. An appeal already decided is 409 `forum_state_conflict` (`extra.reason: already_decided`). Every state route answers the full updated object, never a bare 204.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ForumAppealIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ForumDecideRequest" }
+      responses:
+        "200":
+          description: "The appeal after the decision."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumAdminAppeal" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/ForumNotFound" }
+        "409": { $ref: "#/components/responses/ForumStateConflict" }
+        "413": { $ref: "#/components/responses/BodyRejected" }
+        "415": { $ref: "#/components/responses/BodyRejected" }
+        "422": { $ref: "#/components/responses/ForumReasonInvalid" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/forum/actions:
+    get:
+      tags: [forum]
+      operationId: listForumActions
+      summary: The moderation action log, newest first
+      description: |
+        Admin only (`admin` role, verified email; the Admin's session cookie of at most 24 h is accepted). Not version gated. `Cache-Control: no-store`. A staff write runs in one transaction with one `forum_moderation_actions` row (append-only, the member-facing log) and one `admin_audit` row (action `forum_action`, principal only, never text). A refusal changes nothing. Staff `reason` text is shown to the affected member verbatim (and is kept after account deletion); do not put internal notes in it.
+
+        The append-only log of staff actions (and system actions by `system:forum`, such as the dismissal when an author deletes a reported comment). Ids and counts only, never comment text. Newest first; paged by id.
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ForumLimit"
+        - $ref: "#/components/parameters/ForumCursor"
+        - { name: member, in: query, required: false, schema: { type: string, minLength: 1, maxLength: 256 }, description: "The affected member's principal." }
+        - { name: kind, in: query, required: false, schema: { $ref: "#/components/schemas/ForumActionKind" }, description: "Only this kind." }
+        - { name: actor, in: query, required: false, schema: { type: string, minLength: 1, maxLength: 256 }, description: "The acting principal or `system:forum`." }
+        - { name: commentId, in: query, required: false, schema: { type: integer, minimum: 1 }, description: "Only actions on this comment." }
+      responses:
+        "200":
+          description: "A page of actions."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForumActionPage" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
 
 components:
   securitySchemes:
@@ -6485,6 +7852,90 @@ components:
       description: The `ETag` of a copy the app already holds (a list, a weak `W/` tag or `*` also work); an unchanged resource is 304.
       schema: { type: string }
 
+    ForumCategorySlug:
+      name: c
+      in: path
+      required: true
+      description: "A category slug, e.g. `aircraft-identification`. Malformed is 400 `invalid_request`, unknown is 404 `not_found`."
+      schema: { $ref: "#/components/schemas/ForumSlug" }
+
+    ForumTopicSlug:
+      name: t
+      in: path
+      required: true
+      description: "A topic slug (unique within its category, never changes). Malformed is 400 `invalid_request`; unknown or hidden is 404 `not_found`."
+      schema: { $ref: "#/components/schemas/ForumSlug" }
+
+    ForumTopicIdMember:
+      name: topicId
+      in: path
+      required: true
+      description: "A topic id (JSON integer). Malformed is 400 `invalid_request`; unknown or hidden is 404 `not_found`."
+      schema: { $ref: "#/components/schemas/ForumId" }
+
+    ForumCommentIdMember:
+      name: commentId
+      in: path
+      required: true
+      description: "A comment id (JSON integer). Malformed is 400 `invalid_request`. Unknown (or not this member's, or not in a state the action allows) is 404 `not_found`: a member never learns other ids."
+      schema: { $ref: "#/components/schemas/ForumId" }
+
+    ForumCategoryIdPath:
+      name: id
+      in: path
+      required: true
+      description: "A category id. Malformed is 400 `invalid_request`, unknown is 404 `not_found`."
+      schema: { $ref: "#/components/schemas/ForumId" }
+
+    ForumTopicIdPath:
+      name: id
+      in: path
+      required: true
+      description: "A topic id (hidden ones included). Malformed is 400 `invalid_request`, unknown is 404 `not_found`."
+      schema: { $ref: "#/components/schemas/ForumId" }
+
+    ForumCommentIdPath:
+      name: id
+      in: path
+      required: true
+      description: "A comment id, in any state. Malformed is 400 `invalid_request`, unknown is 404 `not_found`."
+      schema: { $ref: "#/components/schemas/ForumId" }
+
+    ForumSanctionIdPath:
+      name: id
+      in: path
+      required: true
+      description: "A sanction id. Malformed is 400 `invalid_request`, unknown is 404 `not_found`."
+      schema: { $ref: "#/components/schemas/ForumId" }
+
+    ForumAppealIdPath:
+      name: id
+      in: path
+      required: true
+      description: "An appeal id. Malformed is 400 `invalid_request`, unknown is 404 `not_found`."
+      schema: { $ref: "#/components/schemas/ForumId" }
+
+    ForumLimit:
+      name: limit
+      in: query
+      required: false
+      description: "Page size, 1 to 50 (default 20)."
+      schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+
+    ForumCursor:
+      name: cursor
+      in: query
+      required: false
+      description: "A `nextCursor` (or `prevCursor`) from an earlier page; nothing else. Anything this API did not issue is 400."
+      schema: { type: string, minLength: 1, maxLength: 512, pattern: "^[A-Za-z0-9_-]+$" }
+
+    ForumAround:
+      name: around
+      in: query
+      required: false
+      description: "A comment id: return the page that contains it (permalink). Not with `cursor` (400). A comment not in the public thread of this topic is 404 `not_found`."
+      schema: { $ref: "#/components/schemas/ForumId" }
+
   headers:
     XRequestId:
       description: Request correlation id. Quote it in bug reports. Also echoed as `error.requestId` on errors.
@@ -6513,6 +7964,16 @@ components:
     ETag:
       description: "A strong entity tag (quoted): the manifest `version`, a document's `sha256` or a Logbook tag (`lb-` and 32 hex)."
       schema: { type: string, pattern: '^"[A-Za-z0-9._:+-]{1,80}"$' }
+
+    ForumListCache:
+      description: Public forum categories, topics and one topic (0.53.0). Always `public, max-age=60, stale-while-revalidate=300`.
+      schema: { type: string, const: "public, max-age=60, stale-while-revalidate=300" }
+    ForumCommentsCache:
+      description: Public forum comments (0.53.0). Always `public, max-age=30, stale-while-revalidate=60`.
+      schema: { type: string, const: "public, max-age=30, stale-while-revalidate=60" }
+    ForumNotFoundCache:
+      description: A 404 on a public forum read (0.53.0). Always `public, max-age=30`.
+      schema: { type: string, const: "public, max-age=30" }
 
   responses:
     InvalidRequest:
@@ -6811,6 +8272,108 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
 
+    ForumPublicNotFound:
+      description: |
+        `not_found`: unknown category or topic, a hidden topic, or an `around` comment that is not in the public thread. Sent with `Cache-Control: public, max-age=30`.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+        Cache-Control: { $ref: "#/components/headers/ForumNotFoundCache" }
+      x-error-codes: [not_found]
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    ForumNotFound:
+      description: |
+        `not_found`: an unknown id, or a target the caller may not see (a member never learns other ids). Nothing was written.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+        Cache-Control: { $ref: "#/components/headers/NoStore" }
+      x-error-codes: [not_found]
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    ForumAccountForbidden:
+      description: |
+        `account_required`: a Firebase Anonymous guest (link an account and retry). `forbidden`: the shared demo account (view only). Nothing was written.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+        Cache-Control: { $ref: "#/components/headers/NoStore" }
+      x-error-codes: [account_required, forbidden]
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ForumError" }
+    ForumWriteForbidden:
+      description: |
+        Gate refusals of a forum write, in this order: `account_required` (guest), `forum_closed` (the launch switch is off; members only), `forbidden` (the shared demo account), `email_not_verified` (the token's email is not verified: force-refresh the ID token after verifying), `callsign_required` (no player row or no Callsign), `forum_banned`, `forum_suspended` (both carry `extra.sanction`). Nothing was written.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+        Cache-Control: { $ref: "#/components/headers/NoStore" }
+      x-error-codes: [account_required, forum_closed, forbidden, email_not_verified, callsign_required, forum_banned, forum_suspended]
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ForumError" }
+    ForumTextInvalid:
+      description: |
+        `forum_text_invalid`: the text breaks a rule; `extra.rule` is `empty`, `too_long`, `bad_characters` or `invalid_unicode` and `extra.max` is the field's limit in code points after NFC. Nothing was written and no rate-limit unit was used.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+        Cache-Control: { $ref: "#/components/headers/NoStore" }
+      x-error-codes: [forum_text_invalid]
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ForumError" }
+    ForumReasonInvalid:
+      description: |
+        `reason_required`: the moderation `reason` is missing or blank. `reason_invalid`: over 500 code points after trim. Nothing was written.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+        Cache-Control: { $ref: "#/components/headers/NoStore" }
+      x-error-codes: [reason_required, reason_invalid]
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    ForumStaffInvalid:
+      description: |
+        `forum_text_invalid` (a title, body or name breaks a text rule; `extra.rule`, `extra.max`), `reason_required`, `reason_invalid`. Nothing was written.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+        Cache-Control: { $ref: "#/components/headers/NoStore" }
+      x-error-codes: [forum_text_invalid, reason_required, reason_invalid]
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ForumError" }
+    ForumStateConflict:
+      description: |
+        `forum_state_conflict`: the target is not in a state the action starts from. `extra.reason` says why (closed list `ForumStateConflictReason`). Nothing was written.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+        Cache-Control: { $ref: "#/components/headers/NoStore" }
+      x-error-codes: [forum_state_conflict]
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ForumError" }
+    ForumEditConflict:
+      description: |
+        `version_conflict`: `updatedAt` is not the current value (someone edited since you read it; reload and redo), or the slug already exists. Nothing was written.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+        Cache-Control: { $ref: "#/components/headers/NoStore" }
+      x-error-codes: [version_conflict]
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    ForumRateLimited:
+      description: |
+        `rate_limited`: over the shared request limit, or a forum bucket (comments per hour and per day, reports per hour, likes per hour). `Retry-After` gives the seconds; a forum bucket also carries `extra.bucket` (`hour` or `day`) and `extra.retryAfterSeconds`. The unit is counted before the transaction.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+        Cache-Control: { $ref: "#/components/headers/NoStore" }
+        Retry-After: { $ref: "#/components/headers/RetryAfter" }
+      x-error-codes: [rate_limited]
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ForumError" }
+
   schemas:
     Rank:
       type: string
@@ -6917,6 +8480,15 @@ components:
                 - contact_invalid
                 - content_version_mismatch
                 - invalid_signature
+                - email_not_verified
+                - callsign_required
+                - forum_closed
+                - forum_suspended
+                - forum_banned
+                - topic_locked
+                - comment_pending
+                - forum_text_invalid
+                - forum_state_conflict
             message:
               type: string
               description: For logs, not for display or logic.
@@ -7023,7 +8595,7 @@ components:
         action:
           type: string
           description: One of the audit actions; the list is pinned to `ADMIN_AUDIT_ACTIONS` by a test.
-          enum: [content_import, content_publish, content_edit, content_retire, content_restore, role_request, role_approve, role_reject, role_grant, role_revoke, role_block, role_unblock, role_email_edit, media_upload, media_version, media_edit, media_publish, media_withdraw, content_media_link, media_rights, media_import, store_product_create, store_product_edit, store_product_retire, store_product_restore, editorial_create, editorial_save, content_prepare, release_create, release_activate, release_restore, media_review, role_self_activate, refresh_reuse, marketplace_import, marketplace_edit, rank_grant, pass_grant, store_refund]
+          enum: [content_import, content_publish, content_edit, content_retire, content_restore, role_request, role_approve, role_reject, role_grant, role_revoke, role_block, role_unblock, role_email_edit, media_upload, media_version, media_edit, media_publish, media_withdraw, content_media_link, media_rights, media_import, store_product_create, store_product_edit, store_product_retire, store_product_restore, editorial_create, editorial_save, content_prepare, release_create, release_activate, release_restore, media_review, role_self_activate, refresh_reuse, marketplace_import, marketplace_edit, rank_grant, pass_grant, store_refund, forum_action]
         actor: { type: string, description: "The stored actor string as-is: `firebase:<project>:<uid>`, `operator:<os user>`, `system:signup`, `system:self-serve-0031` or `system:admin-refresh` (the Admin's refresh store, action `refresh_reuse`, entity = the principal, detail `{ familyId }`). Never an email or a name." }
         detail:
           type: object
@@ -10217,3 +11789,605 @@ components:
           type: array
           maxItems: 100
           items: { $ref: "#/components/schemas/PublicFeature" }
+    ForumId:
+      type: integer
+      minimum: 1
+      description: "A forum id. A JSON integer (safe below 2^53), never a string."
+    ForumSlug:
+      type: string
+      minLength: 3
+      maxLength: 60
+      pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+    ForumCommentState:
+      type: string
+      enum: [pending, visible, removed, deleted]
+    ForumReportReason:
+      type: string
+      description: "PROVISIONAL wording: our own set (user ruling 2026-12-10), not client copy; Josh may rename or add. The website maps each value to a label."
+      enum: [spam, abuse, off_topic, inappropriate, other]
+    ForumSanctionKind:
+      type: string
+      enum: [suspension, ban]
+    ForumBlockedBy:
+      type: [string, "null"]
+      description: "The first reason a member cannot post, like or report now, in the gate order; null when they can."
+      enum: [closed, demo, email_not_verified, callsign_required, suspended, banned, null]
+    ForumStateConflictReason:
+      type: string
+      description: "Closed list; accompanies every `forum_state_conflict` as `extra.reason`."
+      enum: [not_pending, not_visible, not_removed, already_decided, own_comment, already_appealed, not_appealable, sanction_exists, not_active, removed_cannot_delete]
+    ForumTextRule:
+      type: string
+      enum: [empty, too_long, bad_characters, invalid_unicode]
+    ForumActionKind:
+      type: string
+      enum: [category_create, category_edit, topic_create, topic_edit, topic_hide, topic_unhide, topic_lock, topic_unlock, comment_approve, comment_remove, comment_restore, report_dismiss, sanction_suspend, sanction_ban, sanction_lift, appeal_accept, appeal_reject]
+    ForumSanction:
+      type: object
+      additionalProperties: false
+      required: [id, kind, reason, startsAt, endsAt]
+      description: "The sanction as a member sees it (also `extra.sanction` on 403 `forum_suspended` and `forum_banned`). The `reason` is the staff-written text for the member."
+      properties:
+        id: { $ref: "#/components/schemas/ForumId" }
+        kind: { $ref: "#/components/schemas/ForumSanctionKind" }
+        reason: { type: string }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: [string, "null"], format: date-time, description: "Null for a ban." }
+    ForumErrorExtra:
+      type: object
+      additionalProperties: false
+      description: |
+        Extra fields of a forum error. Only the listed fields exist, each only on the codes named: `reason` on `forum_state_conflict`; `sanction` on
+        `forum_suspended` and `forum_banned`; `rule` and `max` on `forum_text_invalid`; `bucket` and `retryAfterSeconds` on a forum 429.
+      properties:
+        reason: { $ref: "#/components/schemas/ForumStateConflictReason" }
+        sanction: { $ref: "#/components/schemas/ForumSanction" }
+        rule: { $ref: "#/components/schemas/ForumTextRule" }
+        max: { type: integer, minimum: 1, description: "The field's limit, in code points after NFC." }
+        bucket: { type: string, enum: [hour, day] }
+        retryAfterSeconds: { type: integer, minimum: 0 }
+    ForumError:
+      type: object
+      additionalProperties: false
+      required: [error]
+      description: |
+        The error body of the forum routes: the usual `error` plus an optional sibling object `extra` (read `body.extra.reason`, `body.extra.sanction`;
+        it is a sibling of `error`, not inside it). Switch on `error.code`, then on `extra` fields.
+      properties:
+        extra: { $ref: "#/components/schemas/ForumErrorExtra" }
+        error: { $ref: "#/components/schemas/Error/properties/error" }
+
+    ForumCategory:
+      type: object
+      additionalProperties: false
+      required: [id, slug, name, position, topicCount, lastActivityAt]
+      properties:
+        id: { $ref: "#/components/schemas/ForumId" }
+        slug: { $ref: "#/components/schemas/ForumSlug" }
+        name: { type: string }
+        position: { type: integer }
+        topicCount: { type: integer, minimum: 0, description: "Published topics only." }
+        lastActivityAt: { type: [string, "null"], format: date-time, description: "Latest activity of a published topic; null when there is none." }
+    ForumCategoryList:
+      type: object
+      additionalProperties: false
+      required: [participationOpen, categories]
+      properties:
+        participationOpen: { type: boolean, description: "The launch switch as the server reads it now (`FORUM_PARTICIPATION`). `forum_closed` on a write is authoritative over a cached value." }
+        categories: { type: array, items: { $ref: "#/components/schemas/ForumCategory" } }
+    ForumTopic:
+      type: object
+      additionalProperties: false
+      required: [id, slug, categorySlug, title, locked, commentCount, lastActivityAt, createdAt]
+      properties:
+        id: { $ref: "#/components/schemas/ForumId" }
+        slug: { $ref: "#/components/schemas/ForumSlug" }
+        categorySlug: { $ref: "#/components/schemas/ForumSlug" }
+        title: { type: string, maxLength: 120, description: "Plain text, 3 to 120 code points after NFC." }
+        locked: { type: boolean }
+        commentCount: { type: integer, minimum: 0, description: "Visible comments only (pending and removed placeholders are not counted)." }
+        lastActivityAt: { type: string, format: date-time, description: "Orders the list; can read later than the newest visible comment after an account erasure." }
+        createdAt: { type: string, format: date-time }
+    ForumTopicDetail:
+      type: object
+      additionalProperties: false
+      required: [id, slug, categorySlug, title, body, locked, commentCount, lastActivityAt, createdAt, participationOpen]
+      properties:
+        id: { $ref: "#/components/schemas/ForumId" }
+        slug: { $ref: "#/components/schemas/ForumSlug" }
+        categorySlug: { $ref: "#/components/schemas/ForumSlug" }
+        title: { type: string, maxLength: 120 }
+        body: { type: string, maxLength: 20000, description: "The admin text. Plain text, 1 to 20,000 code points after NFC." }
+        locked: { type: boolean }
+        commentCount: { type: integer, minimum: 0 }
+        lastActivityAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        participationOpen: { type: boolean }
+    ForumTopicPage:
+      type: object
+      additionalProperties: false
+      required: [topics, nextCursor]
+      properties:
+        topics: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/ForumTopic" } }
+        nextCursor: { type: [string, "null"] }
+    ForumComment:
+      type: object
+      additionalProperties: false
+      required: [id, state, body, callsign, publishedAt, likeCount]
+      description: "A comment as the public or its author sees it. Only the Callsign identifies the author: never a principal, email or account id."
+      properties:
+        id: { $ref: "#/components/schemas/ForumId" }
+        state: { type: string, enum: [visible, pending], description: "`pending` is shown to its author only (viewer and standing reads, and the 201 of a first post)." }
+        body: { type: string, maxLength: 2000, description: "Plain text; paragraphs on blank lines; render as text, never as HTML or Markdown." }
+        callsign: { type: string, description: "The author's Callsign, joined live on every read." }
+        publishedAt: { type: [string, "null"], format: date-time, description: "When it became visible; null while pending." }
+        likeCount: { type: integer, minimum: 0 }
+    ForumCommentPlaceholder:
+      type: object
+      additionalProperties: false
+      required: [id, state, publishedAt]
+      description: "A comment an admin removed after it was shown. No text, author or reason; it keeps the thread and its anchors intact. Not counted anywhere."
+      properties:
+        id: { $ref: "#/components/schemas/ForumId" }
+        state: { type: string, const: removed }
+        publishedAt: { type: string, format: date-time, description: "When the comment first became visible." }
+    ForumCommentPage:
+      type: object
+      additionalProperties: false
+      required: [comments, nextCursor, prevCursor]
+      properties:
+        comments:
+          type: array
+          maxItems: 50
+          items:
+            oneOf:
+              - { $ref: "#/components/schemas/ForumComment" }
+              - { $ref: "#/components/schemas/ForumCommentPlaceholder" }
+        nextCursor: { type: [string, "null"] }
+        prevCursor: { type: [string, "null"], description: "With `around` only: the cursor of the page before this one; null when there is none or `around` was not used." }
+    ForumCommentCreated:
+      type: object
+      additionalProperties: false
+      required: [comment]
+      properties:
+        comment: { $ref: "#/components/schemas/ForumComment" }
+    ForumLikeState:
+      type: object
+      additionalProperties: false
+      required: [liked, likeCount]
+      properties:
+        liked: { type: boolean }
+        likeCount: { type: integer, minimum: 0 }
+    ForumReportReceipt:
+      type: object
+      additionalProperties: false
+      required: [id, commentId, reason, note, createdAt]
+      properties:
+        id: { $ref: "#/components/schemas/ForumId" }
+        commentId: { $ref: "#/components/schemas/ForumId" }
+        reason: { $ref: "#/components/schemas/ForumReportReason" }
+        note: { type: [string, "null"] }
+        createdAt: { type: string, format: date-time }
+    ForumAppeal:
+      type: object
+      additionalProperties: false
+      required: [id, target, targetId, status, createdAt, decidedAt, decisionReason]
+      properties:
+        id: { $ref: "#/components/schemas/ForumId" }
+        target: { type: string, enum: [sanction, removal] }
+        targetId: { $ref: "#/components/schemas/ForumId" }
+        status: { type: string, enum: [open, accepted, rejected] }
+        createdAt: { type: string, format: date-time }
+        decidedAt: { type: [string, "null"], format: date-time }
+        decisionReason: { type: [string, "null"], description: "The staff-written reason, shown to the member." }
+    ForumStandingSanction:
+      type: object
+      additionalProperties: false
+      required: [id, kind, reason, startsAt, endsAt, appeal]
+      properties:
+        id: { $ref: "#/components/schemas/ForumId" }
+        kind: { $ref: "#/components/schemas/ForumSanctionKind" }
+        reason: { type: string }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: [string, "null"], format: date-time }
+        appeal: { oneOf: [{ $ref: "#/components/schemas/ForumAppeal" }, { type: "null" }] }
+    ForumRemovedComment:
+      type: object
+      additionalProperties: false
+      required: [id, topicId, topicSlug, categorySlug, removedAt, reason, appeal]
+      properties:
+        id: { $ref: "#/components/schemas/ForumId" }
+        topicId: { $ref: "#/components/schemas/ForumId" }
+        topicSlug: { $ref: "#/components/schemas/ForumSlug" }
+        categorySlug: { $ref: "#/components/schemas/ForumSlug" }
+        removedAt: { type: string, format: date-time }
+        reason: { type: string, description: "The staff-written removal reason." }
+        appeal: { oneOf: [{ $ref: "#/components/schemas/ForumAppeal" }, { type: "null" }] }
+    ForumStanding:
+      type: object
+      additionalProperties: false
+      required: [participationOpen, emailVerified, callsign, canParticipate, blockedBy, commentsNeedApproval, sanction, pendingComment, removedComments, appeals]
+      properties:
+        participationOpen: { type: boolean }
+        emailVerified: { type: boolean }
+        callsign: { type: [string, "null"] }
+        canParticipate: { type: boolean }
+        blockedBy: { $ref: "#/components/schemas/ForumBlockedBy" }
+        commentsNeedApproval: { type: boolean, description: "True while the member has no admin-approved comment yet (their next post will wait)." }
+        sanction: { oneOf: [{ $ref: "#/components/schemas/ForumStandingSanction" }, { type: "null" }] }
+        pendingComment: { oneOf: [{ $ref: "#/components/schemas/ForumComment" }, { type: "null" }], description: "The member's waiting comment on any topic." }
+        removedComments: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/ForumRemovedComment" } }
+        appeals: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/ForumAppeal" } }
+    ForumViewer:
+      type: object
+      additionalProperties: false
+      required: [topicId, participationOpen, canParticipate, blockedBy, commentsNeedApproval, pending, recent, mine, liked, truncated]
+      properties:
+        topicId: { $ref: "#/components/schemas/ForumId" }
+        participationOpen: { type: boolean }
+        canParticipate: { type: boolean }
+        blockedBy: { $ref: "#/components/schemas/ForumBlockedBy" }
+        commentsNeedApproval: { type: boolean }
+        pending: { oneOf: [{ $ref: "#/components/schemas/ForumComment" }, { type: "null" }], description: "The member's waiting comment, only when it is on this topic." }
+        recent: { type: array, items: { $ref: "#/components/schemas/ForumComment" }, description: "The member's own visible comments on this topic from the last 10 minutes." }
+        mine: { type: array, items: { $ref: "#/components/schemas/ForumId" } }
+        liked: { type: array, items: { $ref: "#/components/schemas/ForumId" } }
+        truncated: { type: boolean, description: "True when `commentIds` was not sent and more than the newest 200 comments exist." }
+
+    ForumCommentRequest:
+      type: object
+      additionalProperties: false
+      required: [body]
+      description: "Strict. An empty, too long or otherwise bad text is 422 `forum_text_invalid`, not 400."
+      properties:
+        body: { type: string, maxLength: 2000, description: "Plain text, 1 to 2,000 code points after NFC." }
+    ForumReportRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { $ref: "#/components/schemas/ForumReportReason" }
+        note: { type: string, maxLength: 500, description: "Optional plain text, 0 to 500 code points after NFC." }
+    ForumAppealBySanction:
+      type: object
+      additionalProperties: false
+      required: [sanctionId, body]
+      properties:
+        sanctionId: { $ref: "#/components/schemas/ForumId" }
+        body: { type: string, maxLength: 1000, description: "Plain text, 1 to 1,000 code points after NFC." }
+    ForumAppealByComment:
+      type: object
+      additionalProperties: false
+      required: [commentId, body]
+      properties:
+        commentId: { $ref: "#/components/schemas/ForumId" }
+        body: { type: string, maxLength: 1000, description: "Plain text, 1 to 1,000 code points after NFC." }
+    ForumAppealRequest:
+      description: "Exactly one of `sanctionId` or `commentId`, plus `body`. Both, or neither, is 400."
+      oneOf:
+        - { $ref: "#/components/schemas/ForumAppealBySanction" }
+        - { $ref: "#/components/schemas/ForumAppealByComment" }
+
+    ForumReasonRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      description: "Strict. A missing or blank `reason` is 422 `reason_required` and one over 500 code points is 422 `reason_invalid` (not 400)."
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500, description: "Why, written for the affected member (they read it). Trimmed, 1 to 500 code points." }
+    ForumSuspendRequest:
+      type: object
+      additionalProperties: false
+      required: [endsAt, reason]
+      description: "Strict. A malformed `endsAt` is 400; a missing one is 422 `end_date_required`, a past one 422 `end_date_not_future`."
+      properties:
+        endsAt: { type: string, format: date-time, description: "ISO-8601 with an offset (`Z` or `+hh:mm`), after now." }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    ForumDecideRequest:
+      type: object
+      additionalProperties: false
+      required: [decision, reason]
+      properties:
+        decision: { type: string, enum: [accept, reject] }
+        reason: { type: string, minLength: 1, maxLength: 500, description: "Shown to the member." }
+    ForumCategoryCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [slug, name]
+      properties:
+        slug: { $ref: "#/components/schemas/ForumSlug" }
+        name: { type: string, maxLength: 80, description: "Plain text, 1 to 80 code points after NFC." }
+        position: { type: integer, minimum: 0, maximum: 10000, description: "Optional on create (omitted: after the last category)." }
+    ForumCategoryEditRequest:
+      type: object
+      additionalProperties: false
+      required: [updatedAt]
+      description: "At least one of `name` and `position` besides `updatedAt`, else 400."
+      properties:
+        updatedAt: { type: string, format: date-time, description: "The `updatedAt` you loaded; a stale one is 409 `version_conflict`." }
+        name: { type: string, maxLength: 80 }
+        position: { type: integer, minimum: 0, maximum: 10000 }
+    ForumTopicCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [categoryId, slug, title, body]
+      properties:
+        categoryId: { $ref: "#/components/schemas/ForumId" }
+        slug: { $ref: "#/components/schemas/ForumSlug" }
+        title: { type: string, maxLength: 120, description: "Plain text, 3 to 120 code points after NFC." }
+        body: { type: string, maxLength: 20000, description: "Plain text, 1 to 20,000 code points after NFC." }
+    ForumTopicEditRequest:
+      type: object
+      additionalProperties: false
+      required: [updatedAt]
+      description: "At least one of `title` and `body` besides `updatedAt`, else 400."
+      properties:
+        updatedAt: { type: string, format: date-time }
+        title: { type: string, maxLength: 120 }
+        body: { type: string, maxLength: 20000 }
+
+    ForumAdminAuthor:
+      type: object
+      additionalProperties: false
+      required: [principal, callsign]
+      properties:
+        principal: { type: string, description: "`firebase:<projectId>:<uid>`. Staff only." }
+        callsign: { type: [string, "null"] }
+    ForumAdminCategory:
+      type: object
+      additionalProperties: false
+      required: [id, slug, name, position, topicCount, lastActivityAt, createdAt, updatedAt]
+      properties:
+        id: { $ref: "#/components/schemas/ForumId" }
+        slug: { $ref: "#/components/schemas/ForumSlug" }
+        name: { type: string }
+        position: { type: integer }
+        topicCount: { type: integer, minimum: 0, description: "Published topics." }
+        lastActivityAt: { type: [string, "null"], format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time, description: "The edit fence." }
+    ForumAdminCategoryList:
+      type: object
+      additionalProperties: false
+      required: [categories]
+      properties:
+        categories: { type: array, items: { $ref: "#/components/schemas/ForumAdminCategory" } }
+    ForumAdminTopic:
+      type: object
+      additionalProperties: false
+      required: [id, categoryId, categorySlug, slug, title, body, status, locked, lockedAt, lockedBy, commentCount, lastActivityAt, createdBy, createdAt, updatedAt]
+      properties:
+        id: { $ref: "#/components/schemas/ForumId" }
+        categoryId: { $ref: "#/components/schemas/ForumId" }
+        categorySlug: { $ref: "#/components/schemas/ForumSlug" }
+        slug: { $ref: "#/components/schemas/ForumSlug" }
+        title: { type: string }
+        body: { type: string }
+        status: { type: string, enum: [published, hidden] }
+        locked: { type: boolean }
+        lockedAt: { type: [string, "null"], format: date-time }
+        lockedBy: { type: [string, "null"] }
+        commentCount: { type: integer, minimum: 0, description: "Visible comments." }
+        lastActivityAt: { type: string, format: date-time }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time, description: "The edit fence; only edits change it (not lock, unlock, hide or unhide)." }
+    ForumAdminTopicPage:
+      type: object
+      additionalProperties: false
+      required: [topics, nextCursor]
+      properties:
+        topics: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/ForumAdminTopic" } }
+        nextCursor: { type: [string, "null"] }
+    ForumAdminTopicRef:
+      type: object
+      additionalProperties: false
+      required: [id, slug, title, status, locked, category]
+      properties:
+        id: { $ref: "#/components/schemas/ForumId" }
+        slug: { $ref: "#/components/schemas/ForumSlug" }
+        title: { type: string }
+        status: { type: string, enum: [published, hidden] }
+        locked: { type: boolean }
+        category:
+          type: object
+          additionalProperties: false
+          required: [id, slug, name]
+          properties:
+            id: { $ref: "#/components/schemas/ForumId" }
+            slug: { $ref: "#/components/schemas/ForumSlug" }
+            name: { type: string }
+    ForumAdminComment:
+      type: object
+      additionalProperties: false
+      required: [id, topicId, state, body, author, createdAt, visibleAt, approvedBy, approvedAt, removedBy, removedAt, removalReason, deletedAt, likeCount]
+      properties:
+        id: { $ref: "#/components/schemas/ForumId" }
+        topicId: { $ref: "#/components/schemas/ForumId" }
+        state: { $ref: "#/components/schemas/ForumCommentState" }
+        body: { type: string, description: "Empty when `state` is `deleted` (the text is wiped)." }
+        author: { $ref: "#/components/schemas/ForumAdminAuthor" }
+        createdAt: { type: string, format: date-time }
+        visibleAt: { type: [string, "null"], format: date-time }
+        approvedBy: { type: [string, "null"] }
+        approvedAt: { type: [string, "null"], format: date-time }
+        removedBy: { type: [string, "null"] }
+        removedAt: { type: [string, "null"], format: date-time }
+        removalReason: { type: [string, "null"] }
+        deletedAt: { type: [string, "null"], format: date-time }
+        likeCount: { type: integer, minimum: 0 }
+    ForumAdminCommentPage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/ForumAdminComment" } }
+        nextCursor: { type: [string, "null"] }
+    ForumAdminSanction:
+      type: object
+      additionalProperties: false
+      required: [id, memberId, kind, reason, startsAt, endsAt, status, issuedBy, liftedAt, liftedBy, liftReason]
+      properties:
+        id: { $ref: "#/components/schemas/ForumId" }
+        memberId: { type: string, description: "The sanctioned principal." }
+        kind: { $ref: "#/components/schemas/ForumSanctionKind" }
+        reason: { type: string }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: [string, "null"], format: date-time }
+        status: { type: string, enum: [active, expired, lifted], description: "Computed at read time from the database clock." }
+        issuedBy: { type: string }
+        liftedAt: { type: [string, "null"], format: date-time }
+        liftedBy: { type: [string, "null"] }
+        liftReason: { type: [string, "null"] }
+    ForumAdminSummary:
+      type: object
+      additionalProperties: false
+      required: [pendingComments, openReports, openAppeals]
+      properties:
+        pendingComments: { type: integer, minimum: 0 }
+        openReports: { type: integer, minimum: 0, description: "Reported comments with at least one open report." }
+        openAppeals: { type: integer, minimum: 0 }
+    ForumQueueRow:
+      type: object
+      additionalProperties: false
+      required: [id, topic, author, body, createdAt, memberHistory]
+      properties:
+        id: { $ref: "#/components/schemas/ForumId" }
+        topic: { $ref: "#/components/schemas/ForumAdminTopicRef" }
+        author: { $ref: "#/components/schemas/ForumAdminAuthor" }
+        body: { type: string }
+        createdAt: { type: string, format: date-time }
+        memberHistory:
+          type: object
+          additionalProperties: false
+          required: [approvedComments, removedComments, activeSanction]
+          properties:
+            approvedComments: { type: integer, minimum: 0 }
+            removedComments: { type: integer, minimum: 0 }
+            activeSanction: { oneOf: [{ $ref: "#/components/schemas/ForumSanction" }, { type: "null" }] }
+    ForumQueuePage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/ForumQueueRow" } }
+        nextCursor: { type: [string, "null"] }
+    ForumReportGroup:
+      type: object
+      additionalProperties: false
+      required: [status, comment, reportCount, reasons, firstReportedAt]
+      properties:
+        status: { type: string, enum: [open, dismissed, actioned], description: "The status this group lists." }
+        comment:
+          type: object
+          additionalProperties: false
+          required: [id, state, body, author, topic]
+          properties:
+            id: { $ref: "#/components/schemas/ForumId" }
+            state: { $ref: "#/components/schemas/ForumCommentState" }
+            body: { type: string }
+            author: { $ref: "#/components/schemas/ForumAdminAuthor" }
+            topic: { $ref: "#/components/schemas/ForumAdminTopicRef" }
+        reportCount: { type: integer, minimum: 1 }
+        reasons:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [reason, count]
+            properties:
+              reason: { $ref: "#/components/schemas/ForumReportReason" }
+              count: { type: integer, minimum: 1 }
+        firstReportedAt: { type: string, format: date-time }
+    ForumReportGroupPage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/ForumReportGroup" } }
+        nextCursor: { type: [string, "null"] }
+    ForumAdminReport:
+      type: object
+      additionalProperties: false
+      required: [id, reason, note, status, reporter, createdAt, decidedBy, decidedAt, decisionReason]
+      properties:
+        id: { $ref: "#/components/schemas/ForumId" }
+        reason: { $ref: "#/components/schemas/ForumReportReason" }
+        note: { type: [string, "null"] }
+        status: { type: string, enum: [open, dismissed, actioned] }
+        reporter: { oneOf: [{ $ref: "#/components/schemas/ForumAdminAuthor" }, { type: "null" }], description: "Null when the reporter deleted their account." }
+        createdAt: { type: string, format: date-time }
+        decidedBy: { type: [string, "null"], description: "A principal, or `system:forum` when the author deleted the comment." }
+        decidedAt: { type: [string, "null"], format: date-time }
+        decisionReason: { type: [string, "null"] }
+    ForumCommentReportList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/ForumAdminReport" } }
+    ForumAdminAppeal:
+      type: object
+      additionalProperties: false
+      required: [id, member, target, sanction, comment, body, erasedAt, status, createdAt, decidedBy, decidedAt, decisionReason]
+      properties:
+        id: { $ref: "#/components/schemas/ForumId" }
+        member: { $ref: "#/components/schemas/ForumAdminAuthor" }
+        target: { type: string, enum: [sanction, removal] }
+        sanction: { oneOf: [{ $ref: "#/components/schemas/ForumAdminSanction" }, { type: "null" }] }
+        comment: { oneOf: [{ $ref: "#/components/schemas/ForumAdminComment" }, { type: "null" }], description: "The removed comment (with its removal reason) for a removal appeal." }
+        body: { type: string, description: "Empty after the member deleted their account." }
+        erasedAt: { type: [string, "null"], format: date-time }
+        status: { type: string, enum: [open, accepted, rejected] }
+        createdAt: { type: string, format: date-time }
+        decidedBy: { type: [string, "null"] }
+        decidedAt: { type: [string, "null"], format: date-time }
+        decisionReason: { type: [string, "null"] }
+    ForumAppealPage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/ForumAdminAppeal" } }
+        nextCursor: { type: [string, "null"] }
+    ForumAdminMember:
+      type: object
+      additionalProperties: false
+      required: [principal, callsign, standing, sanctions, recentComments, appeals]
+      properties:
+        principal: { type: string }
+        callsign: { type: [string, "null"] }
+        standing:
+          type: object
+          additionalProperties: false
+          required: [status, sanction]
+          properties:
+            status: { type: string, enum: [ok, suspended, banned] }
+            sanction: { oneOf: [{ $ref: "#/components/schemas/ForumAdminSanction" }, { type: "null" }] }
+        sanctions: { type: array, items: { $ref: "#/components/schemas/ForumAdminSanction" }, description: "Newest first." }
+        recentComments: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/ForumAdminComment" } }
+        appeals: { type: array, items: { $ref: "#/components/schemas/ForumAdminAppeal" } }
+    ForumAction:
+      type: object
+      additionalProperties: false
+      required: [id, actor, kind, reason, memberId, commentId, topicId, sanctionId, appealId, reportId, detail, createdAt]
+      properties:
+        id: { $ref: "#/components/schemas/ForumId" }
+        actor: { type: string, description: "A principal, or `system:forum`." }
+        kind: { $ref: "#/components/schemas/ForumActionKind" }
+        reason: { type: [string, "null"] }
+        memberId: { type: [string, "null"] }
+        commentId: { oneOf: [{ $ref: "#/components/schemas/ForumId" }, { type: "null" }] }
+        topicId: { oneOf: [{ $ref: "#/components/schemas/ForumId" }, { type: "null" }] }
+        sanctionId: { oneOf: [{ $ref: "#/components/schemas/ForumId" }, { type: "null" }] }
+        appealId: { oneOf: [{ $ref: "#/components/schemas/ForumId" }, { type: "null" }] }
+        reportId: { oneOf: [{ $ref: "#/components/schemas/ForumId" }, { type: "null" }] }
+        detail: { type: object, description: "Ids and counts only (allowed keys are enforced by the database), never comment text." }
+        createdAt: { type: string, format: date-time }
+    ForumActionPage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/ForumAction" } }
+        nextCursor: { type: [string, "null"] }

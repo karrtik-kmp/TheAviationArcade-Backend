@@ -46,6 +46,7 @@ export default defineConfig({
       "test/contact.test.ts", "test/community.test.ts",
       "test/release-deck.test.ts", "test/release-content-version.test.ts", "test/trip-flights-wire.test.ts", "test/config-deal-releases.test.ts",
       "test/rounds-dealt-identity.test.ts", "test/manifest-delivery.test.ts", "test/player-search.test.ts", "test/dealt-picks.test.ts", "test/ad-rewards.test.ts",
+      "test/forum-text.test.ts", "test/forum-comment-state.test.ts", "test/forum-standing.test.ts", "test/forum-cursor.test.ts", "test/forum-config.test.ts",
     ],
   },
 });

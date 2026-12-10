@@ -19,6 +19,7 @@ import { EditorialModule } from "./content/editorial/editorial.module.js";
 import { MarketplaceModule } from "./marketplace/marketplace.module.js";
 import { MediaModule } from "./content/media/media.module.js";
 import { DatabaseModule } from "./database/database.module.js";
+import { ForumModule } from "./forum/forum.module.js";
 import { HealthModule } from "./health/health.module.js";
 import { PlatformModule } from "./platform/drain-state.js";
 import { ClientVersionGuard } from "./platform/client-version.js";
@@ -65,6 +66,7 @@ import { UgsModule } from "./ugs/ugs.module.js";
     EditorialModule,
     MarketplaceModule,
     ContactModule,
+    ForumModule,
     UgsModule,
     HealthModule,
   ],

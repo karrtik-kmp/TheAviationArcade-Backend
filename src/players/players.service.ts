@@ -5,6 +5,7 @@ import { PlayerBalance } from "../balance/player-balance.js";
 import { DatabaseService } from "../database/database.module.js";
 import { players } from "../db/schema.js";
 import type { PlayerRow } from "../db/schema.js";
+import { ForumErasure } from "../forum/forum-erasure.js";
 import { STARTER_HINTS } from "../rules/hints.js";
 import { certifiedRankFor, rankIndex } from "../rules/ranks.js";
 import type { Rank } from "../rules/ranks.js";
@@ -22,6 +23,7 @@ export class PlayersService {
     private readonly database: DatabaseService,
     private readonly balance: PlayerBalance,
     private readonly roles: RoleStore,
+    private readonly forumErasure: ForumErasure,
   ) {}
 
   async getPlayer(principal: string): Promise<PlayerRow | null> {
@@ -82,6 +84,8 @@ export class PlayersService {
   async deletePlayer(principal: string): Promise<boolean> {
     // The emails kept on role rows (a photographer request email, an admin typed email) go with the account; role rows and audit rows stay.
     await this.roles.clearEmails(principal);
+    // Forum appeals of a sanction outlive the player with their text blanked (docs/plans/community-forum.md G9); idempotent, before the erase.
+    await this.forumErasure.blankAppeals(principal);
     return this.balance.erase(principal);
   }
 }

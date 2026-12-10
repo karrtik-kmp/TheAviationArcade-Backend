@@ -65,6 +65,7 @@ describe("loadConfig", () => {
       contactTo: "atc@playairplanegames.com",
       contactPerIpPerHour: 5,
       contactGlobalPerHour: 200,
+      forum: { participationOpen: false, commentsPerHour: 6, commentsPerDay: 30, reportsPerHour: 20, likesPerHour: 300 },
     });
   });
 

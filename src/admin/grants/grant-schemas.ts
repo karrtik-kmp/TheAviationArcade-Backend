@@ -13,7 +13,7 @@ const rankShape = z.strictObject({ rank: z.enum(GRANTABLE_RANKS), reason: z.stri
 const passShape = z.strictObject({ endsAt: z.iso.datetime({ offset: true }).optional(), reason: z.string().optional() });
 
 /** Trimmed reason, 1-500 characters (code points, as Postgres `length`). Missing or blank is 422 reason_required; too long is 422 reason_invalid. */
-function reasonOf(raw: string | undefined): string {
+export function reasonOf(raw: string | undefined): string {
   const reason = raw?.trim() ?? "";
   if (reason === "") throw new ApiError(422, "reason_required", "A reason is required. Nothing was changed.");
   // Postgres text cannot hold NUL (22021 would be a 500), so refuse it here as an invalid reason.

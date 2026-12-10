@@ -272,6 +272,7 @@ describe("codes and audit actions", () => {
       "rank_grant",
       "pass_grant",
       "store_refund",
+      "forum_action",
     ]);
   });
 });

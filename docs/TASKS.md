@@ -660,7 +660,7 @@ are history.
 | SH-10 | Audit of every staff write | Done | `GET /v1/admin/audit` (5.S W4), audit rows per write |
 | SH-11 | Tables for products, partners, tiers, downloads, contact | Backlog (depends on OI-02 decided, OI-17, OI-18, OI-19) | The FAQ is no longer part of it: it is the `faq` content document (SH-15) |
 | SH-12 | Leaderboards | Decided (OI-16), later | |
-| SH-13 | Forum storage | Backlog | Phase 7 |
+| SH-13 | Forum storage | **Done (code) 2026-12-10, T43, API 0.53.0, migration 0047, plan [community-forum](plans/community-forum.md); not deployed, `FORUM_PARTICIPATION` stays `off`** | Storage (eight `forum_*` tables, four seeded categories), public reads, member writes and staff moderation routes, all in `src/forum`. The launch gate is the env switch, so members cannot post until the owner signs off. Website (WB-COM-01) and Admin (AD-COM-01) build against the vendored contract (brief `../docs/briefs/forum-contract-0.53.0.md`). Phase 7 |
 | SH-14 | Public Picture of the Day reads | **Done (local) 2026-12-08, API 0.41.0 / migration 0037; not deployed, plan [plane-of-the-day-gallery](plans/plane-of-the-day-gallery.md)** | Today's entry built; the archive with paging, search and a consented handle is Backlog. The plan adds the paged archive, search, by-id and the consent-gated handle to the public Plane of the Day reads. |
 | SH-15 | Site-only `faq` document: staff writes, public read, outside the game manifest | Done, on hosted dev | 6.9 (API 0.33.0, migration 0032). Stored in `content_documents` / `content_drafts`, left out of `GET /v1/content/manifest`. SRS says planned and queued behind the deploy; it is deployed to dev (0.33.0, then 0.34.0), not prod |
 | NFR-06 | Security rules; no secrets committed | Done (standing rule) | Principal from a verified token only, roles from `account_roles`, strict request schemas, `.env*` ignored except `.env.example` (CLAUDE.md). Rules, not a deliverable; reviewed per wave |
@@ -896,6 +896,46 @@ Open (perfect-trip-bonus): the "Flawless Dispatch" Logbook Endorsement is not in
 - Do guests (not signed in) get rewarded-ad hints? Built as no (user ruling 2026-12-09); confirm with the client.
 
 ## Verification log
+
+- 2026-12-10 (local, T43 community forum, plan [community-forum](plans/community-forum.md), API 0.53.0, migration 0047).
+  Full run from PowerShell:
+  - `npm run typecheck`: clean.
+  - `npm test`: 81 files, 1810/1810.
+  - `npm run db:generate`: "No schema changes".
+  - `npm run test:e2e`: 108 files, 2198/2198. Includes forum-public, forum-member, forum-races, forum-admin, migration-0047 and openapi parity.
+
+  Gate: senior-lead, backend-expert and frontend-expert approved with changes (G1-G14).
+  User answers 2026-12-10:
+  - U-1: keep sanction, action and audit rows after erasure.
+  - U-2: standing read only, no email.
+  - U-3: admins may post while closed.
+  - U-4: five provisional report reasons.
+
+  Code-reviewer: ship after fixes, and all were applied:
+  - approve locks the topic before the comment, with a race test;
+  - an appeal needs a player row;
+  - like and report 404 on hidden topics;
+  - report locks the comment FOR SHARE;
+  - U+061C refused.
+
+  Contract brief for Website/Admin: [forum-contract-0.53.0](briefs/forum-contract-0.53.0.md).
+
+  Not verified / known gaps:
+  - a signed-in walk on the local server;
+  - a shared-cache check of 304/404 Cache-Control;
+  - an appeal inserted between the erasure hook and the player delete keeps its body, a tiny window;
+  - the race tests can pass without hitting the interleaving.
+
+  `FORUM_PARTICIPATION` stays off; turning it on hosted needs user sign-off.
+- 2026-12-10 (live, T31 member hints, Unity Editor vs local Backend). uid t31n1796879670, Pass set by direct dev-DB write:
+  - Home load paid member_day_grant +1 (ref 2026-12-10);
+  - Trip 1 paid no trip_grant; Trip 2 paid trip_grant +1;
+  - hints 5->6->7, matching the client.
+
+  Earlier, uid t31m1796813844 on 0.51.0:
+  - the non-member daily hint paid [];
+  - the member paid;
+  - a same-day reload paid nothing.
 
 - 2026-12-10 (local, T32 rewarded-ad hint, plan [rewarded-ad-hint](plans/rewarded-ad-hint.md), API 0.52.0, migration 0046).
   Full run from PowerShell:

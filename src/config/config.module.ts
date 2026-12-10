@@ -132,6 +132,11 @@ export type AppConfig = {
   contactPerIpPerHour: number;
   /** Contact submissions counted across all visitors per hour. */
   contactGlobalPerHour: number;
+  /**
+   * Community forum (docs/plans/community-forum.md T43). `participationOpen` is FORUM_PARTICIPATION=on (default off): while off, members' comment, like
+   * and report routes answer 403 forum_closed (admins may still post); the other values are the per-account hourly and daily limits (F-2 ASSUMPTION).
+   */
+  forum: { participationOpen: boolean; commentsPerHour: number; commentsPerDay: number; reportsPerHour: number; likesPerHour: number };
 };
 
 export type SmtpConfig = {
@@ -291,6 +296,10 @@ const CDN_HOST = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9
 /** The security key is a printable token without whitespace; Bunny's are 36-character GUIDs, so 16 is a floor, not a format. */
 const CDN_TOKEN_KEY = /^[!-~]{16,256}$/;
 
+/** A forum rate-limit setting: a bounded integer, blank counts as unset (F-2 ASSUMPTION defaults). */
+const forumLimit = (fallback: number) =>
+  z.preprocess((value) => (typeof value === "string" && value.trim() === "" ? undefined : value), z.coerce.number().int().min(1).max(10_000).default(fallback));
+
 /** Plain address: no whitespace, control characters, quotes, commas or angle brackets; one @. */
 const EMAIL_SHAPE = /^[^\s\p{Cc}\p{Cf}"',<>@]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/u;
 
@@ -365,6 +374,12 @@ const envSchema = z.object({
   LEVELPLAY_REWARDS: z.enum(["on", "off"]).default("off"),
   /** Path to the file holding the LevelPlay private key (one per environment). Read like the store keys; never inline. */
   LEVELPLAY_PRIVATE_KEY_FILE: optionalText,
+  /** on | off (default off): the community forum launch gate (docs/plans/community-forum.md B-1). Strict: anything else fails at startup. */
+  FORUM_PARTICIPATION: z.enum(["on", "off"]).default("off"),
+  FORUM_COMMENTS_PER_HOUR: forumLimit(6),
+  FORUM_COMMENTS_PER_DAY: forumLimit(30),
+  FORUM_REPORTS_PER_HOUR: forumLimit(20),
+  FORUM_LIKES_PER_HOUR: forumLimit(300),
   BUNNY_STORAGE_ZONE: z.string().trim().optional(),
   /** Not trimmed: a password is used byte for byte. Blank (whitespace only) counts as unset. */
   BUNNY_STORAGE_PASSWORD: z.string().optional(),
@@ -700,6 +715,13 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     contactTo: CONTACT_TO,
     contactPerIpPerHour: CONTACT_PER_IP_PER_HOUR,
     contactGlobalPerHour: CONTACT_GLOBAL_PER_HOUR,
+    forum: {
+      participationOpen: parsed.data.FORUM_PARTICIPATION === "on",
+      commentsPerHour: parsed.data.FORUM_COMMENTS_PER_HOUR,
+      commentsPerDay: parsed.data.FORUM_COMMENTS_PER_DAY,
+      reportsPerHour: parsed.data.FORUM_REPORTS_PER_HOUR,
+      likesPerHour: parsed.data.FORUM_LIKES_PER_HOUR,
+    },
   };
 }
 

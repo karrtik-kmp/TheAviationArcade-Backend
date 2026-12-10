@@ -395,6 +395,73 @@ as a length: `media_import.rightsEvidence` and `media_edit.note`. No paging or f
 Two staff-only reads (admin, session cookie allowed, no audit row): `GET /v1/admin/players?q=&cursor=&limit=` and `GET /v1/admin/players/{principal}/awards`.
 `q` (3-16 characters after trim and upper-casing) is a Callsign prefix, matched with `LIKE` under `COLLATE "C"` through the partial index `players_callsign_prefix` (migration 0042). A `firebase:` principal of this project is an exact lookup, the only way to find a guest with no Callsign. Results are ordered by Callsign, with an opaque cursor bound to a digest of `q`; `limit` is 1-100, default 25. Rows carry the principal, Callsign, `anonymous` and `createdAt` only, never an email. The awards read returns Clipper Cards and Field Awards from `loadLogbook`, the loader `GET /v1/me/logbook` uses, so the two match.
 
+## Community forum (T43, API 0.53.0, migration 0047; plan [community-forum](plans/community-forum.md))
+
+**Built, off.** Code only, not deployed. Members cannot post, like or report until `FORUM_PARTICIPATION=on` (see the gate below).
+
+**Module.** `src/forum` (`forum.module.ts`, registered in `app.module.ts`). Three controllers: `forum-public` (`/v1/public/forum/*`, anyone,
+cacheable), `forum-member` (`/v1/me/forum/*`, bearer token only, `no-store`) and `forum-admin` (`/v1/admin/forum/*`, admin with a verified
+email, session cookie allowed). Services split by read, member write and staff write. The rules live in pure helpers: text, cursor, standing,
+limits, the comment state table (`forum-comment-state.ts`), the action writer (`forum-actions.ts`) and erasure (`forum-erasure.ts`).
+The forum never touches `players` balances, ledgers, media or the game pipeline. No forum table references `media_*`, and no media route reads a forum table.
+The contract is `docs/openapi.yaml` 0.53.0 (35 paths, 38 operations, tag `forum`).
+
+**Tables (migration 0047).** All timestamps come from the database clock.
+- `forum_categories`: four seeded rows, the client's names in order (Aircraft Identification, Aviation Photography, Game Feedback & Help,
+  Announcements). No descriptions. Staff can rename or add; no delete route.
+- `forum_topics`: created by staff. The slug is immutable. `status` is `published` or `hidden`; `locked` is a timestamp and actor pair.
+  `last_activity_at` orders the list. It is not a count.
+- `forum_comments`: `state` is `pending`, `visible`, `removed` or `deleted`. `visible_seq` (from sequence `forum_visible_seq`) orders the thread.
+  One pending comment per member, enforced by a partial unique index.
+- `forum_likes` (one per member per comment), `forum_reports` (one per member per comment), `forum_sanctions` (suspension or ban; one unlifted ban
+  per member), `forum_appeals` (one per target, ever), and `forum_moderation_actions` (the log).
+- No comment count is stored. Counts come from each page's own rows.
+
+**Participation gate (`FORUM_PARTICIPATION`, default `off`).** A backend switch, not a database row, so no admin can flip it by mistake.
+- Off: reads, the staff routes, delete-own and appeals all work. Comment, like and report answer 403 `forum_closed` for members.
+- Admins may still post and like while it is off, so staff can rehearse and seed.
+- The gate comes before `email_not_verified`, so a closed client never asks for verification.
+- Turning it on hosted (dev or prod) is a hosting change. It needs the user's explicit sign-off. Staff own the queue before it opens.
+- Clients read `participationOpen` from the public reads and the standing read. A write's `forum_closed` beats any cached value.
+
+**Text only.** Every text field is plain text: comments, appeals, report notes, topic titles and bodies, and every reason.
+- Stored as typed after Unicode NFC and newline normalisation. Never stripped, decoded or escaped. `<script>` is just characters.
+- Refused: control characters, bidi and zero-width marks that spoof text, and noncharacters. ZWNJ, ZWJ and the emoji selector are allowed.
+  Text that is empty after removing invisible characters counts as empty. A lone surrogate is refused.
+- Lengths count code points after NFC. A bad text is 422 `forum_text_invalid` with `extra.rule` and `extra.max`.
+- No media. There is no upload field anywhere in the forum. Clients render text as text, never as HTML or Markdown.
+
+**Moderation log (`forum_moderation_actions`, append-only).** Triggers refuse UPDATE, DELETE and TRUNCATE, the same pattern as `admin_audit`
+(migration 0027). Each staff write and each system write (an author's delete dismissing reports, actor `system:forum`) inserts one row in the
+same transaction as the change. The row holds the actor, the kind, the staff reason, the affected member and the ids. Its `detail` keys are
+limited by a CHECK. The log never holds comment text. Each staff action also writes one `admin_audit` row (`forum_action`, principal only, no text).
+`GET /v1/admin/forum/actions` reads it, newest first. A member's standing shows the moderation outcomes that concern them.
+
+**Erasure (`DELETE /v1/me`).** The `players` delete cascades to what the member owns. One hook, `ForumErasure.blankAppeals`, runs first in
+`PlayersService.deletePlayer` and is idempotent.
+- Deleted: the member's comments (every state), their likes, and their appeals of removals (the appeal dies with its comment).
+- Kept, reporter blanked: reports they filed (`reporter_id` becomes NULL).
+- Kept, text blanked: their appeals of sanctions (`body` empty, `erased_at` stamped). UNIQUE `sanction_id` still stops a second appeal of the same ban.
+- Kept: sanctions, the moderation log and `admin_audit` rows, with the principal and the staff reason text, and no email.
+  A ban survives deletion. A returning member with the same uid is still banned, and starts untrusted with no comments.
+  The privacy text should say that staff reasons are kept (user answer U-1, 2026-12-10).
+
+**Locks and races.**
+- A comment write takes the topic row `FOR SHARE`, the member's sanction advisory lock in shared mode (`forum_sanction:<principal>`),
+  and re-reads the sanction with the database clock inside the transaction. A lock or hide takes the topic `FOR UPDATE`, so it waits for in-flight posts.
+- Every sanction write takes `pg_advisory_xact_lock` on the same key first.
+- Every comment transition goes through `transitionComment`: `FOR UPDATE` on the comment row, then the state check, then the write.
+  A losing racer gets 409 `forum_state_conflict`, or a 204 no-op for a repeated delete.
+- A like is one `INSERT ... SELECT ... ON CONFLICT DO NOTHING` against a visible comment.
+- A foreign-key violation (23503) on a member insert means the player was erased mid-flight. It maps to 403 `account_required` or 404 `not_found`, never 500.
+- The rate limit counts before the transaction (the throttler storage, so `RATE_LIMIT_STORE=postgres` shares it). A 409 refusal uses one unit; a 422 or a gate refusal does not.
+
+**Paging.** Keyset cursors, opaque, decoded strictly before any SQL. Comments order by `visible_seq`; topics by `last_activity_at` as a
+microsecond-exact text key. The guarantee is no duplicates and no skips for rows untouched while paging. It is not a snapshot. Ids are JSON integers.
+
+**Not built.** Photos or uploads in comments, editing comments, reactions other than like, share (the Website copies a link), direct messages,
+anonymous posting, a moderator role, email or push notices, forum search, a guidelines page, and the Website and Admin desks (T44, T45).
+
 ## Purchases (design for the purchases slice)
 
 **As built, wave P (2026-11-04, API 0.20.0; plan `docs/plans/purchases.md`, contract from `../docs/briefs/commerce.md`).**
@@ -640,6 +707,7 @@ The database refuses change on these (trigger pattern of migration 0024: a BEFOR
 | `content_documents` (0011; TRUNCATE since 0027) | refused | refused | refused |
 | `content_releases`, `content_release_items`, `content_release_activations` (0024) | refused | refused | refused |
 | `admin_audit` (0027) | refused | refused | refused |
+| `forum_moderation_actions` (0047) | refused | refused | refused |
 | `miles_ledger`, `hint_ledger`, `store_transactions`, `ugs_link_events` (0027) | refused | only as the cascade of deleting the `players` row (`pg_trigger_depth() > 1` and the player is gone) | refused |
 | `media_versions` where `published_at IS NOT NULL` (0027) | refused | refused | refused |
 

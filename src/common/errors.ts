@@ -60,6 +60,15 @@ export const ERROR_CODES = [
   "contact_invalid",
   "content_version_mismatch",
   "invalid_signature",
+  "email_not_verified",
+  "callsign_required",
+  "forum_closed",
+  "forum_suspended",
+  "forum_banned",
+  "topic_locked",
+  "comment_pending",
+  "forum_text_invalid",
+  "forum_state_conflict",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
