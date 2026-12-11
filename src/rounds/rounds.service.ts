@@ -326,10 +326,13 @@ export class RoundsService {
         const derived = deriveMatchFacts(input.matches, board, round.hintUsed);
         if (!derived.ok) return { value: { kind: "invalid_facts", reason: derived.reason } };
         const d = derived.facts;
-        // A hint spent after the board completed reveals nothing, so the expected flag is a hint element or a spent hint.
+        // The Round banks as hinted when a hint element is sent or a hint was spent (one spent after completion reveals nothing).
         const expectedHint = d.usedHint || round.hintUsed;
-        const claimed = { finished: input.finished, errorCount: input.errorCount, attempts: input.attempts, usedHint: input.usedHint };
-        const expected = { ...d, usedHint: expectedHint };
+        // The client's usedHint must equal the hint element, except that true is also accepted for a spent hint. A false with a spent hint
+        // and no element is accepted: the hint route has no idempotency key, so a lost response leaves the client unaware it was spent.
+        const claimedHint = input.usedHint && round.hintUsed && !d.usedHint ? false : input.usedHint;
+        const claimed = { finished: input.finished, errorCount: input.errorCount, attempts: input.attempts, usedHint: claimedHint };
+        const expected = d;
         for (const field of ["finished", "errorCount", "attempts", "usedHint"] as const) {
           if (claimed[field] !== expected[field]) {
             this.logger.warn(`matches disagree with the client's ${field} on round ${roundId}: ${claimed[field]}/${expected[field]} (client/derived)`);

@@ -122,3 +122,9 @@ One implementer:
 - **G10 Version.** Next minor (0.55.0 if this lands first). No migration.
 - **G11 Docs.** TASKS row and the Unity brief say switch-on is blocked until Unity sends `matches`; the brief uses Flight (backend Round) and
   Trip (backend Flight Segment).
+## Change 2026-12-11 (Unity review, API 0.57.1)
+
+The hint route has no idempotency key, so a hint can be spent while its response is lost; the client then sends `usedHint: false` with no
+hint element, and the G4 rule refused every resend (the Flight could never bank). Now: with a spent hint and no hint element, `usedHint`
+`false` or `true` is accepted; the Round still banks as hinted (`hintElement || round.hintUsed`, no Perfect). `usedHint: true` with no element
+and no spent hint stays refused; with a hint element it must be `true`. The 300-link cap stays (unreachable on the 35 s clocks).

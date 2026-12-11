@@ -189,12 +189,23 @@ describe.each(MODULES)("%s dealt Round result with matches", (module) => {
     expect(await t.row(id)).toMatchObject({ finished: true, used_hint: true, hint_used: true });
   });
 
-  it("a hint spent but never revealed: usedHint must be true even with no hint element", async () => {
+  it("a hint spent but never revealed (or its response lost): usedHint false or true both bank, as hinted (no Perfect)", async () => {
+    for (const usedHint of [false, true]) {
+      const t = await setup(on, module);
+      const id = await t.issue();
+      expect((await t.hint(id)).status).toBe(200);
+      const res = await t.result(id, { matches: good(t.ids), usedHint });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(await t.row(id)).toMatchObject({ finished: true, used_hint: true, hint_used: true });
+    }
+  });
+
+  it("usedHint true with no hint element and no spent hint is refused", async () => {
     const t = await setup(on, module);
     const id = await t.issue();
-    expect((await t.hint(id)).status).toBe(200);
-    expect((await t.result(id, { matches: good(t.ids), usedHint: false })).status).toBe(400);
-    expect((await t.result(id, { matches: good(t.ids), usedHint: true })).status).toBe(200);
+    const res = await t.result(id, { matches: good(t.ids), usedHint: true });
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).toContain("usedHint");
   });
 
   it("a completed Round replays whatever the second body holds; a concurrent double submit banks once", async () => {

@@ -1,10 +1,15 @@
 openapi: 3.1.0
 info:
   title: Airplane Games backend API
-  version: 0.57.0
+  version: 0.57.1
   description: |
     Contract for the Unity client. The code is the source of truth; `test/openapi.e2e.test.ts` fails when
     this file and the code drift (routes, error codes, enums, sample responses).
+
+    **Changelog 0.57.1 (`matches` hint check relaxed; docs/plans/matches-fact.md; no migration).** On a dealt matching Round where this Round's hint was
+    spent but the body has no hint element (a hint spent after the board was complete, or a hint response the client never received), `usedHint` may be
+    `false` or `true`; both bank the Round as hinted (no Perfect). `usedHint: true` with no hint element and no spent hint is still 400; with a hint
+    element `usedHint` must be `true`. The other three facts are unchanged.
 
     **Changelog 0.57.0 (server-dealt Airport Spotter, dev switch only; docs/plans/server-dealt-airport-spotter.md; no migration; T42 M-AS).**
     ADDITIVE for every client: no field or enum changes (descriptions of `Flight` and `trip` are reworded). `POST /v1/trips` (201 and 200) for `airport-spotter` carries `trip.mode` `dealt`, `trip.release`
