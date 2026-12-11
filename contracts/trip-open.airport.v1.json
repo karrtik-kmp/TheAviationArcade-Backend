@@ -1,0 +1,478 @@
+{
+  "format": "trip-open.airport.v1",
+  "note": "Synthetic FIXTURE- pool, fixed CDN host, signing key, Trip id and now. `trip.mode`, `trip.release` and `flights` are what POST /v1/trips returns for a dealt Airport Spotter Trip. Labels are bare IATA codes; names stay on the client.",
+  "now": "2026-12-08T12:00:00.000Z",
+  "cdnHost": "fixture.b-cdn.net",
+  "cases": [
+    {
+      "rank": "trainee",
+      "tripId": "00000000-0000-4000-8000-0000000000d1",
+      "trip": {
+        "mode": "dealt",
+        "release": null
+      },
+      "flights": [
+        {
+          "flightNumber": 1,
+          "kind": "choice",
+          "itemId": "FIXTURE-5",
+          "cardKey": null,
+          "photo": {
+            "mediaId": "med-2005",
+            "version": 1,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000005",
+            "contentType": "image/jpeg",
+            "width": 1600,
+            "height": 1067,
+            "licence": {
+              "credit": "Fixture Photographer 5",
+              "licenceName": "CC BY 4.0",
+              "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+              "sourceUrl": null,
+              "attributionText": null,
+              "creditRequired": true
+            },
+            "url": "https://fixture.b-cdn.net/backend/content/photos/0000000000000000000000000000000000000000000000000000000000000005.jpg?token=HS256-EPUOQBUSdpvzcpH7Cujo6A-37pEYp6mTkIbxpkmYWlM&expires=1796817600",
+            "expiresAt": "2026-12-09T12:00:00.000Z",
+            "reason": null
+          },
+          "credit": "Fixture Photographer 5",
+          "options": [
+            {
+              "id": "A",
+              "label": "LAX"
+            },
+            {
+              "id": "B",
+              "label": "SEA"
+            },
+            {
+              "id": "C",
+              "label": "DFW"
+            },
+            {
+              "id": "D",
+              "label": "ORD"
+            }
+          ],
+          "correctIndex": 1,
+          "repeat": false
+        },
+        {
+          "flightNumber": 2,
+          "kind": "choice",
+          "itemId": "FIXTURE-2",
+          "cardKey": null,
+          "photo": {
+            "mediaId": "med-2002",
+            "version": 1,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000002",
+            "contentType": "image/jpeg",
+            "width": 1600,
+            "height": 1067,
+            "licence": {
+              "credit": "Fixture Photographer 2",
+              "licenceName": "CC BY 4.0",
+              "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+              "sourceUrl": null,
+              "attributionText": null,
+              "creditRequired": true
+            },
+            "url": "https://fixture.b-cdn.net/backend/content/photos/0000000000000000000000000000000000000000000000000000000000000002.jpg?token=HS256-fH1tkA8mcwwrM1s4YVUBe0bCLdOKMyqctipTIil3Szw&expires=1796817600",
+            "expiresAt": "2026-12-09T12:00:00.000Z",
+            "reason": null
+          },
+          "credit": "Fixture Photographer 2",
+          "options": [
+            {
+              "id": "A",
+              "label": "ATL"
+            },
+            {
+              "id": "B",
+              "label": "DFW"
+            },
+            {
+              "id": "C",
+              "label": "LAX"
+            },
+            {
+              "id": "D",
+              "label": "ORD"
+            }
+          ],
+          "correctIndex": 1,
+          "repeat": false
+        },
+        {
+          "flightNumber": 3,
+          "kind": "choice",
+          "itemId": "FIXTURE-6",
+          "cardKey": null,
+          "photo": {
+            "mediaId": "med-2006",
+            "version": 1,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000006",
+            "contentType": "image/jpeg",
+            "width": 1600,
+            "height": 1067,
+            "licence": {
+              "credit": "Fixture Photographer 6",
+              "licenceName": "CC BY 4.0",
+              "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+              "sourceUrl": null,
+              "attributionText": null,
+              "creditRequired": true
+            },
+            "url": "https://fixture.b-cdn.net/backend/content/photos/0000000000000000000000000000000000000000000000000000000000000006.jpg?token=HS256-TgLM43U5PlszT2IVs8lqyriS7n4AFVG0CJf0bSjUqTY&expires=1796817600",
+            "expiresAt": "2026-12-09T12:00:00.000Z",
+            "reason": null
+          },
+          "credit": "Fixture Photographer 6",
+          "options": [
+            {
+              "id": "A",
+              "label": "DFW"
+            },
+            {
+              "id": "B",
+              "label": "ATL"
+            },
+            {
+              "id": "C",
+              "label": "LAX"
+            },
+            {
+              "id": "D",
+              "label": "ORD"
+            }
+          ],
+          "correctIndex": 2,
+          "repeat": false
+        },
+        {
+          "flightNumber": 4,
+          "kind": "choice",
+          "itemId": "FIXTURE-8",
+          "cardKey": null,
+          "photo": {
+            "mediaId": "med-2008",
+            "version": 1,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000008",
+            "contentType": "image/jpeg",
+            "width": 1600,
+            "height": 1067,
+            "licence": {
+              "credit": null,
+              "licenceName": "CC BY 4.0",
+              "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+              "sourceUrl": null,
+              "attributionText": null,
+              "creditRequired": false
+            },
+            "url": "https://fixture.b-cdn.net/backend/content/photos/0000000000000000000000000000000000000000000000000000000000000008.jpg?token=HS256-Wr1kiQh9Sylu5vViK385AbmdwaShpOPHBfnozlBDNGU&expires=1796817600",
+            "expiresAt": "2026-12-09T12:00:00.000Z",
+            "reason": null
+          },
+          "credit": null,
+          "options": [
+            {
+              "id": "A",
+              "label": "ORD"
+            },
+            {
+              "id": "B",
+              "label": "DFW"
+            },
+            {
+              "id": "C",
+              "label": "LAX"
+            },
+            {
+              "id": "D",
+              "label": "ATL"
+            }
+          ],
+          "correctIndex": 0,
+          "repeat": false
+        },
+        {
+          "flightNumber": 5,
+          "kind": "choice",
+          "itemId": "FIXTURE-1",
+          "cardKey": null,
+          "photo": {
+            "mediaId": "med-2001",
+            "version": 1,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "contentType": "image/jpeg",
+            "width": 1600,
+            "height": 1067,
+            "licence": {
+              "credit": "Fixture Photographer 1",
+              "licenceName": "CC BY 4.0",
+              "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+              "sourceUrl": null,
+              "attributionText": null,
+              "creditRequired": true
+            },
+            "url": "https://fixture.b-cdn.net/backend/content/photos/0000000000000000000000000000000000000000000000000000000000000001.jpg?token=HS256-aJHma-eVc4afq5JMJ5A_vWz8vLGPlc3Up6f5Kq4jcxQ&expires=1796817600",
+            "expiresAt": "2026-12-09T12:00:00.000Z",
+            "reason": null
+          },
+          "credit": "Fixture Photographer 1",
+          "options": [
+            {
+              "id": "A",
+              "label": "DFW"
+            },
+            {
+              "id": "B",
+              "label": "LAX"
+            },
+            {
+              "id": "C",
+              "label": "ATL"
+            },
+            {
+              "id": "D",
+              "label": "ORD"
+            }
+          ],
+          "correctIndex": 1,
+          "repeat": false
+        },
+        {
+          "flightNumber": 6,
+          "kind": "choice",
+          "itemId": "FIXTURE-3",
+          "cardKey": null,
+          "photo": {
+            "mediaId": "med-2003",
+            "version": 1,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000003",
+            "contentType": "image/jpeg",
+            "width": 1600,
+            "height": 1067,
+            "licence": {
+              "credit": "Fixture Photographer 3",
+              "licenceName": "CC BY 4.0",
+              "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+              "sourceUrl": null,
+              "attributionText": null,
+              "creditRequired": true
+            },
+            "url": "https://fixture.b-cdn.net/backend/content/photos/0000000000000000000000000000000000000000000000000000000000000003.jpg?token=HS256-P9sFf16O2r7SIV0P64d9V-0I6u-CO_N-kywteE84pHA&expires=1796817600",
+            "expiresAt": "2026-12-09T12:00:00.000Z",
+            "reason": null
+          },
+          "credit": "Fixture Photographer 3",
+          "options": [
+            {
+              "id": "A",
+              "label": "ATL"
+            },
+            {
+              "id": "B",
+              "label": "DFW"
+            },
+            {
+              "id": "C",
+              "label": "LAX"
+            },
+            {
+              "id": "D",
+              "label": "ORD"
+            }
+          ],
+          "correctIndex": 3,
+          "repeat": false
+        },
+        {
+          "flightNumber": 7,
+          "kind": "choice",
+          "itemId": "FIXTURE-4",
+          "cardKey": null,
+          "photo": {
+            "mediaId": "med-2004",
+            "version": 1,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000004",
+            "contentType": "image/jpeg",
+            "width": 1600,
+            "height": 1067,
+            "licence": {
+              "credit": null,
+              "licenceName": "CC BY 4.0",
+              "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+              "sourceUrl": null,
+              "attributionText": null,
+              "creditRequired": false
+            },
+            "url": "https://fixture.b-cdn.net/backend/content/photos/0000000000000000000000000000000000000000000000000000000000000004.jpg?token=HS256-S-bdAqFTLaiw0LeNbFtKzdtQntigYxOlD9QDupc7Blw&expires=1796817600",
+            "expiresAt": "2026-12-09T12:00:00.000Z",
+            "reason": null
+          },
+          "credit": null,
+          "options": [
+            {
+              "id": "A",
+              "label": "LAX"
+            },
+            {
+              "id": "B",
+              "label": "DFW"
+            },
+            {
+              "id": "C",
+              "label": "ORD"
+            },
+            {
+              "id": "D",
+              "label": "ATL"
+            }
+          ],
+          "correctIndex": 3,
+          "repeat": false
+        },
+        {
+          "flightNumber": 8,
+          "kind": "choice",
+          "itemId": "FIXTURE-4",
+          "cardKey": null,
+          "photo": {
+            "mediaId": "med-2004",
+            "version": 1,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000004",
+            "contentType": "image/jpeg",
+            "width": 1600,
+            "height": 1067,
+            "licence": {
+              "credit": null,
+              "licenceName": "CC BY 4.0",
+              "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+              "sourceUrl": null,
+              "attributionText": null,
+              "creditRequired": false
+            },
+            "url": "https://fixture.b-cdn.net/backend/content/photos/0000000000000000000000000000000000000000000000000000000000000004.jpg?token=HS256-S-bdAqFTLaiw0LeNbFtKzdtQntigYxOlD9QDupc7Blw&expires=1796817600",
+            "expiresAt": "2026-12-09T12:00:00.000Z",
+            "reason": null
+          },
+          "credit": null,
+          "options": [
+            {
+              "id": "A",
+              "label": "ATL"
+            },
+            {
+              "id": "B",
+              "label": "LAX"
+            },
+            {
+              "id": "C",
+              "label": "DFW"
+            },
+            {
+              "id": "D",
+              "label": "ORD"
+            }
+          ],
+          "correctIndex": 0,
+          "repeat": true
+        },
+        {
+          "flightNumber": 9,
+          "kind": "choice",
+          "itemId": "FIXTURE-7",
+          "cardKey": null,
+          "photo": {
+            "mediaId": "med-2007",
+            "version": 1,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000007",
+            "contentType": "image/jpeg",
+            "width": 1600,
+            "height": 1067,
+            "licence": {
+              "credit": "Fixture Photographer 7",
+              "licenceName": "CC BY 4.0",
+              "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+              "sourceUrl": null,
+              "attributionText": null,
+              "creditRequired": true
+            },
+            "url": "https://fixture.b-cdn.net/backend/content/photos/0000000000000000000000000000000000000000000000000000000000000007.jpg?token=HS256-7XbM2zqzDoqKA6fCI77dF8M9I46aizBD1hoeAmVYBfE&expires=1796817600",
+            "expiresAt": "2026-12-09T12:00:00.000Z",
+            "reason": null
+          },
+          "credit": "Fixture Photographer 7",
+          "options": [
+            {
+              "id": "A",
+              "label": "DFW"
+            },
+            {
+              "id": "B",
+              "label": "ORD"
+            },
+            {
+              "id": "C",
+              "label": "LAX"
+            },
+            {
+              "id": "D",
+              "label": "ATL"
+            }
+          ],
+          "correctIndex": 0,
+          "repeat": false
+        },
+        {
+          "flightNumber": 10,
+          "kind": "choice",
+          "itemId": "FIXTURE-5",
+          "cardKey": null,
+          "photo": {
+            "mediaId": "med-2005",
+            "version": 1,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000005",
+            "contentType": "image/jpeg",
+            "width": 1600,
+            "height": 1067,
+            "licence": {
+              "credit": "Fixture Photographer 5",
+              "licenceName": "CC BY 4.0",
+              "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+              "sourceUrl": null,
+              "attributionText": null,
+              "creditRequired": true
+            },
+            "url": "https://fixture.b-cdn.net/backend/content/photos/0000000000000000000000000000000000000000000000000000000000000005.jpg?token=HS256-EPUOQBUSdpvzcpH7Cujo6A-37pEYp6mTkIbxpkmYWlM&expires=1796817600",
+            "expiresAt": "2026-12-09T12:00:00.000Z",
+            "reason": null
+          },
+          "credit": "Fixture Photographer 5",
+          "options": [
+            {
+              "id": "A",
+              "label": "LAX"
+            },
+            {
+              "id": "B",
+              "label": "ORD"
+            },
+            {
+              "id": "C",
+              "label": "SEA"
+            },
+            {
+              "id": "D",
+              "label": "DFW"
+            }
+          ],
+          "correctIndex": 2,
+          "repeat": true
+        }
+      ]
+    }
+  ]
+}

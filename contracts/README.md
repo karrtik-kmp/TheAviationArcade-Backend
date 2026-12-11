@@ -199,3 +199,23 @@ seed recipe over a synthetic `FIXTURE-` pool with a fixed Trip id. Never hand-ed
   IATA code, pair `id` = the IATA code. Call Sign: left = callsign, right = airline, pair `id` = the callsign.
 - Unity compares shape and deal against its own decoder. The fixture's pair text is not real content.
 - Format: 2-space indent, LF, one trailing newline. Versioning rules are as for the catalog.
+
+## trip-open.airport.v1.json
+
+What `POST /v1/trips` carries for an Airport Spotter Trip dealt from items (API 0.57.0, `docs/plans/server-dealt-airport-spotter.md`; dev
+switch `DEAL_FROM_ITEMS`, off by default). Generated from `src/trips/trip-open-fixture.ts` by `npm run contracts:write`: the Flights are the real
+`capped-per-airport` deal (`dealAirportFlights`) through the route's own mapper (`deckToFlights`) over a synthetic `FIXTURE-` pool in natural id
+order, with a fixed CDN host, signing key, Trip id and `now`. Never hand-edit it.
+
+```
+{ "format": "trip-open.airport.v1", "note": "..", "now": "<ISO>", "cdnHost": "fixture.b-cdn.net",
+  "cases": [{ "rank", "tripId",
+              "trip":    { "mode": "dealt", "release": null },
+              "flights": [{ "flightNumber", "kind": "choice", "itemId", "cardKey": null, "photo": ImageRef,
+                            "credit" | null, "options": [{ "id": "A".."D", "label": "<IATA code>" }] x4, "correctIndex": 0..3, "repeat" }] }] }  // 10, root `flights`
+```
+
+- Same `Flight` shape as `trip-open.choice.v1.json`, but `trip.release` is null and `cardKey` is always null. Labels are bare IATA codes: Unity
+  builds the Trainee label (`CODE · Name`) from its bundled names. No timer, no crop. Rounds still send `aircraftKey: null`.
+- Unity compares shape and deal against its own decoder; the signed `url` values depend on the fixture's key and are not a contract.
+- Format: 2-space indent, LF, one trailing newline. Versioning rules are as for the catalog.

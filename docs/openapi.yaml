@@ -1,10 +1,21 @@
 openapi: 3.1.0
 info:
   title: Airplane Games backend API
-  version: 0.56.0
+  version: 0.57.0
   description: |
     Contract for the Unity client. The code is the source of truth; `test/openapi.e2e.test.ts` fails when
     this file and the code drift (routes, error codes, enums, sample responses).
+
+    **Changelog 0.57.0 (server-dealt Airport Spotter, dev switch only; docs/plans/server-dealt-airport-spotter.md; no migration; T42 M-AS).**
+    ADDITIVE for every client: no field or enum changes (descriptions of `Flight` and `trip` are reworded). `POST /v1/trips` (201 and 200) for `airport-spotter` carries `trip.mode` `dealt`, `trip.release`
+    null and the root `flights` (ten `Flight`s, kind `choice`, with `correctIndex`), ONLY where the server runs with `DEAL_FROM_ITEMS` listing
+    `airport-spotter` (the default, and the production setting, is OFF: Trips open in client mode, no `flights`) and the rank has a dealable photographed item
+    (approved, with a published photo); otherwise client mode. The deal is the settled `capped-per-airport` rule. A replay (200) returns the same stored deck
+    with fresh photo links, even if the switch is since off.
+    - **Labels are bare IATA codes** (`LAX`). Airport names stay on the client (Q-U10): Unity builds the Trainee label from its bundled names.
+    - **No timers, no crop.** `cardKey` is null; `credit` is null when the photo has no credit.
+    - **Rounds are unchanged.** `aircraftKey` on `POST /v1/rounds/{roundId}/result` must be null for `airport-spotter` (send null, not `itemId`) and `picks` stay
+      refused; the Round banks on the client's v1 facts. Production switch-on waits for an Airport answer check.
 
     **Changelog 0.56.0 (PLANNED contract for the Plane of the Day aircraft fields, featured flag and gallery order; docs/plans/potd-aircraft-featured-order.md; T47 Phase C; NO behaviour change).**
     Nothing is served differently by 0.56.0: every field and change below sits under `x-planned-properties` or `x-planned-change`, and the new
@@ -10237,10 +10248,10 @@ components:
           type: string
           enum: [client, dealt]
           description: |
-            0.46.0. Present on `POST /v1/trips` (201 and 200) only. `dealt`: the server dealt this segment's deck (`flights` for a Military release,
-            `codeSearchBoards` for Code Search). `client`: the app deals from its bundled pack.
+            0.46.0. Present on `POST /v1/trips` (201 and 200) only. `dealt`: the server dealt this segment's deck (`flights` for a Military release or, 0.57.0, for
+            Airport Spotter dealt from items; `codeSearchBoards` for Code Search; `matchingBoards` for ATC Match and Call Sign Match). `client`: the app deals from its bundled pack.
         release:
-          description: 0.46.0. Present on `POST /v1/trips` only. The content release a Military segment was dealt from; null otherwise.
+          description: 0.46.0. Present on `POST /v1/trips` only. The content release a Military segment was dealt from; null otherwise (including a dealt Airport Spotter, ATC Match, Call Sign Match or Code Search Trip, which have no release).
           oneOf:
             - type: object
               additionalProperties: false
@@ -10290,8 +10301,9 @@ components:
           maxItems: 10
           description: |
             0.46.0. The ten Flights (Unity Flights = backend Rounds) dealt to this Military Trip from the active content release, in deal order,
-            with their answers (ruling WB-5: the whole deck at open). Present ONLY for a Trip dealt from a release (`trip.mode` `dealt`,
-            `trip.release` set); absent in client mode and for every other module. A replay (200) returns the same stored deck with freshly
+            with their answers (ruling WB-5: the whole deck at open). Present ONLY for a Military Trip dealt from a release (`trip.mode` `dealt`,
+            `trip.release` set) or, 0.57.0, an Airport Spotter Trip dealt from items under `DEAL_FROM_ITEMS` (`trip.mode` `dealt`, `trip.release`
+            null); absent in client mode and for every other module. A replay (200) returns the same stored deck with freshly
             minted photo links (24 h). An `itemId` may repeat within a Trip (a thin pool repeats questions; `repeat` is true from the second
             time), so key by `flightNumber`.
           items: { $ref: "#/components/schemas/Flight" }
@@ -10305,14 +10317,15 @@ components:
       properties:
         flightNumber: { type: integer, minimum: 1, maximum: 10 }
         kind: { type: string, const: choice }
-        itemId: { type: string, minLength: 1, maxLength: 64, description: "The question id; send it as `aircraftKey` on the result, or send null." }
-        cardKey: { type: [string, "null"], description: "The Clipper Card key frozen in the release (`mil:` plus the normalised answer); null = no Card." }
+        itemId: { type: string, minLength: 1, maxLength: 64, description: "The question id. Military: send it as `aircraftKey` on the result, or send null. Airport Spotter (0.57.0): send null (a non-null `aircraftKey` is 400)." }
+        cardKey: { type: [string, "null"], description: "The Clipper Card key frozen in the release (`mil:` plus the normalised answer); null = no Card (always null for Airport Spotter, which has no release)." }
         photo: { $ref: "#/components/schemas/ImageRef" }
-        credit: { type: [string, "null"], description: The photographer credit frozen with the photo, or null. }
+        credit: { type: [string, "null"], description: "The photographer credit frozen with the photo; null when the photo has no credit." }
         options:
           type: array
           minItems: 4
           maxItems: 4
+          description: "Military: the answer text. Airport Spotter (0.57.0): the bare IATA code; the client builds the Trainee label (`CODE · Name`) from its own bundled names."
           items:
             type: object
             additionalProperties: false

@@ -5,6 +5,8 @@ import type { ReleaseHeader, ReleaseItemRow } from "./release-deck.js";
 import { drawGridBoards } from "../rules/grid-draw.js";
 import { deckToMatchingBoards, matchingSeed } from "./matching-deck.js";
 import { deckToFlights } from "./trip-deck.js";
+import { dealAirportFlights } from "./airport-deck.js";
+import type { AirportPoolRow } from "./airport-deck.js";
 
 /**
  * The frozen source of `contracts/trip-open.choice.v1.json` (docs/plans/server-dealt-trips.md, M1d): what `POST /v1/trips` carries for a
@@ -133,6 +135,51 @@ export function renderTripOpenMatchingJson(): string {
         tripId: MATCHING_TRIP_ID,
         trip: { mode: "dealt", release: null },
         matchingBoards: deckToMatchingBoards(deck),
+      },
+    ],
+  };
+  return `${JSON.stringify(fixture, null, 2)}\n`;
+}
+
+/**
+ * The frozen source of `contracts/trip-open.airport.v1.json` (docs/plans/server-dealt-airport-spotter.md, G12): the root `flights` of a dealt
+ * Airport Spotter Trip (`trip.release` null, bare IATA code labels, `cardKey` null), built through the real mapper (`deckToFlights`) from the real
+ * deal (`dealAirportFlights`, `capped-per-airport`) over a SYNTHETIC `FIXTURE-` pool in `compareIds` order, with a fixed CDN host, key, Trip id and `now`.
+ */
+export const TRIP_OPEN_AIRPORT_FORMAT = "trip-open.airport.v1";
+const AIRPORT_TRIP_ID = "00000000-0000-4000-8000-0000000000d1";
+const CODES = ["LAX", "DFW", "ORD", "ATL", "SEA"] as const;
+
+export function renderTripOpenAirportJson(): string {
+  const pool: AirportPoolRow[] = Array.from({ length: 12 }, (_, i) => {
+    const n = i + 1;
+    const answer = CODES[i % CODES.length] as string;
+    return {
+      item: {
+        id: `FIXTURE-${n}`,
+        rank: n <= 8 ? "trainee" : "first-officer",
+        photoKey: sha(n),
+        answer,
+        wrong: CODES.filter((c) => c !== answer).slice(0, 3) as [string, string, string],
+      },
+      itemVersion: 1,
+      mediaId: 2000 + n,
+      mediaVersion: 1,
+      credit: n % 4 === 0 ? null : `Fixture Photographer ${n}`,
+    };
+  });
+  const versions = pool.map((r) => mediaVersion({ mediaId: r.mediaId, mediaVersion: r.mediaVersion, photoSha256: r.item.photoKey, credit: r.credit } as ReleaseItemRow));
+  const fixture = {
+    format: TRIP_OPEN_AIRPORT_FORMAT,
+    note: "Synthetic FIXTURE- pool, fixed CDN host, signing key, Trip id and now. `trip.mode`, `trip.release` and `flights` are what POST /v1/trips returns for a dealt Airport Spotter Trip. Labels are bare IATA codes; names stay on the client.",
+    now: NOW.toISOString(),
+    cdnHost: CDN.host,
+    cases: [
+      {
+        rank: "trainee",
+        tripId: AIRPORT_TRIP_ID,
+        trip: { mode: "dealt", release: null },
+        flights: deckToFlights(dealAirportFlights(pool, "trainee", AIRPORT_TRIP_ID), versions, CDN, NOW),
       },
     ],
   };

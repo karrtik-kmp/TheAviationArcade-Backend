@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { Ajv2020 } from "ajv/dist/2020.js";
 import pg from "pg";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
 import { MIN_ROUND_MS } from "../src/rounds/rounds.service.js";
 import { RANK_THRESHOLDS } from "../src/rules/ranks.js";
 import type { Rank } from "../src/rules/ranks.js";
@@ -14,7 +17,15 @@ import { newKey, openBody } from "./trip-helpers.js";
 // Server-dealt Airport Spotter, the Trip half (docs/plans/server-dealt-airport-spotter.md slice A1). Several apps on one database:
 // switch on (no demo account), switch on with a demo account (photos of fx are demo-owned), the same with the dev-demo waiver, switch
 // off, and a switch that lists every other module plus airport-spotter. Rows are inserted by SQL (synthetic FIXTURE text); photos go
-// through the real upload and publish routes. NOT validated against openapi.yaml here: the spec is slice A2.
+// through the real upload and publish routes. Dealt bodies validate against openapi.yaml (slice A2).
+
+const spec: any = parse(readFileSync(new URL("../docs/openapi.yaml", import.meta.url), "utf8"));
+const ajv = new Ajv2020({ strict: false, validateFormats: false, allErrors: true });
+ajv.addSchema({ $id: "spec", components: spec.components });
+const check = (schema: string, value: unknown) => {
+  const validate = ajv.compile({ $ref: `spec#/components/schemas/${schema}` });
+  expect(validate(value), JSON.stringify(validate.errors)).toBe(true);
+};
 
 const MODULE = "airport-spotter";
 const ID = (n: number) => `apt-a${n}`;
@@ -100,6 +111,8 @@ describe("Airport Spotter Trip open", () => {
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     expect(res.body.trip.mode).toBe("dealt");
     expect(res.body.trip.release).toBeNull();
+    check("FlightSegmentEnvelope", res.body);
+    for (const f of res.body.flights) check("Flight", f);
     expect(res.body).not.toHaveProperty("codeSearchBoards");
     expect(res.body).not.toHaveProperty("matchingBoards");
     const flights = res.body.flights as any[];
@@ -156,6 +169,7 @@ describe("Airport Spotter Trip open", () => {
     expect(replay.status).toBe(200);
     expect(replay.body.trip.mode).toBe("dealt");
     expect(replay.body.trip.release).toBeNull();
+    check("FlightSegmentEnvelope", replay.body);
     expect(JSON.stringify(stripLinks(replay.body.flights))).toBe(JSON.stringify(stripLinks(first.body.flights)));
     const fresh = await open(off, p);
     expect(fresh.body.trip.mode).toBe("client");

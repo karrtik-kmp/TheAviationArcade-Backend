@@ -5,7 +5,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 const { renderCatalogJson } = await import("../dist/rules/catalog.js");
 const { renderDealerJson } = await import("../dist/rules/dealer-fixture.js");
 const { renderGridJson } = await import("../dist/rules/grid-fixture.js");
-const { renderTripOpenChoiceJson, renderTripOpenMatchingJson } = await import("../dist/trips/trip-open-fixture.js");
+const { renderTripOpenChoiceJson, renderTripOpenMatchingJson, renderTripOpenAirportJson } = await import("../dist/trips/trip-open-fixture.js");
 
 mkdirSync("contracts", { recursive: true });
 writeFileSync("contracts/catalog.v1.json", renderCatalogJson(), { encoding: "utf8" });
@@ -20,3 +20,5 @@ writeFileSync("contracts/trip-open.choice.v1.json", renderTripOpenChoiceJson(), 
 console.log("wrote contracts/trip-open.choice.v1.json");
 writeFileSync("contracts/trip-open.matching.v1.json", renderTripOpenMatchingJson(), { encoding: "utf8" });
 console.log("wrote contracts/trip-open.matching.v1.json");
+writeFileSync("contracts/trip-open.airport.v1.json", renderTripOpenAirportJson(), { encoding: "utf8" });
+console.log("wrote contracts/trip-open.airport.v1.json");

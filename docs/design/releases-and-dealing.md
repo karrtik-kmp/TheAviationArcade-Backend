@@ -376,7 +376,7 @@ Errors: new `content_version_mismatch` (409), `photo_invalid` (422); reused `sto
 | P2 | CDN link signer (ADR-0001), image links + licence fields on Trip open and Round issue, website image-record route | R0, P1 |
 | R3 | activate, rollback, deactivate, republish, manifest `v: 2`, package route | R2 |
 | R4 | dealt Trips: **built for Military 2026-12-08** (Wave B, 0.46.0 / 0041: `trip_decks` `choice.v1`, whole deck at open (R-7), `content_version_mismatch`, dealt-Round identity; `contentVersion` computed from release rows, no snapshot table). S-picks built (local) 2026-12-09, API 0.49.0: `picks` option ids and derived facts, see §4.3; the `answer` object is not built. | R0, R1, R2 |
-| M-AS | Airport adapter + `own-then-any-cap2` + fixtures | I1, R4, Q-U10 |
+| M-AS | Airport adapter + `own-then-any-cap2` + fixtures. **Built (local) 2026-12-11 as a dev switch, no release store:** `DEAL_FROM_ITEMS` lists `airport-spotter`; dealer.v2 `capped-per-airport` over approved items with a linked published photo, `choice.v1` deck at open, `release: null`, API 0.57.0, `contracts/trip-open.airport.v1.json`. Names stay client-side (Q-U10). Production switch-on waits on an answer check and Unity's `flights` mapper. Plan [server-dealt-airport-spotter](../plans/server-dealt-airport-spotter.md). | I1, R4, Q-U10 |
 | M-RW | Runway adapter | I2, R4, Q-U11 |
 | M-ID | I3 importer + Identifier adapter | R1, R4 |
 | M-TL | Tail importer + adapter | M-ID, Q-U9 |

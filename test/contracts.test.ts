@@ -4,7 +4,7 @@ import { renderCatalogJson } from "../src/rules/catalog.js";
 import { renderDealerJson } from "../src/rules/dealer-fixture.js";
 import { renderGridJson } from "../src/rules/grid-fixture.js";
 import { RANKS } from "../src/rules/ranks.js";
-import { renderTripOpenChoiceJson, renderTripOpenMatchingJson } from "../src/trips/trip-open-fixture.js";
+import { renderTripOpenAirportJson, renderTripOpenChoiceJson, renderTripOpenMatchingJson } from "../src/trips/trip-open-fixture.js";
 
 type CatalogFile = {
   format: string;
@@ -205,5 +205,38 @@ describe("contracts/trip-open.matching.v1.json (server-dealt ATC Match and Call 
       expect(b.pairs).toHaveLength(5);
       expect(Object.keys(b.pairs[0]!)).toEqual(["id", "left", "right"]);
     }
+  });
+});
+
+describe("contracts/trip-open.airport.v1.json (server-dealt Airport Spotter Trips)", () => {
+  const file = new URL("../contracts/trip-open.airport.v1.json", import.meta.url);
+  const fixture = JSON.parse(renderTripOpenAirportJson()) as {
+    format: string;
+    cases: { rank: string; trip: unknown; flights: any[] }[];
+  };
+
+  it("is exactly what renderTripOpenAirportJson() produces (byte for byte): it regenerates with no diff", () => {
+    expect(
+      readFileSync(file, "utf8") === renderTripOpenAirportJson(),
+      "contracts/trip-open.airport.v1.json is out of date. Run `npm run contracts:write` and commit the result; never hand-edit it.",
+    ).toBe(true);
+  });
+
+  it("holds ten Flights with release null, bare IATA code labels, null cardKey and a null credit, no timer or crop", () => {
+    expect(fixture.format).toBe("trip-open.airport.v1");
+    const c = fixture.cases[0]!;
+    expect(c.trip).toEqual({ mode: "dealt", release: null });
+    expect(c.flights).toHaveLength(10);
+    expect(c.flights.map((f) => f.flightNumber)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    for (const f of c.flights) {
+      expect(Object.keys(f)).toEqual(["flightNumber", "kind", "itemId", "cardKey", "photo", "credit", "options", "correctIndex", "repeat"]);
+      expect(f.itemId).toMatch(/^FIXTURE-/);
+      expect(f.cardKey).toBeNull();
+      expect(f.options.map((o: { label: string }) => o.label).every((l: string) => /^[A-Z]{3}$/.test(l))).toBe(true);
+      expect(f.correctIndex).toBeGreaterThanOrEqual(0);
+      expect(f.correctIndex).toBeLessThanOrEqual(3);
+      expect(new Set(f.options.map((o: { label: string }) => o.label)).size).toBe(4);
+    }
+    expect(c.flights.some((f) => f.credit === null)).toBe(true);
   });
 });
