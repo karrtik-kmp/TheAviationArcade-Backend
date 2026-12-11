@@ -29,6 +29,11 @@ const roundResultBody = z.strictObject({
     .max(4)
     .refine((picks) => new Set(picks).size === picks.length, "picks must not repeat an option.")
     .optional(),
+  // The links made on a dealt ATC Match / Call Sign Match Flight, in order, by pair id (docs/plans/matches-fact.md). 80 = MAX_PAIR_TEXT.
+  matches: z
+    .array(z.strictObject({ left: z.string().min(1).max(80), right: z.string().min(1).max(80), hint: z.literal(true).optional() }))
+    .max(300)
+    .optional(),
 });
 type RoundResultBody = z.infer<typeof roundResultBody>;
 
@@ -83,7 +88,7 @@ export class RoundsController {
     @Body(
       new ZodValidationPipe(
         roundResultBody,
-        "Expected { finished, errorCount, usedHint, timeRemainingFraction, aircraftKey, answerMs, attempts, picks? } (picks: up to 4 distinct option ids A-D).",
+        "Expected { finished, errorCount, usedHint, timeRemainingFraction, aircraftKey, answerMs, attempts, picks?, matches? } (picks: up to 4 distinct option ids A-D; matches: up to 300 { left, right, hint? } pair ids).",
       ),
     )
     body: RoundResultBody,

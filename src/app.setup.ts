@@ -28,6 +28,7 @@ const readImage = express.raw({ type: ["image/jpeg", "image/png"], limit: MAX_ME
 // Apple's signed notification: the JWS carries a transaction, renewal info and a certificate chain (about 6 KB; a bit more with several
 // chains), so it has its own 128 KB reader. It is read only after the route's own rate bucket has counted the request.
 const readAppleNotification = express.json({ limit: "128kb" });
+const readRoundResultJson = express.json({ limit: "64kb" });
 const MEDIA_VERSIONS_PATH = /^\/med-[1-9][0-9]{0,14}\/versions\/?$/;
 
 // Up to 2000 item ids of at most 64 characters each is about 134 KB of JSON.
@@ -140,6 +141,10 @@ export function configureApp(
   const readMediaUpload = roleBodyReader(app, ["photographer"], readImage, true);
   app.use("/v1/admin/media", (req: Request, res: Response, next: NextFunction) =>
     req.path === "/" || MEDIA_VERSIONS_PATH.test(req.path) ? readMediaUpload(req, res, next) : next(),
+  );
+  // A dealt matching result lists up to 300 links of up to 80-character pair ids (docs/plans/matches-fact.md G8): this route alone reads 64 KB.
+  app.use("/v1/rounds/:roundId/result", (req: Request, res: Response, next: NextFunction) =>
+    req.method === "POST" ? readRoundResultJson(req, res, next) : next(),
   );
   // JSON only (no urlencoded). Round results are a few hundred bytes; 16 KB is generous.
   app.useBodyParser("json", { limit: "16kb" });

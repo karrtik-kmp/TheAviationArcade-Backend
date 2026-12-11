@@ -1,10 +1,18 @@
 openapi: 3.1.0
 info:
   title: Airplane Games backend API
-  version: 0.54.0
+  version: 0.55.0
   description: |
     Contract for the Unity client. The code is the source of truth; `test/openapi.e2e.test.ts` fails when
     this file and the code drift (routes, error codes, enums, sample responses).
+
+    **Changelog 0.55.0 (the `matches` fact of a dealt ATC Match / Call Sign Match Flight; docs/plans/matches-fact.md; no migration; T42 M-MX).**
+    `POST /v1/rounds/{roundId}/result` takes an optional `matches`: the links the player made, in time order, by pair id on both sides (`left` and `right`; a
+    link is right when they are equal; `hint: true` marks the Reveal Pair element). The server derives `finished`, `errorCount`, `attempts` (errors plus one
+    when finished) and `usedHint` from it and answers 400 `invalid_request` when the body's four fields differ. REQUIRED on a Round of a Trip that holds a
+    stored matching deck (an empty list is an unfinished board); `matches` on any other Round is 400. An unknown pair id, a link after completion, a link on
+    an already matched pair, a hint without a spent hint (or a second one) is 400 and leaves the Round open. At most 300 links; this route reads up to 64 KB.
+    Unity's ignored drags are never sent. A completed Round replays whatever the body holds.
 
     **Changelog 0.54.0 (server-dealt ATC Match and Call Sign Match, dev switch only; docs/plans/server-dealt-matching.md; migration 0048; T42 M-MX).**
     ADDITIVE for every client, no existing field changes. `POST /v1/trips` (201 and 200) gains the OPTIONAL root `matchingBoards` (ten `MatchingBoard`s in
@@ -10324,6 +10332,18 @@ components:
           uniqueItems: true
           items: { type: string, enum: [A, B, C, D] }
           description: "Option ids tapped on a dealt Military Flight, in tap order, effective taps only (no repeat or post-settle taps); `[]` is a timeout with no tap. Send only when `trip.mode` is `dealt`; on any other Round it is 400."
+        matches:
+          type: array
+          maxItems: 300
+          items:
+            type: object
+            additionalProperties: false
+            required: [left, right]
+            properties:
+              left: { type: string, minLength: 1, maxLength: 80, description: "Pair id of the left tile." }
+              right: { type: string, minLength: 1, maxLength: 80, description: "Pair id of the right tile; equal to `left` for a right link." }
+              hint: { type: boolean, const: true, description: "The Reveal Pair element; needs `left` = `right` and a hint spent on this Round." }
+          description: "Links made on a dealt ATC Match / Call Sign Match Flight, in time order, effective links only (not drags Unity ignores). Required there (`[]` = nothing linked); on any other Round it is 400."
 
     DailyHintRequest:
       type: object

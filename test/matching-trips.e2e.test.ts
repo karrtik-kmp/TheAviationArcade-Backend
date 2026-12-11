@@ -217,9 +217,11 @@ describe.each(MODULES)("%s Trip open", (module) => {
     await sql.query("UPDATE content_items SET version = 1 WHERE module = $1", [module]);
   });
 
-  it("a Round on the dealt Trip with v1 facts banks; picks and a non-null aircraftKey are 400", async () => {
+  it("a Round on the dealt Trip banks with the links in matches; picks and a non-null aircraftKey are 400", async () => {
     const p = await newPlayer();
-    const trip = (await open(on, p, module)).body.trip.tripId as string;
+    const opened = await open(on, p, module);
+    const trip = opened.body.trip.tripId as string;
+    const links = (opened.body.matchingBoards[0].pairs as { id: string }[]).map((x) => ({ left: x.id, right: x.id }));
     const issue = async () => {
       const res = await request(on.server).post("/v1/rounds").set(p.auth).send({ tripId: trip });
       expect(res.status, JSON.stringify(res.body)).toBe(201);
@@ -230,7 +232,7 @@ describe.each(MODULES)("%s Trip open", (module) => {
       request(on.server)
         .post(`/v1/rounds/${id}/result`)
         .set(p.auth)
-        .send({ finished: true, errorCount: 0, usedHint: false, timeRemainingFraction: 0.9, aircraftKey: null, answerMs: 1500, attempts: 1, ...extra });
+        .send({ finished: true, errorCount: 0, usedHint: false, timeRemainingFraction: 0.9, aircraftKey: null, answerMs: 1500, attempts: 1, matches: links, ...extra });
     const first = await issue();
     const withPicks = await result(first, { picks: ["A"] });
     expect(withPicks.status).toBe(400);

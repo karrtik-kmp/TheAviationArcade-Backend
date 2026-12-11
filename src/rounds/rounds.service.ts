@@ -18,6 +18,9 @@ import { EMPTY_COUNTERS, localDateTimeOf, recordPlayedDay } from "../rules/trips
 import { APP_CONFIG } from "../config/config.module.js";
 import type { AppConfig } from "../config/config.module.js";
 import { dealtFlightRefusal, deriveChoiceFacts } from "./dealt-identity.js";
+import { deriveMatchFacts } from "./dealt-matches.js";
+import { MATCHING_MODULES } from "../content/matching-boards.js";
+import { readMatchingBoards } from "../trips/matching-deck.js";
 import { toCounters } from "../trips/counters-store.js";
 import { readDealtFlight } from "../trips/trip-deck.js";
 import {
@@ -65,6 +68,8 @@ export type RoundResultInput = {
   attempts: number;
   /** Option ids tapped on a dealt Military Flight, in order; the derived finished/errorCount/attempts replace the three above. */
   picks?: readonly string[];
+  /** Links made on a dealt matching Flight, in order, by pair id; the derived facts must equal the four claimed ones. */
+  matches?: readonly { left: string; right: string; hint?: true }[];
 };
 
 export type HintGrant = { kind: "trip_grant" | "day_streak_grant" | "member_day_grant"; hints: number; ref: string };
@@ -308,6 +313,34 @@ export class RoundsService {
         }
         facts = { ...facts, ...d };
       }
+      // A dealt ATC Match / Call Sign Match Flight (matching.v1 deck, docs/plans/matches-fact.md): the facts derive from the links in `matches`
+      // and must equal the client's. Gated on the module, not on the dealing switch, so an open Trip with a deck stays checked.
+      let usedHint = input.usedHint;
+      const boards = (MATCHING_MODULES as readonly string[]).includes(round.module) ? await readMatchingBoards(tx, trip.id) : undefined;
+      if (boards) {
+        const board = boards[round.flightNumber - 1];
+        if (!board) throw new Error(`Stored matching deck of Trip ${trip.id} has no board for Flight ${round.flightNumber}.`);
+        if (input.matches === undefined) {
+          return { value: { kind: "invalid_facts", reason: "matches are required for a dealt matching Round." } };
+        }
+        const derived = deriveMatchFacts(input.matches, board, round.hintUsed);
+        if (!derived.ok) return { value: { kind: "invalid_facts", reason: derived.reason } };
+        const d = derived.facts;
+        // A hint spent after the board completed reveals nothing, so the expected flag is a hint element or a spent hint.
+        const expectedHint = d.usedHint || round.hintUsed;
+        const claimed = { finished: input.finished, errorCount: input.errorCount, attempts: input.attempts, usedHint: input.usedHint };
+        const expected = { ...d, usedHint: expectedHint };
+        for (const field of ["finished", "errorCount", "attempts", "usedHint"] as const) {
+          if (claimed[field] !== expected[field]) {
+            this.logger.warn(`matches disagree with the client's ${field} on round ${roundId}: ${claimed[field]}/${expected[field]} (client/derived)`);
+            return { value: { kind: "invalid_facts", reason: `${field} does not match the matches list (client ${claimed[field]}, derived ${expected[field]}).` } };
+          }
+        }
+        facts = { ...facts, finished: d.finished, errorCount: d.errorCount, attempts: d.attempts };
+        usedHint = expectedHint;
+      } else if (input.matches !== undefined) {
+        return { value: { kind: "invalid_facts", reason: "matches only apply to a dealt matching Round." } };
+      }
       const refusal = dealt ? dealtFlightRefusal(facts, dealt) : null;
       if (refusal !== null) return { value: { kind: "invalid_facts", reason: refusal } };
       const checked = checkFlightFacts(
@@ -336,7 +369,7 @@ export class RoundsService {
         {
           finished: facts.finished,
           errorCount: facts.errorCount,
-          usedHint: input.usedHint,
+          usedHint,
           timeRemainingFraction: input.timeRemainingFraction,
           pleasureCruise: round.pleasureCruise,
           hintPaid: round.hintUsed,
