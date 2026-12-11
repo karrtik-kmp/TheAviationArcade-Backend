@@ -12,6 +12,7 @@ import {
   formatEditorialId,
   isEditorialKind,
   normaliseEditorialData,
+  normaliseEditorialPatch,
   parseEditorialId,
   publishErrors,
   relyOnFactualSourceWaiver,
@@ -219,6 +220,40 @@ describe("helpers", () => {
     expect(formatEditorialId(12)).toBe("ed-12");
     expect(parseEditorialId("ed-12")).toBe(12);
     for (const bad of ["ed-0", "ed-01", "ed-", "med-1", "ed-1x", "ed-1000000000000000", "12", " ed-1"]) expect(parseEditorialId(bad), bad).toBeUndefined();
+  });
+});
+
+// T47 (docs/plans/potd-aircraft-featured-order.md): the PATCH values. Structure is the controller's (400); these are the 422 values.
+describe("normaliseEditorialPatch", () => {
+  it("keeps only what was sent: absent stays absent, null clears, text is trimmed", () => {
+    expect(normaliseEditorialPatch({})).toEqual({ patch: {}, errors: [] });
+    expect(normaliseEditorialPatch({ manufacturer: "  Boeing ", model: null, featured: false, galleryOrder: null })).toEqual({
+      patch: { manufacturer: "Boeing", model: null, featured: false, galleryOrder: null },
+      errors: [],
+    });
+  });
+
+  it("refuses a blank, an over-long, a control-character and a lone-surrogate text, each named and none echoed", () => {
+    for (const bad of ["", "   ", "x".repeat(101), "a\u0007b", "a\ud800b", "tab\there"]) {
+      const { patch, errors } = normaliseEditorialPatch({ variant: bad });
+      expect(errors, JSON.stringify(bad)).toHaveLength(1);
+      expect(errors[0]).toContain("variant");
+      expect(patch).toEqual({});
+    }
+  });
+
+  it("counts code points: 100 astral characters pass, 101 fail", () => {
+    expect(normaliseEditorialPatch({ model: "\u{1F6E9}".repeat(100) }).errors).toEqual([]);
+    expect(normaliseEditorialPatch({ model: "\u{1F6E9}".repeat(101) }).errors).toHaveLength(1);
+  });
+
+  it("galleryOrder is 1 to 10000", () => {
+    for (const ok of [1, 10000]) expect(normaliseEditorialPatch({ galleryOrder: ok }).errors).toEqual([]);
+    for (const bad of [0, -1, 10001]) expect(normaliseEditorialPatch({ galleryOrder: bad }).errors, String(bad)).toHaveLength(1);
+  });
+
+  it("lists every problem, not just the first", () => {
+    expect(normaliseEditorialPatch({ manufacturer: "", model: "", galleryOrder: 0 }).errors).toHaveLength(3);
   });
 });
 

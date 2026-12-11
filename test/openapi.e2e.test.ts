@@ -1834,7 +1834,7 @@ describe("openapi contract: the Plane of the Day gallery (0.41.0)", () => {
 
   it("the response schemas are strict and require the new PublicFeature keys", () => {
     const feature = {
-      id: "ed-1", date: "2026-12-01", title: "T", aircraft: "A", airport: null, photographer: "", photographerLink: null, instagram: "", description: "D",
+      id: "ed-1", date: "2026-12-01", title: "T", aircraft: "A", manufacturer: null, model: null, variant: null, featured: false, airport: null, photographer: "", photographerLink: null, instagram: "", description: "D",
       image: { mediaId: "med-1", version: 1, sha256: "a".repeat(64), width: 1, height: 1, contentType: "image/jpeg", url: null, expiresAt: null, reason: "cdn_not_configured", licence: { credit: "C", licenceName: "L", licenceUrl: null, sourceUrl: null, attributionText: null, creditRequired: true } },
     };
     const { airport: _a, ...noAirport } = feature;
@@ -1842,6 +1842,8 @@ describe("openapi contract: the Plane of the Day gallery (0.41.0)", () => {
     expect(validator("PublicFeature")({ ...feature, photographerLink: { name: "N", url: "https://example.com" }, airport: "KLAX" })).toBe(true);
     expect(validator("PublicFeature")(noAirport)).toBe(false);
     expect(validator("PublicFeature")(noLink)).toBe(false);
+    const { featured: _f, ...noFeatured } = feature;
+    expect(validator("PublicFeature")(noFeatured)).toBe(false);
     expect(validator("PublicFeature")({ ...feature, extra: 1 })).toBe(false);
     expect(validator("PublicFeature")({ ...feature, photographerLink: { name: "N" } })).toBe(false);
     expect(validator("PublicFeature")({ ...feature, airport: "kl" })).toBe(false);

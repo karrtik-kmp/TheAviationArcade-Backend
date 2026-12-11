@@ -344,6 +344,13 @@
       "when": 1796885820022,
       "tag": "0048_matching_decks",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1796990539888,
+      "tag": "0049_potd_aircraft_placement",
+      "breakpoints": true
     }
   ]
 }

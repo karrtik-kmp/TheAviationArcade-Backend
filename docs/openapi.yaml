@@ -1,10 +1,24 @@
 openapi: 3.1.0
 info:
   title: Airplane Games backend API
-  version: 0.57.1
+  version: 0.58.0
   description: |
     Contract for the Unity client. The code is the source of truth; `test/openapi.e2e.test.ts` fails when
     this file and the code drift (routes, error codes, enums, sample responses).
+
+    **Changelog 0.58.0 (T47 BUILT: Plane of the Day aircraft fields, featured flag and gallery order; migration 0049; docs/plans/potd-aircraft-featured-order.md).**
+    The contract planned by 0.56.0 is now served; nothing is `x-planned` for it any more.
+    - **`PATCH /v1/admin/editorial/{kind}/items/{id}` (`patchEditorialItem`) is served** (it answered 404 before). Admin only, `plane-of-the-day` only. Keys of the
+      wrong type, `galleryOrder` that is not an integer, an unknown or refused key and an empty patch are 400; values (blank or over-long text, `galleryOrder`
+      outside 1 to 10000) are 422 `content_invalid` before the item is locked; an `identifier` item is 422. The audit row names the changed fields only, never values.
+    - **New keys are always present.** `PublicFeature` (list, archive, by id) carries `manufacturer`, `model`, `variant` (effective value) and `featured`;
+      `EditorialItem` carries `manufacturer`, `model`, `variant`, `featured`, `galleryOrder` and `submissionAircraft`; `MediaItem.submission` carries
+      `manufacturer`, `model` and `variant`. The submission inputs (`X-Submission`, `PUT .../rights`, `PATCH /v1/admin/media/{mediaId}`) accept the three optional texts.
+    - **Order.** `GET /v1/public/plane-of-the-day` orders by `gallery_order ASC NULLS LAST, date_key DESC, updated_at DESC, id DESC`: pick today's entry by `date`,
+      not `features[0]`.
+    - **Parser widening.** These schemas are strict (`additionalProperties: false`): a consumer with a strict decoder (website, Admin, Unity) must accept the new
+      keys before it vendors this contract, or it will reject every Plane of the Day, editorial and media read.
+    - **Fix.** A photo whose submission has no airport now shows its public name and Instagram handle on public reads (they were dropped before).
 
     **Changelog 0.57.1 (`matches` hint check relaxed; docs/plans/matches-fact.md; no migration).** On a dealt matching Round where this Round's hint was
     spent but the body has no hint element (a hint spent after the board was complete, or a hint response the client never received), `usedHint` may be
@@ -4434,11 +4448,10 @@ paths:
         the normalised fields, so the key order of the JSON and `@` in the handle do not matter): it answers 200 with the item as stored now (current state; nothing new is written).
         Anything else with that key (another operation, another `mediaId`, other bytes, another statement, another submission) is 422 `idempotency_key_reused`. Two callers
         may use the same key independently. Counts against the rate limit before the body is read. Exempt from the client version gate.
-      x-planned-change:
-        note: |
-          Planned (T47). The submission JSON gains three optional keys, `manufacturer`, `model` and `variant` (each 1 to 100 code points, trimmed, no control
-          characters; `null` or absent means none). The submission is replaced as a whole, so an omitted aircraft key is cleared. A replay of an `Idempotency-Key` with changed aircraft fields is 422 `idempotency_key_reused` (the digest will include them only when set, so an old key replays as before). The
-          `X-Submission` limit stays 6144 characters.
+
+        **Aircraft text (0.58.0).** The submission JSON takes three optional keys, `manufacturer`, `model` and `variant` (each 1 to 100 code points, trimmed, no control
+        characters; `null` or absent means none). The submission is replaced as a whole, so an omitted aircraft key is cleared. A replay of an `Idempotency-Key` with changed aircraft fields is 422 `idempotency_key_reused` (the digest includes them only when set, so an old key replays as before). The
+        `X-Submission` limit stays 6144 characters.
       parameters:
         - $ref: "#/components/parameters/MediaIdempotencyKey"
         - $ref: "#/components/parameters/MediaRightsStatementHeader"
@@ -4637,11 +4650,10 @@ paths:
         `reviewCleared: "changes_requested"`); a 200 no-op (stored values sent back), and any change by a non-owner admin, leave the
         review alone. Order: role, ownership (404), `revision` fence (409), the `creditRequired` 403, the non-owner-admin 403, then
         `media_declined`, then the v2 422 checks.
-      x-planned-change:
-        note: |
-          Planned (T47). The body gains `manufacturer`, `model` and `variant` (each text 1 to 100 code points or null; absent keeps, null clears; stored in
-          place, no version). Owner only: a non-owner admin gets 403 `forbidden` for any of them. On a declined item they may be cleared, not set. The audit row
-          carries the flag `aircraftChanged`, never the values. `MediaItem.submission` carries the three keys.
+
+        **Aircraft text (0.58.0).** The body takes `manufacturer`, `model` and `variant` (each text 1 to 100 code points or null; absent keeps, null clears; stored in
+        place, no version). Owner only: a non-owner admin gets 403 `forbidden` for any of them. On a declined item they may be cleared, not set. The audit row
+        carries the flag `aircraftChanged`, never the values. `MediaItem.submission` carries the three keys.
       parameters:
         - $ref: "#/components/parameters/MediaIdPath"
       requestBody:
@@ -4722,11 +4734,10 @@ paths:
         `mediaId`, the same sha256, the same `X-Rights-Statement` and, for v2, the same submission (normalised digest), and answers 200 with the item as stored now (current state; nothing new is written). Anything
         else with that key (another operation, another `mediaId`, other bytes, another statement, another submission) is 422 `idempotency_key_reused`. A new version bumps
         `revision`; one audit row. Exempt from the client version gate.
-      x-planned-change:
-        note: |
-          Planned (T47). The submission JSON gains three optional keys, `manufacturer`, `model` and `variant` (each 1 to 100 code points, trimmed, no control
-          characters; `null` or absent means none). The submission is replaced as a whole, so an omitted aircraft key is cleared. A replay of an `Idempotency-Key` with changed aircraft fields is 422 `idempotency_key_reused` (the digest will include them only when set, so an old key replays as before). The
-          `X-Submission` limit stays 6144 characters.
+
+        **Aircraft text (0.58.0).** The submission JSON takes three optional keys, `manufacturer`, `model` and `variant` (each 1 to 100 code points, trimmed, no control
+        characters; `null` or absent means none). The submission is replaced as a whole, so an omitted aircraft key is cleared. A replay of an `Idempotency-Key` with changed aircraft fields is 422 `idempotency_key_reused` (the digest includes them only when set, so an old key replays as before). The
+        `X-Submission` limit stays 6144 characters.
       parameters:
         - $ref: "#/components/parameters/MediaIdPath"
         - $ref: "#/components/parameters/MediaIdempotencyKey"
@@ -4820,10 +4831,9 @@ paths:
         (checked after the `revision` fence and before `rights_already_stated`); an admin who owns the item is not blocked.
 
         Bumps `revision`, one `media_rights` audit row. Exempt from the client version gate.
-      x-planned-change:
-        note: |
-          Planned (T47). The v2 `submission` gains the optional `manufacturer`, `model` and `variant` (see `MediaSubmission`); like the rest of the
-          submission they are replaced as a whole, so an omitted aircraft key is cleared.
+
+        The v2 `submission` takes the optional `manufacturer`, `model` and `variant` (see `MediaSubmission`); like the rest of the
+        submission they are replaced as a whole, so an omitted aircraft key is cleared.
       parameters:
         - $ref: "#/components/parameters/MediaIdPath"
       requestBody:
@@ -6029,11 +6039,10 @@ paths:
         Rate limit: the per-IP public tier (`RATE_LIMIT_PUBLIC_PER_MIN`), 429 with `Retry-After`. The website calls this from its
         server, so every guest shares that one budget: cache the answer on the server, refresh ahead of the earliest image
         `expiresAt`, and keep serving the cached answer when this route answers 429.
-      x-planned-change:
-        note: |
-          Planned (T47). New order: `gallery_order ASC NULLS LAST, date_key DESC, updated_at DESC, id DESC`, still at most 100 and `no-store`.
-          Today's entry is NOT `features[0]` any more: pick it by `date`. Each `PublicFeature` gains `manufacturer`, `model`, `variant` (the effective
-          value: the entry's staff override, else the photographer's) and `featured`. `galleryOrder` is not public.
+
+        **Order and aircraft fields (0.58.0).** `features` are ordered `gallery_order ASC NULLS LAST, date_key DESC, updated_at DESC, id DESC`, still at most 100 and `no-store`.
+        Today's entry is NOT `features[0]` any more: pick it by `date`. Each `PublicFeature` carries `manufacturer`, `model`, `variant` (the effective
+        value: the entry's staff override, else the photographer's) and `featured`. `galleryOrder` is not public.
       security: []
       parameters:
         - name: timeZone
@@ -6089,10 +6098,9 @@ paths:
         back as `If-None-Match` for 304. Image links are signed with the time floored to the hour, so a body does not change within the
         hour and a link lasts at least 23 hours. Errors are `no-store`. Rate limit: the per-IP public tier (`RATE_LIMIT_PUBLIC_PER_MIN`),
         429 with `Retry-After`; cache on the website's server and keep serving the cached page on 429.
-      x-planned-change:
-        note: |
-          Planned (T47). Each `PublicFeature` carries the new keys `manufacturer`, `model`, `variant` (effective value) and `featured`.
-          The order and the cursor are unchanged.
+
+        Each `PublicFeature` carries `manufacturer`, `model`, `variant` (effective value) and `featured` (0.58.0).
+        The order and the cursor are unchanged.
       security: []
       parameters:
         - { name: timeZone, in: query, required: false, schema: { type: string, minLength: 1, maxLength: 64, default: UTC, example: Europe/London } }
@@ -6142,9 +6150,8 @@ paths:
         leaks and is indistinguishable from an id that does not exist. `timeZone` works as on `GET /v1/public/plane-of-the-day`; it is
         the only query key (an unknown or repeated key is 400). Caching, `ETag`, 304 and rate limit are those of
         `GET /v1/public/plane-of-the-day/archive`.
-      x-planned-change:
-        note: |
-          Planned (T47). The `PublicFeature` carries the new keys `manufacturer`, `model`, `variant` (effective value) and `featured`.
+
+        The `PublicFeature` carries `manufacturer`, `model`, `variant` (effective value) and `featured` (0.58.0).
       security: []
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, pattern: "^ed-[1-9][0-9]{0,14}$" }, example: ed-12 }
@@ -6282,11 +6289,10 @@ paths:
         row. Otherwise the version goes up by one and one `editorial_save` audit row records the changed field names (never the
         text). `dateKey` absent means null. Ruling WC-1: there are no usage offers; "published photo with a credit" is the photo
         rule.
-      x-planned-change:
-        note: |
-          Planned (T47). The PUT never reads or writes `manufacturer`, `model`, `variant`, `featured` or `galleryOrder`: they are changed only by
-          `PATCH` on this path. A PUT after a PATCH with the old `version` is 409 `version_conflict`. `EditorialItem` gains the five fields and the
-          read-only `submissionAircraft`.
+
+        **Aircraft fields (0.58.0).** The PUT never reads or writes `manufacturer`, `model`, `variant`, `featured` or `galleryOrder`: they are changed only by
+        `PATCH` on this path. A PUT after a PATCH with the old `version` is 409 `version_conflict`. `EditorialItem` carries the five fields and the
+        read-only `submissionAircraft`.
       parameters:
         - $ref: "#/components/parameters/EditorialKind"
         - $ref: "#/components/parameters/EditorialItemId"
@@ -6330,7 +6336,7 @@ paths:
       operationId: patchEditorialItem
       summary: Change the aircraft overrides, featured flag or gallery order of a Plane of the Day item
       description: |
-        PLANNED (T47), not built: answers 404 `not_found` today. Admin only (bearer or session cookie). Changes only `manufacturer`, `model`, `variant`,
+        Admin only (bearer or session cookie). Changes only `manufacturer`, `model`, `variant`,
         `featured` and `galleryOrder` of a `plane-of-the-day` item, in any status; no publish or photo rule is re-run. Strict body: `photographer`,
         `instagram`, `publicName`, `publicLink`, `airport`, `credit`, `status`, `dateKey` and `data` are refused (400 `invalid_request`, T16).
 
@@ -6347,8 +6353,6 @@ paths:
         one of the other kind is 404; a stale `version` is 409 `version_conflict`; an `identifier` item is 422 `content_invalid`. A patch that changes nothing
         is 200 `changed: false` (no version bump, no audit row). Otherwise `version` goes up by one, `updatedAt` and the editor are set, and one
         `editorial_save` audit row records the changed field names (never the text). A reordered entry therefore rises in the desk list.
-      x-planned: true
-      x-planned-note: Not built. Task T47 (Phase B) in docs/plans/potd-aircraft-featured-order.md. Answers 404 not_found today.
       parameters:
         - $ref: "#/components/parameters/EditorialKind"
         - $ref: "#/components/parameters/EditorialItemId"
@@ -7975,12 +7979,12 @@ components:
         The photographer's submission fields for a v2 upload. NOT `required: true` at the parameter level because it depends on the
         statement: it is required with `X-Rights-Statement: v2_agreement_2026-12-01` (400 `invalid_request` when missing) and refused
         with a v1 statement (400). Value: base64url (RFC 4648 section 5, alphabet `A-Z a-z 0-9 - _`, NO padding, canonical encoding)
-        of the UTF-8 JSON `{ "fullName", "title", "credit", "instagramHandle"?, "instagramDisplayConsent"?, "airport"?, "publicName"?, "publicLink"? }`
+        of the UTF-8 JSON `{ "fullName", "title", "credit", "instagramHandle"?, "instagramDisplayConsent"?, "airport"?, "publicName"?, "publicLink"?, "manufacturer"?, "model"?, "variant"? }`
         (`publicName` and `publicLink` together or not at all), written with non-ASCII
         characters unescaped (the `JSON.stringify` default). Field rules are those of `MediaSubmission`. In JavaScript:
         `Buffer.from(JSON.stringify(obj), "utf8").toString("base64url")`. It rides a header because the body is the raw image and a
         query string would put names in access logs. `description` is not part of it: `PATCH` it after the upload.
-        Planned (T47): three more optional keys, `manufacturer`, `model` and `variant` (see `MediaSubmission`); the 6144 limit stays.
+        Three more optional keys (0.58.0), `manufacturer`, `model` and `variant` (see `MediaSubmission`); the 6144 limit stays.
 
         Refused with 400 `invalid_request` (the message never echoes a value), all before the `Idempotency-Key` lookup: not 1 to
         6144 characters of the base64url alphabet (a header sent twice fails this); padding or a non-canonical last character; invalid
@@ -11574,10 +11578,9 @@ components:
           maxLength: 2048
           pattern: '^https?://[^\s]+$'
           description: Optional (0.41.0). An `http` or `https` URL without userinfo or whitespace (the normalised href is stored); sent together with `publicName`, else 400.
-      x-planned-properties:
-        manufacturer: { type: [string, "null"], minLength: 1, maxLength: 100, description: "Planned (T47). AircraftText: 1 to 100 code points, trimmed, no control characters, no lone surrogates; null or absent means none. Whole-submission replace: omitted clears." }
-        model: { type: [string, "null"], minLength: 1, maxLength: 100, description: "Planned (T47). AircraftText, as `manufacturer`." }
-        variant: { type: [string, "null"], minLength: 1, maxLength: 100, description: "Planned (T47). AircraftText, as `manufacturer`." }
+        manufacturer: { type: [string, "null"], minLength: 1, maxLength: 100, description: "Optional (0.58.0). AircraftText: 1 to 100 code points, trimmed, no control characters, no lone surrogates; null or absent means none. Whole-submission replace: omitted clears." }
+        model: { type: [string, "null"], minLength: 1, maxLength: 100, description: "Optional. AircraftText, as `manufacturer`." }
+        variant: { type: [string, "null"], minLength: 1, maxLength: 100, description: "Optional. AircraftText, as `manufacturer`." }
     MediaRightsRequest:
       description: |
         A union discriminated by `statement`. `submission` is required with v2 and refused (400) with v1.
@@ -11681,7 +11684,7 @@ components:
           oneOf:
             - type: object
               additionalProperties: false
-              required: [fullName, instagramHandle, instagramDisplayConsent, airport, publicName, publicLink]
+              required: [fullName, instagramHandle, instagramDisplayConsent, airport, publicName, publicLink, manufacturer, model, variant]
               properties:
                 fullName: { type: [string, "null"], minLength: 1, maxLength: 200 }
                 instagramHandle: { type: [string, "null"], pattern: "^[A-Za-z0-9._]{1,30}$" }
@@ -11689,10 +11692,9 @@ components:
                 airport: { type: [string, "null"], pattern: "^[A-Z]{3,4}$", description: Public ICAO or IATA code (0.41.0). }
                 publicName: { type: [string, "null"], minLength: 1, maxLength: 100, description: Public photographer name (0.41.0); null together with `publicLink`. }
                 publicLink: { type: [string, "null"], maxLength: 2048, description: Public photographer link (0.41.0), an http or https URL; null together with `publicName`. }
-              x-planned-properties:
-                manufacturer: { type: [string, "null"], minLength: 1, maxLength: 100, description: "Planned (T47). The photographer's aircraft manufacturer; null when none. Always present once built." }
-                model: { type: [string, "null"], minLength: 1, maxLength: 100, description: "Planned (T47). The aircraft model; null when none." }
-                variant: { type: [string, "null"], minLength: 1, maxLength: 100, description: "Planned (T47). The aircraft variant; null when none." }
+                manufacturer: { type: [string, "null"], minLength: 1, maxLength: 100, description: "The photographer's aircraft manufacturer (0.58.0); null when none. Always present." }
+                model: { type: [string, "null"], minLength: 1, maxLength: 100, description: "The aircraft model; null when none. Always present." }
+                variant: { type: [string, "null"], minLength: 1, maxLength: 100, description: "The aircraft variant; null when none. Always present." }
             - type: "null"
         review:
           description: |
@@ -11831,10 +11833,9 @@ components:
             name: { type: string, minLength: 1, maxLength: 100 }
             url: { type: string, maxLength: 2048, pattern: '^https?://[^\s]+$', description: An `http` or `https` URL without userinfo or whitespace. }
         note: { type: string, minLength: 1, maxLength: 500 }
-      x-planned-properties:
-        manufacturer: { type: [string, "null"], minLength: 1, maxLength: 100, description: "Planned (T47). AircraftText or null (clears); absent keeps. Stored on the item in place (no version). Owner only: a non-owner admin gets 403 `forbidden`; on a declined item it may be cleared, not set." }
-        model: { type: [string, "null"], minLength: 1, maxLength: 100, description: "Planned (T47). As `manufacturer`." }
-        variant: { type: [string, "null"], minLength: 1, maxLength: 100, description: "Planned (T47). As `manufacturer`." }
+        manufacturer: { type: [string, "null"], minLength: 1, maxLength: 100, description: "AircraftText or null (clears); absent keeps (0.58.0). Stored on the item in place (no version). Owner only: a non-owner admin gets 403 `forbidden`; on a declined item it may be cleared, not set." }
+        model: { type: [string, "null"], minLength: 1, maxLength: 100, description: "As `manufacturer`." }
+        variant: { type: [string, "null"], minLength: 1, maxLength: 100, description: "As `manufacturer`." }
     ContentItemMediaRequest:
       type: object
       additionalProperties: false
@@ -11887,7 +11888,7 @@ components:
     EditorialItem:
       type: object
       additionalProperties: false
-      required: [id, kind, mediaId, status, dateKey, version, data, createdAt, updatedAt]
+      required: [id, kind, mediaId, status, dateKey, version, data, manufacturer, model, variant, featured, galleryOrder, submissionAircraft, createdAt, updatedAt]
       properties:
         id: { type: string, pattern: "^ed-[1-9][0-9]{0,14}$" }
         kind: { $ref: "#/components/schemas/EditorialKind" }
@@ -11901,14 +11902,13 @@ components:
         data: { $ref: "#/components/schemas/EditorialData" }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
-      x-planned-properties:
-        manufacturer: { type: [string, "null"], minLength: 1, maxLength: 100, description: "Planned (T47). Staff OVERRIDE of the aircraft manufacturer; null means the entry follows the submission. Public reads serve the override, else the submission value." }
-        model: { type: [string, "null"], minLength: 1, maxLength: 100, description: "Planned (T47). Staff override of the aircraft model; null follows the submission." }
-        variant: { type: [string, "null"], minLength: 1, maxLength: 100, description: "Planned (T47). Staff override of the aircraft variant; null follows the submission. All T47 keys are always present once built; an `identifier` item has null overrides, `featured` false, `galleryOrder` null and an all-null `submissionAircraft`." }
-        featured: { type: boolean, description: "Planned (T47). A label for the website; not exclusive, no effect on order. Default false." }
-        galleryOrder: { type: [integer, "null"], minimum: 1, maximum: 10000, description: "Planned (T47). Position in the public Plane of the Day read (ascending, nulls last, then newest date). Not unique. Admin view only." }
+        manufacturer: { type: [string, "null"], minLength: 1, maxLength: 100, description: "Staff OVERRIDE of the aircraft manufacturer (0.58.0); null means the entry follows the submission. Public reads serve the override, else the submission value." }
+        model: { type: [string, "null"], minLength: 1, maxLength: 100, description: "Staff override of the aircraft model; null follows the submission." }
+        variant: { type: [string, "null"], minLength: 1, maxLength: 100, description: "Staff override of the aircraft variant; null follows the submission. All these keys are always present; an `identifier` item has null overrides, `featured` false, `galleryOrder` null and an all-null `submissionAircraft`." }
+        featured: { type: boolean, description: "A label for the website; not exclusive, no effect on order. Default false." }
+        galleryOrder: { type: [integer, "null"], minimum: 1, maximum: 10000, description: "Position in the public Plane of the Day read (ascending, nulls last, then newest date). Not unique. Admin view only." }
         submissionAircraft:
-          description: "Planned (T47). Read-only: the photographer's submission values, so the desk can show which value is in effect. Staff cannot force a field blank while these hold a value. All three null when the photo has no submission row."
+          description: "Read-only: the photographer's submission values, so the desk can show which value is in effect. Staff cannot force a field blank while these hold a value. All three null when the photo has no submission row."
           type: object
           additionalProperties: false
           required: [manufacturer, model, variant]
@@ -11955,7 +11955,7 @@ components:
       additionalProperties: false
       required: [version]
       description: |
-        PLANNED (T47), body of `PATCH /v1/admin/editorial/{kind}/items/{id}`. At least one of `manufacturer`, `model`, `variant`, `featured` and `galleryOrder`
+        Body of `PATCH /v1/admin/editorial/{kind}/items/{id}`. At least one of `manufacturer`, `model`, `variant`, `featured` and `galleryOrder`
         besides `version` (else 400). Absent keeps the stored value; `null` clears (drops the override for the three texts). Any other key is 400. The length and range limits below are checked as values: breaking one is 422 `content_invalid`, not 400 (see the operation).
       anyOf:
         - required: [manufacturer]
@@ -11975,7 +11975,7 @@ components:
       minLength: 1
       maxLength: 100
       description: |
-        PLANNED (T47). 1 to 100 code points (the same rule as `publicName`): trimmed, no control characters, no lone surrogates, any Unicode. A blank string
+        1 to 100 code points (the same rule as `publicName`): trimmed, no control characters, no lone surrogates, any Unicode. A blank string
         is not a value (422); send `null` to clear (or omit to keep). Length counts code points, not UTF-16 units.
     EditorialChange:
       type: object
@@ -12001,12 +12001,16 @@ components:
       description: |
         One Plane of the Day feature as a guest sees it. Only these fields exist: no staff-typed credit (the one public credit is
         `image.licence.credit`), answer, distractor, difficulty, source, status, version, owner or rights.
-      required: [id, date, title, aircraft, airport, photographer, photographerLink, instagram, description, image]
+      required: [id, date, title, aircraft, manufacturer, model, variant, featured, airport, photographer, photographerLink, instagram, description, image]
       properties:
         id: { type: string, pattern: "^ed-[1-9][0-9]{0,14}$" }
         date: { type: string, pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" }
         title: { type: string }
         aircraft: { type: string }
+        manufacturer: { type: [string, "null"], minLength: 1, maxLength: 100, description: "The effective aircraft manufacturer (0.58.0): the entry's staff override, else the photographer's; null when neither. Always present." }
+        model: { type: [string, "null"], minLength: 1, maxLength: 100, description: "The effective aircraft model; null when none. Always present." }
+        variant: { type: [string, "null"], minLength: 1, maxLength: 100, description: "The effective aircraft variant; null when none. Always present." }
+        featured: { type: boolean, description: "A label for the website; not exclusive, no effect on order. Always present. `galleryOrder` is not public." }
         airport: { type: [string, "null"], pattern: "^[A-Z]{3,4}$", description: "The photographer's ICAO or IATA code (0.41.0); null when none was given." }
         photographer: { type: string, maxLength: 100, description: "The photographer's public name from their submission (0.41.0); `\"\"` when none. Never staff text." }
         photographerLink:
@@ -12017,11 +12021,6 @@ components:
         instagram: { type: string, description: "`@handle` while the photographer's display consent is true, else `\"\"` (0.41.0). Never staff text." }
         description: { type: string }
         image: { $ref: "#/components/schemas/ImageRef" }
-      x-planned-properties:
-        manufacturer: { type: [string, "null"], minLength: 1, maxLength: 100, description: "Planned (T47). The effective aircraft manufacturer: the entry's staff override, else the photographer's; null when neither." }
-        model: { type: [string, "null"], minLength: 1, maxLength: 100, description: "Planned (T47). The effective aircraft model; null when none." }
-        variant: { type: [string, "null"], minLength: 1, maxLength: 100, description: "Planned (T47). The effective aircraft variant; null when none. The four planned keys are always present once built (null / false when none)." }
-        featured: { type: boolean, description: "Planned (T47). A label for the website; not exclusive, no effect on order. `galleryOrder` is not public." }
     PhotographerLink:
       type: object
       additionalProperties: false

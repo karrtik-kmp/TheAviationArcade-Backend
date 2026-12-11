@@ -19,14 +19,16 @@ import {
   dateKeyErrors,
   formatEditorialId,
   normaliseEditorialData,
+  normaliseEditorialPatch,
   publishErrors,
   relyOnFactualSourceWaiver,
 } from "./editorial-rules.js";
-import type { EditorialData } from "./editorial-rules.js";
+import type { EditorialData, EditorialPatch } from "./editorial-rules.js";
 import { ARCHIVE_DEFAULT_LIMIT, afterCursor, decodeCursor, encodeCursor, instagramSql, publicFilter } from "./editorial-archive.js";
 import type { ArchiveQuery } from "./editorial-archive.js";
 import { toEditorialView, toPublicFeature } from "./editorial-view.js";
-import type { EditorialItemView, PublicFeatureView } from "./editorial-view.js";
+import type { AircraftView, EditorialItemView, PublicFeatureView } from "./editorial-view.js";
+import type { EditorialItemRow } from "../../db/schema.js";
 import { parseTimeZone, viewerDay } from "./local-day.js";
 
 /** What the public read returns at most (pagination deferred). */
@@ -64,12 +66,13 @@ export class EditorialService {
   /** The desk list: newest `updated_at` first, at most EDITORIAL_LIST_LIMIT (ASSUMPTION). */
   async list(kind: EditorialKind): Promise<EditorialItemView[]> {
     const rows = await this.database.db
-      .select()
+      .select({ item: editorialItems, sub: { mediaId: mediaSubmissions.mediaId, manufacturer: mediaSubmissions.manufacturer, model: mediaSubmissions.model, variant: mediaSubmissions.variant } })
       .from(editorialItems)
+      .leftJoin(mediaSubmissions, eq(mediaSubmissions.mediaId, editorialItems.mediaId))
       .where(eq(editorialItems.kind, kind))
       .orderBy(desc(editorialItems.updatedAt), desc(editorialItems.id))
       .limit(EDITORIAL_LIST_LIMIT);
-    return rows.map(toEditorialView);
+    return rows.map((r) => toEditorialView(r.item, r.sub));
   }
 
   /**
@@ -98,7 +101,7 @@ export class EditorialService {
           detail: { id: formatEditorialId(row.id), mediaId: mediaIdOf(mediaId) },
           createdAt: now,
         });
-        return { ok: true, value: toEditorialView(row) };
+        return { ok: true, value: toEditorialView(row, await this.submissionAircraft(tx, row.mediaId)) };
       } catch (error) {
         if (error instanceof ApiError) return { ok: false, error }; // raised before the first write
         throw error;
@@ -116,14 +119,9 @@ export class EditorialService {
   async save(kind: EditorialKind, id: number, change: EditorialSave, principal: string): Promise<EditorialChange> {
     const outcome = await this.database.withTransaction(async (tx): Promise<Outcome<EditorialChange>> => {
       try {
-        const [stored] = await tx.select().from(editorialItems).where(eq(editorialItems.id, id)).for("update");
-        if (!stored || stored.kind !== kind) return { ok: false, error: notFound() };
-        if (stored.version !== change.version) {
-          return {
-            ok: false,
-            error: new ApiError(409, "version_conflict", `The item is at version ${stored.version}, not ${change.version}. Reload it and apply the change again. Nothing was changed.`),
-          };
-        }
+        const locked = await this.lockItem(tx, kind, id, change.version);
+        if (!locked.ok) return locked;
+        const stored = locked.value;
         const shape = normaliseEditorialData(change.data);
         let factualSourceWaived = false;
         const errors = [...shape.errors, ...dateKeyErrors(kind, change.dateKey)];
@@ -143,7 +141,7 @@ export class EditorialService {
         const before = stored.data as EditorialData;
         const unchanged =
           stored.status === change.status && stored.dateKey === change.dateKey && canonicalJson(before) === canonicalJson(shape.data);
-        if (unchanged) return { ok: true, value: { changed: false, item: toEditorialView(stored) } };
+        if (unchanged) return { ok: true, value: { changed: false, item: toEditorialView(stored, await this.submissionAircraft(tx, stored.mediaId)) } };
         const now = await databaseNow(tx);
         const [row] = await tx
           .update(editorialItems)
@@ -180,7 +178,7 @@ export class EditorialService {
           },
           createdAt: now,
         });
-        return { ok: true, value: { changed: true, item: toEditorialView(row) } };
+        return { ok: true, value: { changed: true, item: toEditorialView(row, await this.submissionAircraft(tx, row.mediaId)) } };
       } catch (error) {
         if (error instanceof ApiError) return { ok: false, error };
         throw error;
@@ -191,6 +189,62 @@ export class EditorialService {
   }
 
   /**
+   * T47: change only the aircraft overrides, `featured` and `galleryOrder` of a Plane of the Day item (absent keeps, null clears).
+   * Order: values 422 before any read; then the shared lock (404, 409); then an identifier item is 422. No change writes nothing.
+   * No publish or photo rule is re-run. `data`, `status` and `dateKey` are never touched.
+   */
+  async patch(kind: EditorialKind, id: number, version: number, input: EditorialPatch, principal: string): Promise<EditorialChange> {
+    const { patch, errors } = normaliseEditorialPatch(input);
+    if (errors.length > 0) throw invalid(errors);
+    const outcome = await this.database.withTransaction(async (tx): Promise<Outcome<EditorialChange>> => {
+      const locked = await this.lockItem(tx, kind, id, version);
+      if (!locked.ok) return locked;
+      const stored = locked.value;
+      if (stored.kind !== "plane-of-the-day") return { ok: false, error: invalid(["An Aircraft Identifier item has no aircraft overrides, featured flag or gallery order."]) };
+      const fields = (Object.keys(patch) as (keyof EditorialPatch)[]).filter((key) => patch[key] !== stored[key]);
+      if (fields.length === 0) return { ok: true, value: { changed: false, item: toEditorialView(stored, await this.submissionAircraft(tx, stored.mediaId)) } };
+      const now = await databaseNow(tx);
+      const [row] = await tx
+        .update(editorialItems)
+        .set({ ...patch, version: sql`${editorialItems.version} + 1`, updatedAt: now, updatedBy: principal })
+        .where(and(eq(editorialItems.id, id), eq(editorialItems.version, stored.version)))
+        .returning();
+      if (!row) throw new Error("Editorial item update was not stored."); // the row lock makes this unreachable
+      await tx.insert(adminAudit).values({
+        actor: principal,
+        action: "editorial_save",
+        target: kind,
+        detail: { id: formatEditorialId(id), fromVersion: stored.version, version: row.version, fromStatus: stored.status, status: row.status, fromDateKey: stored.dateKey, dateKey: row.dateKey, fields },
+        createdAt: now,
+      });
+      return { ok: true, value: { changed: true, item: toEditorialView(row, await this.submissionAircraft(tx, row.mediaId)) } };
+    });
+    if (!outcome.ok) throw outcome.error;
+    return outcome.value;
+  }
+
+  /** Lock one item FOR UPDATE; a missing id or another kind is 404, a stale `version` is 409 `version_conflict`. Shared by save and patch (G7). */
+  private async lockItem(tx: Tx, kind: EditorialKind, id: number, version: number): Promise<Outcome<EditorialItemRow>> {
+    const [stored] = await tx.select().from(editorialItems).where(eq(editorialItems.id, id)).for("update");
+    if (!stored || stored.kind !== kind) return { ok: false, error: notFound() };
+    if (stored.version !== version) {
+      return {
+        ok: false,
+        error: new ApiError(409, "version_conflict", `The item is at version ${stored.version}, not ${version}. Reload it and apply the change again. Nothing was changed.`),
+      };
+    }
+    return { ok: true, value: stored };
+  }
+
+  private async submissionAircraft(tx: Tx, mediaId: number): Promise<AircraftView | null> {
+    const [row] = await tx
+      .select({ manufacturer: mediaSubmissions.manufacturer, model: mediaSubmissions.model, variant: mediaSubmissions.variant })
+      .from(mediaSubmissions)
+      .where(eq(mediaSubmissions.mediaId, mediaId));
+    return row ?? null;
+  }
+
+  /**
    * The Plane of the Day features a viewer in `timeZone` may see (default UTC): scheduled or published items dated on or before the
    * viewer's day, whose media is published, not demo-owned and has a licence credit. One read, so the answer is one snapshot. The
    * day is computed here from ONE database instant (never a client clock) and clamped to the furthest-ahead zone's date.
@@ -198,7 +252,7 @@ export class EditorialService {
   async planeOfTheDay(timeZone: string | undefined): Promise<{ day: string; features: PublicFeatureView[] }> {
     const { now, day } = await this.clock(timeZone);
     const where = publicFilter({ demo: this.config.demoPrincipal, day, bound: "onOrBefore" });
-    const rows = await this.publicRows(where).orderBy(desc(editorialItems.dateKey), desc(editorialItems.updatedAt), desc(editorialItems.id)).limit(PUBLIC_FEATURE_LIMIT);
+    const rows = await this.publicRows(where).orderBy(sql`${editorialItems.galleryOrder} ASC NULLS LAST`, desc(editorialItems.dateKey), desc(editorialItems.updatedAt), desc(editorialItems.id)).limit(PUBLIC_FEATURE_LIMIT);
     return { day, features: rows.map((r) => toPublicFeature(r.item, r.version, r.submission, this.config.cdn, now)) };
   }
 
@@ -244,7 +298,17 @@ export class EditorialService {
       .select({
         item: editorialItems,
         version: mediaVersions,
-        submission: { airport: mediaSubmissions.airport, publicName: mediaSubmissions.publicName, publicLink: mediaSubmissions.publicLink, instagram: instagramSql },
+        // drizzle makes a left-joined object null when its FIRST column is null, so the never-null key goes first (else a row with no airport reads as no row).
+        submission: {
+          mediaId: mediaSubmissions.mediaId,
+          airport: mediaSubmissions.airport,
+          publicName: mediaSubmissions.publicName,
+          publicLink: mediaSubmissions.publicLink,
+          instagram: instagramSql,
+          manufacturer: mediaSubmissions.manufacturer,
+          model: mediaSubmissions.model,
+          variant: mediaSubmissions.variant,
+        },
       })
       .from(editorialItems)
       .innerJoin(mediaItems, eq(mediaItems.id, editorialItems.mediaId))

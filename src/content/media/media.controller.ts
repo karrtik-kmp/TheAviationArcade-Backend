@@ -11,7 +11,7 @@ import { MEDIA_PUBLISHABLE_RIGHTS, MEDIA_REVIEW_DECISIONS, MEDIA_V2_STATEMENT } 
 import type { AccountRole, MediaPublishableRights } from "../../db/enums.js";
 import { SkipClientVersion } from "../../platform/client-version.js";
 import { normaliseMediaDescription, normaliseMediaReason } from "./media-description.js";
-import { airportCode, decodeSubmissionHeader, instagramHandle, safeHttpUrl, submissionSchema, text } from "./media-submission.js";
+import { aircraftText, airportCode, decodeSubmissionHeader, instagramHandle, safeHttpUrl, submissionSchema, text } from "./media-submission.js";
 import type { Submission } from "./media-submission.js";
 import { MEDIA_CONTENT_TYPES_ACCEPTED, MediaService } from "./media.service.js";
 import type { MediaEdit } from "./media.service.js";
@@ -116,6 +116,9 @@ const editBody = z
     instagram: instagramEdit.optional(),
     airport: airportCode.nullable().optional(),
     publicLink: z.strictObject({ name: text(1, 100), url: safeHttpUrl }).nullable().optional(),
+    manufacturer: aircraftText.nullable().optional(),
+    model: aircraftText.nullable().optional(),
+    variant: aircraftText.nullable().optional(),
     note: text(1, 500).optional(),
   })
   .refine(
@@ -126,7 +129,10 @@ const editBody = z
       body.fullName !== undefined ||
       body.instagram !== undefined ||
       body.airport !== undefined ||
-      body.publicLink !== undefined,
+      body.publicLink !== undefined ||
+      body.manufacturer !== undefined ||
+      body.model !== undefined ||
+      body.variant !== undefined,
   );
 type EditBody = z.infer<typeof editBody>;
 // A review reason: the description rules (newlines kept, CRLF to LF, other control characters refused) with a 500-character limit and a
@@ -249,9 +255,9 @@ export class MediaController {
     @CallerRoles() roles: readonly AccountRole[],
     @Param("mediaId", new MediaIdPipe()) mediaId: number,
     @Query(new ZodValidationPipe(emptyQuery, "Expected no query parameters.")) _query: Record<string, never>,
-    @Body(new ZodValidationPipe(editBody, "Expected { revision, licence?: { ... }, description?: string or null, title?: string or null, fullName?: string or null, instagram?: { handle: string or null, displayConsent: boolean }, airport?: ICAO/IATA code or null, publicLink?: { name, url (http or https) } or null, note? } with at least one of them, text without control characters (a description may contain newlines), a consent only with a handle, and nothing else.")) body: EditBody,
+    @Body(new ZodValidationPipe(editBody, "Expected { revision, licence?: { ... }, description?: string or null, title?: string or null, fullName?: string or null, instagram?: { handle: string or null, displayConsent: boolean }, airport?: ICAO/IATA code or null, publicLink?: { name, url (http or https) } or null, manufacturer?/model?/variant?: text (1 to 100 characters) or null, note? } with at least one of them, text without control characters (a description may contain newlines), a consent only with a handle, and nothing else.")) body: EditBody,
   ) {
-    const edit: MediaEdit = { licence: body.licence, description: body.description, title: body.title, fullName: body.fullName, instagram: body.instagram, airport: body.airport, publicLink: body.publicLink };
+    const edit: MediaEdit = { licence: body.licence, description: body.description, title: body.title, fullName: body.fullName, instagram: body.instagram, airport: body.airport, publicLink: body.publicLink, manufacturer: body.manufacturer, model: body.model, variant: body.variant };
     return this.media.edit(principal, mediaId, roles.includes("admin"), body.revision, edit, body.note ?? null);
   }
 
@@ -263,7 +269,7 @@ export class MediaController {
     @CallerRoles() roles: readonly AccountRole[],
     @Param("mediaId", new MediaIdPipe()) mediaId: number,
     @Query(new ZodValidationPipe(emptyQuery, "Expected no query parameters.")) _query: Record<string, never>,
-    @Body(new ZodValidationPipe(rightsBody, "Expected { revision: integer, statement: v1_own | v1_authorised } or { revision, statement: v2_agreement_2026-12-01, submission: { fullName, title, credit, instagramHandle?, instagramDisplayConsent?, airport?, publicName?, publicLink? } } and nothing else.")) body: RightsBody,
+    @Body(new ZodValidationPipe(rightsBody, "Expected { revision: integer, statement: v1_own | v1_authorised } or { revision, statement: v2_agreement_2026-12-01, submission: { fullName, title, credit, instagramHandle?, instagramDisplayConsent?, airport?, publicName?, publicLink?, manufacturer?, model?, variant? } } and nothing else.")) body: RightsBody,
   ) {
     const submission = body.statement === MEDIA_V2_STATEMENT ? body.submission : null;
     return this.media.setRights(principal, mediaId, roles.includes("admin"), body.revision, body.statement, submission);

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Put } from "@nestjs/common";
+import { Body, Controller, Get, Param, Patch, Post, Put } from "@nestjs/common";
 import { z } from "zod";
 import { Principal } from "../../auth/firebase-auth.guard.js";
 import { Roles } from "../../auth/roles.js";
@@ -36,6 +36,19 @@ const saveBody = z.strictObject({
   dateKey: z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.null()]).optional(),
 });
 type SaveBody = z.infer<typeof saveBody>;
+// T47 PATCH: structure only (strict; photographer, instagram, status, data ... are refused as unknown keys, T16). Value rules (length, range) are 422 in the service.
+const aircraftBody = z.string().nullable().optional();
+const patchBody = z
+  .strictObject({
+    version: z.number().int().min(1).max(2_147_483_647),
+    manufacturer: aircraftBody,
+    model: aircraftBody,
+    variant: aircraftBody,
+    featured: z.boolean().optional(),
+    galleryOrder: z.number().int().nullable().optional(),
+  })
+  .refine((b) => b.manufacturer !== undefined || b.model !== undefined || b.variant !== undefined || b.featured !== undefined || b.galleryOrder !== undefined);
+type PatchBody = z.infer<typeof patchBody>;
 
 /** An unknown kind is a 404, like an unknown route. */
 function kindOf(kind: string): EditorialKind {
@@ -87,5 +100,21 @@ export class EditorialAdminController {
     const itemId = parseEditorialId(id);
     if (itemId === undefined) throw new ApiError(404, "not_found", "No such item.");
     return this.editorial.save(resolved, itemId, { version: body.version, status: body.status, data: body.data, dateKey: body.dateKey ?? null }, principal);
+  }
+
+  /** 200 `{ changed, item }`: T47 aircraft overrides, `featured` and `galleryOrder` of a Plane of the Day item; see EditorialService.patch. */
+  @SessionCookieAllowed()
+  @Patch(":kind/items/:id")
+  async patch(
+    @Principal() principal: string,
+    @Param("kind") kind: string,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(patchBody, "Expected { version: integer } with at least one of manufacturer, model, variant (text or null), featured (boolean), galleryOrder (integer or null) and nothing else.")) body: PatchBody,
+  ) {
+    const resolved = kindOf(kind);
+    const itemId = parseEditorialId(id);
+    if (itemId === undefined) throw new ApiError(404, "not_found", "No such item.");
+    const { version, ...fields } = body;
+    return this.editorial.patch(resolved, itemId, version, fields, principal);
   }
 }

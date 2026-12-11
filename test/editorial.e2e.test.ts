@@ -94,7 +94,7 @@ describe("create", () => {
     const item: Item = res.body.item;
     expect(item).toMatchObject({ kind: POTD, mediaId: m.id, status: "draft", dateKey: null, version: 1, data: blankEditorialData() });
     expect(item.id).toMatch(/^ed-[1-9][0-9]*$/);
-    expect(Object.keys(item).sort()).toEqual(["createdAt", "data", "dateKey", "id", "kind", "mediaId", "status", "updatedAt", "version"]);
+    expect(Object.keys(item).sort()).toEqual(["createdAt", "data", "dateKey", "featured", "galleryOrder", "id", "kind", "manufacturer", "mediaId", "model", "status", "submissionAircraft", "updatedAt", "variant", "version"]);
     expect(JSON.stringify(res.body)).not.toContain(fx.admin.principal);
     const audit = await auditRows(item.id);
     expect(audit).toEqual([{ actor: fx.admin.principal, action: "editorial_create", target: POTD, detail: { id: item.id, mediaId: m.id } }]);

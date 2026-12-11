@@ -130,7 +130,7 @@ describe("GET /v1/public/plane-of-the-day", () => {
     const res = await read();
     const f = res.body.features.find((x: Feature) => x.id === id);
     expect(f).toBeDefined();
-    expect(Object.keys(f).sort()).toEqual(["aircraft", "airport", "date", "description", "id", "image", "instagram", "photographer", "photographerLink", "title"]);
+    expect(Object.keys(f).sort()).toEqual(["aircraft", "airport", "date", "description", "featured", "id", "image", "instagram", "manufacturer", "model", "photographer", "photographerLink", "title", "variant"]);
     expect(f).toMatchObject({ id, date: "2020-06-01", title: "Shape Title", aircraft: "Boeing 787-9", airport: null, photographer: "", photographerLink: null, instagram: "" });
     expect(Object.keys(f.image).sort()).toEqual(["contentType", "expiresAt", "height", "licence", "mediaId", "reason", "sha256", "url", "version", "width"]);
     expect(f.image).toMatchObject({ mediaId: media.id, version: 1, sha256: media.sha256, contentType: "image/png", width: 64, height: 48, reason: null });

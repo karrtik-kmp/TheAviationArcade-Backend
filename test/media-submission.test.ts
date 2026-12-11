@@ -228,3 +228,54 @@ describe("gallery fields", () => {
     expect(refused(enc({ ...BASE, airport: "KLA1" })).status).toBe(400);
   });
 });
+
+// T47: the aircraft fields on the submission (docs/plans/potd-aircraft-featured-order.md G5, G6).
+describe("aircraft fields", () => {
+  const AIR = { manufacturer: " Boeing ", model: "787-9", variant: "Dreamliner" };
+
+  it("decodes the three keys trimmed, and leaves them out when absent, null or sent as nothing", () => {
+    expect(decodeSubmissionHeader(enc({ ...BASE, ...AIR }))).toMatchObject({ manufacturer: "Boeing", model: "787-9", variant: "Dreamliner" });
+    for (const header of [enc(BASE), enc({ ...BASE, manufacturer: null, model: null, variant: null })]) {
+      const keys = Object.keys(decodeSubmissionHeader(header));
+      for (const key of ["manufacturer", "model", "variant"]) expect(keys).not.toContain(key);
+    }
+  });
+
+  it("counts code points like Postgres length(): 100 astral characters pass, 101 are refused; blank, control and lone surrogates are refused", () => {
+    const plane = "\u{1F6E9}";
+    expect(decodeSubmissionHeader(enc({ ...BASE, model: plane.repeat(100) })).model).toBe(plane.repeat(100));
+    expect(refused(enc({ ...BASE, model: plane.repeat(101) })).status).toBe(400);
+    for (const bad of ["", "   ", "a\u0001b", "a\ud800b"]) expect(refused(enc({ ...BASE, variant: bad })).status, JSON.stringify(bad)).toBe(400);
+  });
+
+  it("the largest realistic header (long ASCII fields, a 2048-character link, three 100-character aircraft fields) stays under the 6144 limit", () => {
+    const big = {
+      fullName: "n".repeat(200),
+      title: "t".repeat(200),
+      credit: "c".repeat(200),
+      instagramHandle: "h".repeat(30),
+      instagramDisplayConsent: true,
+      airport: "KLAX",
+      publicName: "p".repeat(100),
+      publicLink: "https://example.com/" + "a".repeat(2048 - "https://example.com/".length),
+      manufacturer: "m".repeat(100),
+      model: "o".repeat(100),
+      variant: "v".repeat(100),
+    };
+    const header = enc(big);
+    expect(header.length).toBeLessThan(SUBMISSION_HEADER_MAX);
+    expect(decodeSubmissionHeader(header).variant).toHaveLength(100);
+  });
+
+  it("G6: a pre-T47 submission hashes exactly as before, null adds nothing, and a set field changes the digest", () => {
+    const base = decodeSubmissionHeader(enc(BASE));
+    expect(submissionDigest(base)).toBe("9cc9cbc0bc1c95281b3f54ade0c657859d357bfd9c526ab057fa13b4d7cbe365");
+    const gallery = decodeSubmissionHeader(enc({ ...BASE, airport: "klax", publicName: "Zoe", publicLink: "https://example.com/" }));
+    expect(submissionDigest(gallery)).toBe("a9e9918484cadeb2d2a6168e7c0aefb1fb63b0a915213195ec7edd3508eb4a0b");
+    expect(submissionDigest(decodeSubmissionHeader(enc({ ...BASE, manufacturer: null })))).toBe(submissionDigest(base));
+    const withAircraft = submissionDigest(decodeSubmissionHeader(enc({ ...BASE, model: "737" })));
+    expect(withAircraft).not.toBe(submissionDigest(base));
+    expect(submissionDigest(decodeSubmissionHeader(enc({ model: "737", ...BASE })))).toBe(withAircraft); // key order of the client's JSON does not matter
+  });
+});
+

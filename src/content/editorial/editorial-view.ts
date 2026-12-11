@@ -16,11 +16,22 @@ export type EditorialItemView = {
   dateKey: string | null;
   version: number;
   data: EditorialData;
+  /** T47 staff overrides; null follows the photographer's submission. */
+  manufacturer: string | null;
+  model: string | null;
+  variant: string | null;
+  featured: boolean;
+  galleryOrder: number | null;
+  /** Read-only: the submission's values (all null with no submission, and for an identifier item). */
+  submissionAircraft: AircraftView;
   createdAt: string;
   updatedAt: string;
 };
 
-export function toEditorialView(row: EditorialItemRow): EditorialItemView {
+export type AircraftView = { manufacturer: string | null; model: string | null; variant: string | null };
+const NO_AIRCRAFT: AircraftView = { manufacturer: null, model: null, variant: null };
+
+export function toEditorialView(row: EditorialItemRow, submission: AircraftView | null): EditorialItemView {
   return {
     id: formatEditorialId(row.id),
     kind: row.kind,
@@ -29,6 +40,12 @@ export function toEditorialView(row: EditorialItemRow): EditorialItemView {
     dateKey: row.dateKey,
     version: row.version,
     data: row.data as EditorialData,
+    manufacturer: row.manufacturer,
+    model: row.model,
+    variant: row.variant,
+    featured: row.featured,
+    galleryOrder: row.galleryOrder,
+    submissionAircraft: row.kind === "plane-of-the-day" && submission ? { manufacturer: submission.manufacturer, model: submission.model, variant: submission.variant } : NO_AIRCRAFT,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -49,11 +66,16 @@ export type PublicFeatureView = {
   photographerLink: { name: string; url: string } | null;
   instagram: string;
   description: string;
+  /** The effective values: the entry's staff override, else the photographer's (T47). */
+  manufacturer: string | null;
+  model: string | null;
+  variant: string | null;
+  featured: boolean;
   image: ImageRefView;
 };
 
 /** The public part of the item's media_submissions row (all null with no row); `instagram` is already consent-gated by SQL. */
-export type PublicSubmission = { airport: string | null; publicName: string | null; publicLink: string | null; instagram: string | null };
+export type PublicSubmission = { airport: string | null; publicName: string | null; publicLink: string | null; instagram: string | null } & AircraftView;
 
 /** `version` is the media's PUBLISHED version row (the caller has already checked it is published and has a credit). `signNow` is for signing only. */
 export function toPublicFeature(row: EditorialItemRow, version: MediaVersionRow, submission: PublicSubmission | null, cdn: CdnConfig | undefined, signNow: Date): PublicFeatureView {
@@ -69,6 +91,10 @@ export function toPublicFeature(row: EditorialItemRow, version: MediaVersionRow,
     photographerLink: submission?.publicName && submission.publicLink ? { name: submission.publicName, url: submission.publicLink } : null,
     instagram: submission?.instagram ?? "",
     description: data.description,
+    manufacturer: row.manufacturer ?? submission?.manufacturer ?? null,
+    model: row.model ?? submission?.model ?? null,
+    variant: row.variant ?? submission?.variant ?? null,
+    featured: row.featured,
     image: toImageRef(row.mediaId, version, cdn, signNow),
   };
 }

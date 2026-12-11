@@ -1,6 +1,6 @@
 # T47: Plane of the Day aircraft fields, featured flag, gallery order
 
-Status: **gate passed 2026-12-11** (senior-lead, backend-expert: approve with changes; §Gate below is binding and wins over the text above; §User answer wins over both: the entry fields are overrides, there is no copy at create). Root `tasks/todo.md` Task 47 (AD-POD-05/08, AD-GAL-02/03, SH-14),
+Status: **built (local) 2026-12-11, API 0.58.0, migration 0049; gate passed 2026-12-11** (senior-lead, backend-expert: approve with changes; §Gate below is binding and wins over the text above; §User answer wins over both: the entry fields are overrides, there is no copy at create). Root `tasks/todo.md` Task 47 (AD-POD-05/08, AD-GAL-02/03, SH-14),
 assigned 12-11. Contract first (Phase C, `x-planned`), so Admin T48b and Website T49 can start; build second (Phase B). Unity T50 later.
 
 ## 0. Findings

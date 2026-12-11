@@ -19,6 +19,9 @@ export const text = (min: number, max: number) =>
     .transform((s) => s.trim())
     .pipe(z.string().refine((s) => wellFormed(s) && codePoints(s) >= min && codePoints(s) <= max && !CONTROL.test(s)));
 
+/** T47 AircraftText: 1 to 100 code points, trimmed, no control characters, no lone surrogates. */
+export const aircraftText = text(1, 100);
+
 const HANDLE = /^[A-Za-z0-9._]{1,30}$/;
 
 /** Trimmed, one leading `@` stripped; empty (or `@` alone) means none (null). Anything else must be a valid handle. */
@@ -70,6 +73,9 @@ export type Submission = {
   airport?: string;
   publicName?: string;
   publicLink?: string;
+  manufacturer?: string;
+  model?: string;
+  variant?: string;
 };
 
 /** The submission object: the X-Submission payload and the `submission` of a v2 `PUT .../rights` body. */
@@ -83,6 +89,9 @@ export const submissionSchema = z
     airport: airportCode.nullish(),
     publicName: text(1, 100).nullish(),
     publicLink: safeHttpUrl.nullish(),
+    manufacturer: aircraftText.nullish(),
+    model: aircraftText.nullish(),
+    variant: aircraftText.nullish(),
   })
   .transform((value, ctx): Submission => {
     const handle = value.instagramHandle ?? null;
@@ -104,6 +113,9 @@ export const submissionSchema = z
       instagramDisplayConsent: consent,
       ...(value.airport ? { airport: value.airport } : {}),
       ...(publicName != null && publicLink != null ? { publicName, publicLink } : {}),
+      ...(value.manufacturer ? { manufacturer: value.manufacturer } : {}),
+      ...(value.model ? { model: value.model } : {}),
+      ...(value.variant ? { variant: value.variant } : {}),
     };
   });
 
@@ -111,7 +123,7 @@ const badHeader = () =>
   new ApiError(
     400,
     "invalid_request",
-    "Expected an X-Submission header: base64url (no padding) of UTF-8 JSON { fullName, title, credit, instagramHandle?, instagramDisplayConsent?, airport?, publicName?, publicLink? } (publicName and publicLink together), at most 6144 characters, text without control characters and nothing else.",
+    "Expected an X-Submission header: base64url (no padding) of UTF-8 JSON { fullName, title, credit, instagramHandle?, instagramDisplayConsent?, airport?, publicName?, publicLink?, manufacturer?, model?, variant? } (publicName and publicLink together), at most 6144 characters, text without control characters and nothing else.",
   );
 
 /**
@@ -154,6 +166,10 @@ export function submissionDigest(s: Submission): string {
     // Only when set, so the digest of a pre-0.41 submission (and its stored upload key) stays the same.
     ...(s.airport ? { airport: s.airport } : {}),
     ...(s.publicName !== undefined && s.publicLink !== undefined ? { publicName: s.publicName, publicLink: s.publicLink } : {}),
+    // T47: only when set (never on null), so a pre-T47 submission hashes as before.
+    ...(s.manufacturer !== undefined ? { manufacturer: s.manufacturer } : {}),
+    ...(s.model !== undefined ? { model: s.model } : {}),
+    ...(s.variant !== undefined ? { variant: s.variant } : {}),
   };
   return createHash("sha256").update(JSON.stringify(ordered)).digest("hex");
 }

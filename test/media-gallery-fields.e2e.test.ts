@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { Test } from "@nestjs/testing";
 import pg from "pg";
@@ -222,5 +222,135 @@ describe("admin PATCH", () => {
     expect(last.submission).toMatchObject({ airportChanged: true, publicLinkChanged: true });
     const text = JSON.stringify(details);
     for (const secret of [LINK.url, LINK.name, "KSEA"]) expect(text).not.toContain(secret);
+  });
+});
+
+// T47 (docs/plans/potd-aircraft-featured-order.md B1, migration 0049): manufacturer, model and variant on the submission.
+describe("aircraft fields (T47)", () => {
+  const AIR = { manufacturer: "Boeing", model: "787-9", variant: "Dreamliner" };
+  const uploadWith = (who: Actor, submission: unknown, key: string, bytes: Buffer) =>
+    request(server).post(PATH).set(who.auth).set("Content-Type", "image/png").set("Idempotency-Key", key).set("X-Rights-Statement", V2).set("X-Submission", enc(submission)).send(bytes);
+  const review = (who: Actor, id: string, body: unknown) => request(server).post(`${PATH}/${id}/review`).set(who.auth).send(body as object);
+
+  it("upload stores them trimmed and returns them; absent means null; whole-submission replace clears them on a new version and on PUT rights", async () => {
+    const owner = await actor("photographer");
+    const made = await upload(owner, { ...SUB, manufacturer: " Boeing ", model: AIR.model, variant: AIR.variant });
+    expect(made.status).toBe(201);
+    expect(made.body.submission).toMatchObject(AIR);
+    expect(await row(made.body.id)).toMatchObject({ manufacturer: "Boeing", model: "787-9", variant: "Dreamliner" });
+    const none = await upload(owner, SUB);
+    expect(none.body.submission).toMatchObject({ manufacturer: null, model: null, variant: null });
+    const next = await addVersion(owner, made.body.id, made.body.revision, SUB);
+    expect(next.status).toBe(201);
+    expect(next.body.submission).toMatchObject({ manufacturer: null, model: null, variant: null });
+    expect(await row(made.body.id)).toMatchObject({ manufacturer: null, model: null, variant: null });
+  });
+
+  it("PUT rights v2 sets them and the audit flags the change without the values", async () => {
+    const owner = await actor("photographer");
+    const v1 = await request(server).post(PATH).set(owner.auth).set("Content-Type", "image/png").set("Idempotency-Key", newKey()).set("X-Rights-Statement", "v1_own").send(freshPng());
+    expect(v1.status).toBe(201);
+    const set = await putRights(owner, v1.body.id, { revision: v1.body.revision, statement: V2, submission: { ...SUB, ...AIR } });
+    expect(set.status, JSON.stringify(set.body)).toBe(200);
+    expect(set.body.submission).toMatchObject(AIR);
+    const last = (await audits(v1.body.id, "media_rights")).at(-1);
+    expect(last.submission.aircraftChanged).toBe(true);
+    expect(JSON.stringify(last)).not.toContain("Dreamliner");
+  });
+
+  it("400 for a blank, an over-long, a control-character and a lone-surrogate value in the header, and the astral boundary is code points", async () => {
+    const owner = await actor("photographer");
+    for (const bad of ["", "  ", "x".repeat(101), "a\u0001b", "a\ud800b", "\u{1F6E9}".repeat(101)]) {
+      expect((await upload(owner, { ...SUB, model: bad })).status, JSON.stringify(bad)).toBe(400);
+    }
+    const ok = await upload(owner, { ...SUB, model: "\u{1F6E9}".repeat(100) });
+    expect(ok.status).toBe(201);
+    expect([...ok.body.submission.model]).toHaveLength(100);
+  });
+
+  it("G6: an upload without the fields keeps the pre-T47 key digest and replays; changed aircraft on the same key is 422", async () => {
+    const owner = await actor("photographer");
+    const bytes = freshPng();
+    const key = newKey();
+    const first = await uploadWith(owner, SUB, key, bytes);
+    expect(first.status).toBe(201);
+    const old = createHash("sha256")
+      .update(JSON.stringify({ fullName: SUB.fullName, title: SUB.title, credit: SUB.credit, instagramHandle: SUB.instagramHandle, instagramDisplayConsent: true }))
+      .digest("hex");
+    expect((await sql.query("SELECT submission_sha256 FROM media_upload_keys WHERE media_id = $1", [idOf(first.body.id)])).rows[0].submission_sha256).toBe(old);
+    expect((await uploadWith(owner, SUB, key, bytes)).status).toBe(200);
+    const changed = await uploadWith(owner, { ...SUB, model: "737" }, key, bytes);
+    expect(changed.status).toBe(422);
+    expect(changed.body.error.code).toBe("idempotency_key_reused");
+    const withAir = newKey();
+    const second = await uploadWith(owner, { ...SUB, ...AIR }, withAir, freshPng());
+    expect(second.status).toBe(201);
+    expect((await sql.query("SELECT submission_sha256 FROM media_upload_keys WHERE media_id = $1", [idOf(second.body.id)])).rows[0].submission_sha256).not.toBe(old);
+  });
+
+  it("PATCH: the owner sets, keeps (absent) and clears; blank, long and control values are 400; no-op keeps the revision", async () => {
+    const owner = await actor("photographer");
+    const made = await upload(owner, SUB);
+    const set = await patch(owner, made.body.id, { revision: made.body.revision, manufacturer: " Airbus ", model: "A350-900" });
+    expect(set.status).toBe(200);
+    expect(set.body.submission).toMatchObject({ manufacturer: "Airbus", model: "A350-900", variant: null });
+    const noop = await patch(owner, made.body.id, { revision: set.body.revision, manufacturer: "Airbus" });
+    expect(noop.body.revision).toBe(set.body.revision);
+    const variant = await patch(owner, made.body.id, { revision: set.body.revision, variant: "XWB" });
+    expect(variant.body.submission).toMatchObject({ manufacturer: "Airbus", model: "A350-900", variant: "XWB" });
+    const cleared = await patch(owner, made.body.id, { revision: variant.body.revision, model: null });
+    expect(cleared.body.submission).toMatchObject({ manufacturer: "Airbus", model: null, variant: "XWB" });
+    for (const bad of [{ model: "" }, { model: "   " }, { variant: "x".repeat(101) }, { manufacturer: "a\u0001" }, { manufacturer: 5 }]) {
+      expect((await patch(owner, made.body.id, { revision: cleared.body.revision, ...bad })).status, JSON.stringify(bad)).toBe(400);
+    }
+  });
+
+  it("G4: edits of other submission fields (airport, publicName, a non-owner admin's privacy clear) leave the aircraft fields set", async () => {
+    const owner = await actor("photographer");
+    const admin = await actor("admin");
+    const made = await upload(owner, { ...SUB, ...AIR });
+    const airport = await patch(owner, made.body.id, { revision: made.body.revision, airport: "EGLL" });
+    expect(airport.body.submission).toMatchObject({ ...AIR, airport: "EGLL" });
+    const link = await patch(owner, made.body.id, { revision: airport.body.revision, publicLink: LINK });
+    expect(link.body.submission).toMatchObject({ ...AIR, publicName: LINK.name });
+    const clear = await patch(admin, made.body.id, { revision: link.body.revision, fullName: null, instagram: { handle: null, displayConsent: false } });
+    expect(clear.status).toBe(200);
+    expect(clear.body.submission).toMatchObject({ ...AIR, fullName: null, instagramHandle: null });
+    expect(await row(made.body.id)).toMatchObject({ manufacturer: "Boeing", model: "787-9", variant: "Dreamliner" });
+    const title = await patch(owner, made.body.id, { revision: clear.body.revision, title: "A new title" });
+    expect(title.status).toBe(200);
+    expect(await row(made.body.id)).toMatchObject({ manufacturer: "Boeing", model: "787-9", variant: "Dreamliner" });
+  });
+
+  it("a non-owner admin gets 403 for setting AND clearing any aircraft field; the audit holds the flag, never the values", async () => {
+    const owner = await actor("photographer");
+    const admin = await actor("admin");
+    const made = await upload(owner, SUB);
+    const denied = await patch(admin, made.body.id, { revision: made.body.revision, variant: "Secret-Variant" });
+    expect(denied.status).toBe(403);
+    expect(denied.body.error.code).toBe("forbidden");
+    const set = await patch(owner, made.body.id, { revision: made.body.revision, manufacturer: "Cessna", variant: "Secret-Variant" });
+    expect(set.status).toBe(200);
+    const clearDenied = await patch(admin, made.body.id, { revision: set.body.revision, variant: null });
+    expect(clearDenied.status).toBe(403);
+    expect((await row(made.body.id)).variant).toBe("Secret-Variant");
+    const details = await audits(made.body.id, "media_edit");
+    expect(details.at(-1).submission.aircraftChanged).toBe(true);
+    expect(JSON.stringify(details)).not.toContain("Secret-Variant");
+    expect(JSON.stringify(details)).not.toContain("Cessna");
+  });
+
+  it("a declined item: the owner may clear the aircraft fields but not set them", async () => {
+    const owner = await actor("photographer");
+    const admin = await actor("admin");
+    const made = await upload(owner, { ...SUB, ...AIR });
+    const declined = await review(admin, made.body.id, { revision: made.body.revision, decision: "declined", reason: "Not an aviation photo." });
+    expect(declined.status).toBe(200);
+    const refused = await patch(owner, made.body.id, { revision: declined.body.revision, variant: "New" });
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.code).toBe("media_declined");
+    const cleared = await patch(owner, made.body.id, { revision: declined.body.revision, manufacturer: null, model: null, variant: null });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.submission).toMatchObject({ manufacturer: null, model: null, variant: null });
   });
 });

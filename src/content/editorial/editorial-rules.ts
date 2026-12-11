@@ -179,6 +179,47 @@ export function changedFields(before: EditorialData, after: EditorialData): stri
   return EDITORIAL_DATA_KEYS.filter((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]));
 }
 
+export const AIRCRAFT_FIELDS = ["manufacturer", "model", "variant"] as const;
+export const GALLERY_ORDER_MAX = 10000;
+
+/** What a PATCH may change (T47): an absent key keeps the stored value, `null` clears (the texts drop the override). */
+export type EditorialPatch = {
+  manufacturer?: string | null;
+  model?: string | null;
+  variant?: string | null;
+  featured?: boolean;
+  galleryOrder?: number | null;
+};
+
+const wellFormed = (s: string): boolean => (s as string & { isWellFormed(): boolean }).isWellFormed();
+
+/**
+ * Check the VALUES of a PATCH body already checked for structure (T47): each text is trimmed and must be 1 to 100 code points with no
+ * control character and no lone surrogate (as `publicName`); `galleryOrder` is 1 to 10000. Every problem is listed, none echoes a value.
+ */
+export function normaliseEditorialPatch(input: EditorialPatch): { patch: EditorialPatch; errors: string[] } {
+  const patch: EditorialPatch = {};
+  const errors: string[] = [];
+  for (const field of AIRCRAFT_FIELDS) {
+    const value = input[field];
+    if (value === undefined) continue;
+    if (value === null) {
+      patch[field] = null;
+      continue;
+    }
+    const trimmed = value.trim();
+    if (!wellFormed(trimmed) || /\p{Cc}/u.test(trimmed)) errors.push(`${field} must not contain control characters or lone surrogates.`);
+    else if (codePoints(trimmed) < 1 || codePoints(trimmed) > 100) errors.push(`${field} must be 1 to 100 characters (send null to clear it).`);
+    else patch[field] = trimmed;
+  }
+  if (input.featured !== undefined) patch.featured = input.featured;
+  if (input.galleryOrder !== undefined) {
+    if (input.galleryOrder !== null && (input.galleryOrder < 1 || input.galleryOrder > GALLERY_ORDER_MAX)) errors.push(`galleryOrder must be 1 to ${GALLERY_ORDER_MAX} (send null to clear it).`);
+    else patch.galleryOrder = input.galleryOrder;
+  }
+  return { patch, errors };
+}
+
 /** `ed-<n>`: the wire form of an editorial item id. */
 export const EDITORIAL_ID_PATTERN = /^ed-([1-9][0-9]{0,14})$/;
 

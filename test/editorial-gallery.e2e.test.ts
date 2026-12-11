@@ -94,7 +94,7 @@ describe("GET /v1/public/plane-of-the-day/archive", () => {
     expect(res.headers["cache-control"]).toBe("public, max-age=60, stale-while-revalidate=300");
     expect(res.headers.etag).toMatch(/^"[0-9a-f]{64}"$/);
     const f = res.body.features[5] as Feature;
-    expect(Object.keys(f).sort()).toEqual(["aircraft", "airport", "date", "description", "id", "image", "instagram", "photographer", "photographerLink", "title"]);
+    expect(Object.keys(f).sort()).toEqual(["aircraft", "airport", "date", "description", "featured", "id", "image", "instagram", "manufacturer", "model", "photographer", "photographerLink", "title", "variant"]);
     expect(f).toMatchObject({ airport: "KLAX", photographer: `Zed ${TAG}`, photographerLink: { name: `Zed ${TAG}`, url: "https://example.com/zed" }, instagram: "@pilot_a" });
     expect(new URL((f.image as { url: string }).url).host).toBe(CDN_HOST);
   });
@@ -272,7 +272,19 @@ describe("GET /v1/public/plane-of-the-day/{id}", () => {
     expect(res.status).toBe(200);
     expect(res.headers["cache-control"]).toBe("public, max-age=60, stale-while-revalidate=300");
     expect(res.body).toMatchObject({ id: e.e1, date: "2020-01-01", airport: "KLAX", photographer: `Zed ${TAG}`, instagram: "@pilot_a" });
-    expect(Object.keys(res.body).sort()).toEqual(["aircraft", "airport", "date", "description", "id", "image", "instagram", "photographer", "photographerLink", "title"]);
+    expect(Object.keys(res.body).sort()).toEqual(["aircraft", "airport", "date", "description", "featured", "id", "image", "instagram", "manufacturer", "model", "photographer", "photographerLink", "title", "variant"]);
+  });
+
+  it("a submission with no airport still shows its public name, link and consented handle (0.58.0 nested-select fix)", async () => {
+    const mediaD = await fx.publishedMedia("Credit D");
+    await submission(mediaD, { handle: "no_airport", consent: true, name: `Nia ${TAG}`, link: "https://example.com/nia" });
+    const aircraft = `NoAirport${randomUUID().slice(0, 6)}`;
+    const id = await entry("2020-02-01", aircraft, mediaD);
+    const expected = { airport: null, photographer: `Nia ${TAG}`, photographerLink: { name: `Nia ${TAG}`, url: "https://example.com/nia" }, instagram: "@no_airport" };
+    expect((await get(`/${id}`)).body).toMatchObject({ id, ...expected });
+    const found = await archive(`?aircraft=${aircraft}`);
+    expect(found.body.features).toHaveLength(1);
+    expect(found.body.features[0]).toMatchObject({ id, ...expected });
   });
 
   it("includes today's entry, and a future entry is 404", async () => {
@@ -417,7 +429,8 @@ describe("index use (smoke, A8)", () => {
       const plan = await explain(
         `SELECT id FROM editorial_items WHERE kind = 'plane-of-the-day' AND status IN ('scheduled', 'published') AND date_key < DATE '2026-12-08'
          AND (date_key, id) < (DATE '2016-06-01', 999999) ORDER BY date_key DESC, id DESC LIMIT 25`,
-        ["enable_seqscan = off"],
+        // Bitmap scans off too: with the T47 columns (wider rows) the planner's bitmap + sort plan became cheaper than the ordered index on this tiny table.
+        ["enable_seqscan = off", "enable_bitmapscan = off"],
       );
       expect(plan).toContain("editorial_items_kind_date");
     } finally {

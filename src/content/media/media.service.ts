@@ -40,6 +40,10 @@ export type MediaEdit = {
   airport?: string | null | undefined;
   /** The photographer's public name and link, or null to clear both. Only the owner may set it. */
   publicLink?: { name: string; url: string } | null | undefined;
+  /** T47 aircraft text (1 to 100 code points), or null to clear. Only the owner may set them. */
+  manufacturer?: string | null | undefined;
+  model?: string | null | undefined;
+  variant?: string | null | undefined;
 };
 
 /** An image that passed `MediaService.checkImage`. */
@@ -536,6 +540,9 @@ export class MediaService {
         airport: stored?.airport ?? null,
         publicName: stored?.publicName ?? null,
         publicLink: stored?.publicLink ?? null,
+        manufacturer: stored?.manufacturer ?? null,
+        model: stored?.model ?? null,
+        variant: stored?.variant ?? null,
       };
       const after = {
         fullName: wanted.fullName === undefined ? before.fullName : wanted.fullName,
@@ -544,13 +551,18 @@ export class MediaService {
         airport: wanted.airport === undefined ? before.airport : wanted.airport,
         publicName: wanted.publicLink === undefined ? before.publicName : (wanted.publicLink?.name ?? null),
         publicLink: wanted.publicLink === undefined ? before.publicLink : (wanted.publicLink?.url ?? null),
+        manufacturer: wanted.manufacturer === undefined ? before.manufacturer : wanted.manufacturer,
+        model: wanted.model === undefined ? before.model : wanted.model,
+        variant: wanted.variant === undefined ? before.variant : wanted.variant,
       };
       const fullNameChanged = after.fullName !== before.fullName;
       const handleChanged = after.handle !== before.handle;
       const consentChanged = after.consent !== before.consent;
       const airportChanged = after.airport !== before.airport;
       const publicLinkChanged = after.publicName !== before.publicName || after.publicLink !== before.publicLink;
-      const submissionChanged = fullNameChanged || handleChanged || consentChanged || airportChanged || publicLinkChanged;
+      const aircraftChanged = after.manufacturer !== before.manufacturer || after.model !== before.model || after.variant !== before.variant;
+      const aircraftSet = (after.manufacturer !== before.manufacturer && after.manufacturer !== null) || (after.model !== before.model && after.model !== null) || (after.variant !== before.variant && after.variant !== null);
+      const submissionChanged = fullNameChanged || handleChanged || consentChanged || airportChanged || publicLinkChanged || aircraftChanged;
 
       if (!isAdmin && changes.creditRequired) {
         return { ok: false, error: new ApiError(403, "forbidden", "Only an admin can change creditRequired. Nothing was changed.") };
@@ -570,6 +582,10 @@ export class MediaService {
       if (publicLinkChanged && after.publicLink !== null && item.owner !== principal) {
         return { ok: false, error: new ApiError(403, "forbidden", "Only the photographer who owns this item can set its public name and link; an admin can only remove them. Nothing was changed.") };
       }
+      // T47: the aircraft fields are the photographer's own, owner only (any change, set or clear).
+      if (aircraftChanged && item.owner !== principal) {
+        return { ok: false, error: new ApiError(403, "forbidden", "Only the photographer who owns this item can change its aircraft fields. Nothing was changed.") };
+      }
       // R5: a declined item blocks its non-admin owner, except an edit that only REMOVES private fields (erasure stays possible).
       if (declinedBlocks(item, principal, isAdmin)) {
         const removalOnly =
@@ -579,7 +595,8 @@ export class MediaService {
           !(handleChanged && after.handle !== null) &&
           !(consentChanged && after.consent) &&
           !(airportChanged && after.airport !== null) &&
-          !(publicLinkChanged && after.publicLink !== null);
+          !(publicLinkChanged && after.publicLink !== null) &&
+          !aircraftSet;
         if (!removalOnly) return { ok: false, error: mediaDeclined() };
       }
       if (draft.rightsStatement === MEDIA_V2_STATEMENT) {
@@ -630,7 +647,7 @@ export class MediaService {
         }
       }
       const storedAfter = submissionChanged
-        ? await this.upsertSubmission(tx, mediaId, { fullName: after.fullName, instagramHandle: after.handle, instagramDisplayConsent: after.consent, airport: after.airport, publicName: after.publicName, publicLink: after.publicLink }, principal, now)
+        ? await this.upsertSubmission(tx, mediaId, { fullName: after.fullName, instagramHandle: after.handle, instagramDisplayConsent: after.consent, airport: after.airport, publicName: after.publicName, publicLink: after.publicLink, manufacturer: after.manufacturer, model: after.model, variant: after.variant }, principal, now)
         : stored;
       const cleared = ownerClears(item, principal);
       const updatedItem = await this.bump(tx, item, principal, now, { ...patch, ...(cleared ? NO_REVIEW : {}) });
@@ -646,7 +663,7 @@ export class MediaService {
           revision: updatedItem.revision,
           changes,
           // Never the name or the handle themselves (the audit log is append-only): flags and the consent switch only.
-          ...(submissionChanged ? { submission: { fullNameChanged, instagramChanged: handleChanged || consentChanged, consentFrom: before.consent, consentTo: after.consent, airportChanged, publicLinkChanged } } : {}),
+          ...(submissionChanged ? { submission: { fullNameChanged, instagramChanged: handleChanged || consentChanged, consentFrom: before.consent, consentTo: after.consent, airportChanged, publicLinkChanged, aircraftChanged } } : {}),
           note,
           ...clearedNote(cleared),
         },
@@ -934,6 +951,8 @@ export class MediaService {
             instagramChanged: (before?.instagramHandle ?? null) !== submission.instagramHandle || (before?.instagramDisplayConsent ?? false) !== submission.instagramDisplayConsent,
             airportChanged: (before?.airport ?? null) !== (submission.airport ?? null),
             publicLinkChanged: (before?.publicName ?? null) !== (submission.publicName ?? null) || (before?.publicLink ?? null) !== (submission.publicLink ?? null),
+            aircraftChanged:
+              (before?.manufacturer ?? null) !== (submission.manufacturer ?? null) || (before?.model ?? null) !== (submission.model ?? null) || (before?.variant ?? null) !== (submission.variant ?? null),
           },
           ...clearedNote(cleared),
         },
@@ -1026,6 +1045,9 @@ export class MediaService {
       airport?: string | null | undefined;
       publicName?: string | null | undefined;
       publicLink?: string | null | undefined;
+      manufacturer?: string | null | undefined;
+      model?: string | null | undefined;
+      variant?: string | null | undefined;
     },
     principal: string,
     now: Date,
@@ -1038,6 +1060,9 @@ export class MediaService {
       airport: values.airport ?? null,
       publicName: values.publicName ?? null,
       publicLink: values.publicLink ?? null,
+      manufacturer: values.manufacturer ?? null,
+      model: values.model ?? null,
+      variant: values.variant ?? null,
       updatedAt: now,
       updatedBy: principal,
     };
@@ -1051,7 +1076,7 @@ export class MediaService {
     } catch (error) {
       // The request schemas already refuse these; a CHECK that still fires is the caller's data, not a server fault.
       if ((rootCause(error) as { code?: unknown } | null)?.code === "23514") {
-        throw new ApiError(400, "invalid_request", "The submission's airport, public name or link was refused. Nothing was changed.");
+        throw new ApiError(400, "invalid_request", "The submission's airport, public name, link or aircraft field was refused. Nothing was changed.");
       }
       throw error;
     }

@@ -43,6 +43,9 @@ export type MediaSubmissionView = {
   airport: string | null;
   publicName: string | null;
   publicLink: string | null;
+  manufacturer: string | null;
+  model: string | null;
+  variant: string | null;
 };
 
 /**
@@ -114,6 +117,9 @@ export function toSubmissionView(row: MediaSubmissionRow | null | undefined): Me
         airport: row.airport,
         publicName: row.publicName,
         publicLink: row.publicLink,
+        manufacturer: row.manufacturer,
+        model: row.model,
+        variant: row.variant,
       }
     : null;
 }
