@@ -32,6 +32,7 @@ import { readActiveRelease } from "./active-release.js";
 import type { ActiveRelease } from "./active-release.js";
 import { dealCodeSearchDeck, dealReleaseTripDeck, dealsDeck, readCodeSearchBoards, readTripFlights } from "./trip-deck.js";
 import type { WireFlight } from "./trip-deck.js";
+import { dealAirportDeck, dealsAirport } from "./airport-deck.js";
 import { dealMatchingDeck, dealsMatching, readMatchingBoards } from "./matching-deck.js";
 import type { MatchingWireBoard } from "./matching-deck.js";
 import { completeFullTrip, completionChange, storedCompletion } from "./trip-completion.js";
@@ -148,7 +149,8 @@ export class TripsService {
         // Matching decks replay from storage whatever the switch says now (G7).
         const matching = await readMatchingBoards(tx, existing.id);
         // Fresh links for the stored Flights (the deck stores no URLs). The release version is the one in the echoed contentVersion (`r<n>-<hash>`).
-        const flights = isReleaseModule(existing.module) ? await readTripFlights(tx, existing.id, this.config.cdn, now) : undefined;
+        // Any stored choice.v1 deck replays (Military and Airport Spotter), whatever the switches say now (G6).
+        const flights = await readTripFlights(tx, existing.id, this.config.cdn, now);
         return {
           value: {
             kind: "replayed",
@@ -159,7 +161,8 @@ export class TripsService {
             ...(matching ? { matchingBoards: matching } : {}),
             ...(flights ? { flights } : {}),
             mode: boards || matching || flights ? "dealt" : "client",
-            release: flights ? { version: releaseVersionOf(existing.contentVersion), contentVersion: existing.contentVersion } : null,
+            // Only Military has a release; an Airport Trip's contentVersion is the client's own string (G6).
+            release: isReleaseModule(existing.module) && flights ? { version: releaseVersionOf(existing.contentVersion), contentVersion: existing.contentVersion } : null,
           },
         };
       }
@@ -232,6 +235,12 @@ export class TripsService {
       let flights: WireFlight[] | undefined;
       if (release) {
         await dealReleaseTripDeck(tx, tripId, rank, release, now);
+        flights = await readTripFlights(tx, tripId, this.config.cdn, now);
+      } else if (
+        dealsAirport(input.module, this.config.dealFromItems) &&
+        (await dealAirportDeck(tx, tripId, rank, now, { demoPrincipal: this.config.demoPrincipal, waiver: this.config.devDemoWaiver }))
+      ) {
+        // Airport Spotter from items (dev switch): ten stored Flights, no release; nothing dealable at the rank = client mode.
         flights = await readTripFlights(tx, tripId, this.config.cdn, now);
       }
       return {

@@ -232,6 +232,14 @@ describe("loadConfig", () => {
       expect(loadConfig({ ...local, DEAL_FROM_ITEMS: "code-search, atc-match" }).dealFromItems).toEqual(["code-search", "atc-match"]);
     });
 
+    it("accepts airport-spotter, deduplicated; production still needs the CDN pair (docs/plans/server-dealt-airport-spotter.md G10)", () => {
+      expect(loadConfig({ ...local, DEAL_FROM_ITEMS: "airport-spotter, airport-spotter,atc-match" }).dealFromItems).toEqual(["airport-spotter", "atc-match"]);
+      expect(loadConfig({ ...production, DEAL_FROM_ITEMS: "airport-spotter" }).dealFromItems).toEqual(["airport-spotter"]);
+      const text = message({ ...productionNoCdn, DEAL_FROM_ITEMS: "airport-spotter" });
+      expect(text).toContain("BUNNY_CDN_HOST");
+      expect(text).not.toContain("airport-spotter");
+    });
+
     it("refuses any other module or a stray comma, naming the variable and not the value", () => {
       for (const bad of ["identifier", "military-aircraft-identifier", "Code-Search", "code-search,identifier", "code-search,", ","]) {
         const text = message({ ...local, DEAL_FROM_ITEMS: bad });
