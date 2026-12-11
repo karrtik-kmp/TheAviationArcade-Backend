@@ -2,7 +2,7 @@
 
 Status: **gated 2026-12-10** (senior-lead, backend-expert, game-domain-expert: all approve with changes; §0a binding, overrides the rest). User answers pending (§0a). Base main 41014d7 (API 0.53.0, migration 0047).
 
-This wave takes **API 0.54.0, migration 0048**. The gated Identifier S2 (`server-dealt-identifier.md` §0) also wanted 0048; it renumbers to 0049 / 0.55.0 when it is unblocked.
+This wave takes **API 0.54.0, migration 0048**. The gated Identifier S2 (`server-dealt-identifier.md` §0) also wanted 0048; it renumbers to 0050 (0049 is T47's) and the next free minor when it is unblocked.
 
 Same shape as [server-dealt-trips](server-dealt-trips.md), [server-dealt-identifier](server-dealt-identifier.md) and [code-search](code-search.md). Design: [releases-and-dealing](../design/releases-and-dealing.md) §4, §9 row M-MX (departure recorded in §2.4).
 
@@ -69,7 +69,7 @@ Vocabulary: a backend Round = a Unity Flight; a backend Trip = a Unity Flight Se
 - Refused: an id that isn't on the board, a pair matched correctly twice, any element after completion, and sent v1 facts that disagree with the derived ones.
 - **Cap: 300 elements** (Unity option a). That is 8+ links per second over the longest 35 s clock, which no player reaches. 300 elements of the longest callsign ids (~43 bytes each) stay under the 16 KB JSON body limit (`app.setup.ts:145`). Over 300 is 400.
 
-**Defaults taken (no user question).** U-4: dev switch only, production unset. U-5: global 7000. U-7: 0048 / 0.54.0, and Identifier S2 becomes 0049. U-8: own rank only.
+**Defaults taken (no user question).** U-4: dev switch only, production unset. U-5: global 7000. U-7: 0048 / 0.54.0, and Identifier S2 becomes 0050. U-8: own rank only.
 
 **User answers 2026-12-10 (binding).**
 - **U-1:** ask Josh first. Build 5-pair boards dark and change nothing about 10/15 until he answers J-1.
@@ -400,7 +400,7 @@ Importing the real masters into any database is an ops step after M1, and needs 
 - **U-4 Delivery scope.** Default: dev switch only, production unset. Also: when to switch it on in hosted dev.
 - **U-5 Row cap.** Default: raise `MAX_ROWS` globally to 7000. Alternative: a per-module cap (more code).
 - **U-6 Hosted dev import.** May the two masters be imported into hosted dev now? They are text only, and inert while the switch is off.
-- **U-7 Numbering.** This plan takes 0048 / 0.54.0; Identifier S2 becomes 0049 / 0.55.0.
+- **U-7 Numbering.** This plan takes 0048 / 0.54.0; Identifier S2 becomes 0050 (0049 is T47's) and takes the next free minor.
 - **U-8 Dealing.** Default: own rank only, as Code Search does; lower-rank mixing is not built.
 
 **Josh (through the Unity session's `CLIENT_CONTENT_IMPORT.md`)**

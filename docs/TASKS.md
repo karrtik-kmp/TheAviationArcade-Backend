@@ -396,6 +396,12 @@ cleanup on a hosted database now needs `DISABLE TRIGGER` (also sign-off).
 | 6.8.2 | Airport Spotter dealt from items, slice A1 (deal and open). `DEAL_FROM_ITEMS` accepts `airport-spotter`; at Trip open the server deals dealer.v2 `capped-per-airport` (P2, P3, P5, D5; Trainee 3/2/3/2) over approved items with a linked, published photo, stores a `choice.v1` deck and returns root `flights` with `trip.release: null`. Replay reads the stored deck. No migration. [MG-MOD-01] | **Done (local)** 2026-12-11, not deployed; A2 (openapi, contract sample) next | Plan [plans/server-dealt-airport-spotter.md](plans/server-dealt-airport-spotter.md) (gate 12-10: senior-lead, backend-expert, game-domain-expert; user answers 12-10: demo-owned photos dealt only under `DEV_DEMO_WAIVER`, a photo with no credit is dealt with `credit: null`, the 45 photos are linked on hosted dev). One-statement pool read; `photoKey` = published sha256; `compareIds` order. Labels are bare IATA codes; Unity builds Trainee names from its bundled pack (Q-U10 open). The 11-18 sheet is not imported (U-6). |
 | 6.8.3 | Airport Spotter answer check (a `picks`-style derivation for dealt Airport Flights) | **Backlog**; blocks Airport production switch-on (user ruling 12-10) | Also waits on Unity's Airport `flights` mapper (Unity, 12-10: Airport ignores `flights` today). |
 
+### Plane of the Day placement and aircraft fields (T47, 2026-12-11)
+
+| # | Job | State | Notes |
+|---|---|---|---|
+| T47 | Optional `manufacturer`, `model`, `variant` on a photo submission and on the PotD entry (entry values are staff overrides: null follows the submission), staff `featured` and `galleryOrder`, new staff `PATCH /v1/admin/editorial/{kind}/items/{id}` (version fenced, audited `editorial_save`), public reads carry the effective fields and `featured`, recent list ordered `gallery_order NULLS LAST` then date. [AD-POD-05/08, AD-GAL-02/03, SH-14] | **Contract committed (planned, API 0.56.0)** 2026-12-11; build next (migration 0049) | Plan [plans/potd-aircraft-featured-order.md](plans/potd-aircraft-featured-order.md) (gate 12-11: senior-lead, backend-expert, approve with changes). User answer 12-11 (Q5): the entry follows the submission; staff override per field, null drops the override; staff cannot force a field blank while the submission has one. `contracts:write`: no diff (the fixtures don't cover openapi). Identifier S2 renumbered to migration 0050. Consumers: Admin T48b, Website T49, Unity T50 (after the build). |
+
 ### Self-serve photographer wave (2026-11-26)
 
 | # | Job | State | Notes |

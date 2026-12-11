@@ -1,14 +1,14 @@
-# Plan: server-dealt Aircraft Identifier (M-ID), release store for every choice module (API 0.54.0 / migration 0048)
+# Plan: server-dealt Aircraft Identifier (M-ID), release store for every choice module (API: next free minor / migration 0050)
 
 Status: **gated 2026-12-10** (senior-lead, backend-expert, game-domain-expert: all approve with changes). **Only S1 and the S4 doc rows are built now; §0 G-rules override the rest.** Base main 99b54b7 (API 0.53.0, migration 0047).
-This wave takes **API 0.54.0, migration 0048**; renumber only if something else lands first.
+This wave takes **migration 0050 and the next free API minor at commit time** (renumbered 2026-12-11: 0048 went to M-MX matching, 0049 to T47).
 Same shape as [server-dealt-trips](server-dealt-trips.md) and [community-forum](community-forum.md). Design: [releases-and-dealing](../design/releases-and-dealing.md) §4, §5, §6, §7, §9 (rows M-ID, R1).
 Root rule (`../../CLAUDE.md`): **use only client-supplied content. Never invent families, names or credits.**
 
 ## 0. Gate result 2026-12-10 (binding; overrides everything below)
 
 **Build now: S1 only, plus the doc rows.** S1 is a refactor with no behaviour change, no migration and no API version.
-**Deferred until Josh answers** G-FAM, G-CRED and U-6: S2 (Identifier adapter, D-4, D-5, D-7, migration 0048 and the `capped` deal rule), S3 (importer) and S5 (delivery).
+**Deferred until Josh answers** G-FAM, G-CRED and U-6: S2 (Identifier adapter, D-4, D-5, D-7, migration 0050 and the `capped` deal rule), S3 (importer) and S5 (delivery).
 Vocabulary: a backend Round = a Unity Flight; a backend Trip = a Unity Flight Segment (ADR-0007).
 
 S1 rules:
@@ -29,7 +29,7 @@ Carry-over for S2 when unblocked:
 - `FrozenItem` gains `cardKey`.
 - An Identifier dealt Round skips `checkFlightFacts`' catalog check and stores the Card key in `rounds.aircraft_key`.
 - `dealtFlightRefusal` gets an explicit per-module branch.
-- Migration 0048 adds a `(module, deal_rule)` pair CHECK.
+- Migration 0050 adds a `(module, deal_rule)` pair CHECK.
 - The importer keeps all five wrong answers and deals four.
 - Ids come from the stem, not the row position (`ASSUMPTION: id scheme`), agreed with Unity first.
 - Add a per-rank count check after the photo dedupe, and say whether the one-question-per-photo UNIQUE can be relaxed.
@@ -51,7 +51,7 @@ Read this first. It says what may be built now and what may not.
 
 **Built now (unblocked, dark: nothing reaches a player):**
 - **S1** the release store, rules, controller, active-release read, Trip open and Round close stop being Military-only (a per-module table).
-- **S2** the Identifier adapter, migration 0048 (the `capped` deal rule), and the dealt Identifier Round path.
+- **S2** the Identifier adapter, migration 0050 (the `capped` deal rule), and the dealt Identifier Round path.
 - **S4** contract and tests.
 
 **Not built until a gate is answered (each is a hard stop; evidence in §2):**
@@ -69,7 +69,7 @@ Read this first. It says what may be built now and what may not.
 **In**
 - Generalise the Military-only release machinery to a module table, with Military byte-identical (its golden fixtures and e2e are the guard).
 - `identifier` as the second releasable module: upload, activate, restore, list, over the existing admin routes.
-- Migration 0048: widen the release `deal_rule` CHECK with `capped` (dealer v2, no key; `src/rules/dealer.ts:43-56` already maps `identifier: "capped"`).
+- Migration 0050: widen the release `deal_rule` CHECK with `capped` (dealer v2, no key; `src/rules/dealer.ts:43-56` already maps `identifier: "capped"`).
 - A dealt Identifier Round path that never trusts the client's family and never writes `content_items`.
 - The I3 importer widened for the 2026-11-18 client sheet, for the fields it has (S3, behind U-1).
 
@@ -143,12 +143,12 @@ Everything else in the importer is unchanged: the two logged Unity fixes, the le
 
 New warnings: `Wrong Answer 4/5 not stored` per row; `photo file not in the delivery` is **not** checked, because the backend holds no photo folder.
 
-### 3.4 Migration 0048 (generated; `db:generate` must report no changes afterwards)
+### 3.4 Migration 0050 (generated; `db:generate` must report no changes afterwards)
 - `content_releases_deal_rule_check` becomes `IN ('nearest-ranks','capped-distinct-answer','capped')`.
-- `RELEASE_DEAL_RULES` in `src/db/enums.ts:117` gains `capped`. `test/schema-parity*` and `test/migration-0048.e2e.test.ts` follow.
+- `RELEASE_DEAL_RULES` in `src/db/enums.ts:117` gains `capped`. `test/schema-parity*` and `test/migration-0050.e2e.test.ts` follow.
 - No data change. No change to `trip_decks`: `choice.v1` already carries `cardKey` and `itemId` as strings.
 
-## 4. Contract and API version (0.54.0)
+## 4. Contract and API version (next free minor)
 Additive. Changelog entry: the release routes answer for `identifier`; a release's `dealRule` may be `capped`; nothing is delivered (manifest `modules[].contentVersion` for Identifier stays null while `DEAL_FROM_RELEASES` lacks it). `contracts/dealer.v2.json` and `contracts/trip-open.choice.v1.json` regenerate with **no diff** (the guard).
 
 ## 5. Tests
@@ -173,7 +173,7 @@ Additive. Changelog entry: the release routes answer for `identifier`; a release
 - Activate refused with a null card key (422 `content_invalid`, nothing written); allowed with keys.
 - With `DEAL_FROM_RELEASES` unset or Military-only, an active Identifier release gives client mode and `modules[].contentVersion` null.
 - A Round on a Trip dealt by a unit-level call (the delivery list is Military-only): Card key from the deck, nothing written to `content_items`.
-- `military-dealt-trips.e2e` and `military-releases.e2e` stay green unchanged. `test/migration-0048.e2e.test.ts`. `test/contracts.test.ts` unchanged.
+- `military-dealt-trips.e2e` and `military-releases.e2e` stay green unchanged. `test/migration-0050.e2e.test.ts`. `test/contracts.test.ts` unchanged.
 
 **Guards:** `api.test.ts` route count unchanged (no new route); `openapi.e2e` parity for the widened enum; `schema-parity` for the CHECK; a source-scan test that `ReleaseStore` is still the only writer of the three release tables.
 
@@ -182,7 +182,7 @@ Additive. Changelog entry: the release routes answer for `identifier`; a release
 | Slice | Owner | Files (exclusive) | After |
 |---|---|---|---|
 | S1 generalise (no behaviour change for Military) | Sonnet | new `src/content/releases/release-modules.ts`; `release-rules.ts`, `release-store.ts`, `releases.controller.ts`; `src/trips/{active-release,release-deck,trips.service}.ts`; `src/rounds/{rounds.service,dealt-identity}.ts`; `src/content/documents/content-documents.service.ts`; `src/config/config.module.ts` (type only); their unit tests | P1 |
-| S2 Identifier adapter + 0048 | Sonnet | `schema.ts`, `enums.ts`, `drizzle/0048_*`, `release-modules.ts` (Identifier entry), `release-deck.ts` (policy), `test/migration-0048.e2e`, `test/schema-parity*` | S1 |
+| S2 Identifier adapter + 0050 | Sonnet | `schema.ts`, `enums.ts`, `drizzle/0050_*`, `release-modules.ts` (Identifier entry), `release-deck.ts` (policy), `test/migration-0050.e2e`, `test/schema-parity*` | S1 |
 | S3 importer for the 11-18 sheet | Sonnet | `src/content/modules/aircraft-identifier.ts`, `test/importer-identifier-1118`, an identifier fixture | S1, **U-1** |
 | S4 contract, e2e, docs | Sonnet + Haiku (mechanical rows) | `docs/openapi.yaml`, version constant, `test/identifier-releases.e2e`, `test/api.test.ts`, `test/openapi.e2e`; the lead writes the design §5/§7/§9 rows, `TASKS.md` (5.Q row, Decisions), `docs/content-sources.md` (the 11-18 sheet, which is missing there) | S2 |
 | S5 enable delivery (**gated, separate commit**) | Sonnet | `DEAL_FROM_RELEASES_MODULES`, R1 (`commercialCardKeysInForce`, `completeRound`, design §6), the family source, the card catalog change | **G-FAM, G-CARD, G-CRED, user sign-off** |

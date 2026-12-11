@@ -27,7 +27,7 @@ deployed. The 11-18 sheet (115 rows) is not imported (U-6 in TASKS); a later re-
 
 | # | Decision | Why |
 |---|---|---|
-| D-1 | Reuse `choice.v1` and root `flights`. No new format, no migration (0049 stays with Identifier S2). | Shape fits; CHECK allows it. |
+| D-1 | Reuse `choice.v1` and root `flights`. No new format, no migration (0050 is Identifier S2's; 0049 is T47's). | Shape fits; CHECK allows it. |
 | D-2 | New `src/trips/airport-deck.ts`: `dealsAirport`, `dealAirportDeck(tx, tripId, rank, now, …)`. Replay reuses `readTripFlights`. `release-deck.ts`, `active-release.ts`, `trip-deck.ts` not edited. | Mirrors `matching-deck.ts`. |
 | D-3 | Pool: one read in the open transaction: approved `airport-spotter` items with a linked, published, non-demo photo (join `media_items` + published `media_versions`), mapped by `rowToDealItem`. Filter by photo, not rank (the dealer drops higher ranks). | A deck must be servable; repeats `readinessErrors` photo rules (`release-rules.ts:165-195`) without the Military prep gate. |
 | D-4 | `photoKey` = the published version's `sha256`. | As Military (`release-deck.ts:75`); one photograph is never dealt twice under two items. |
@@ -42,7 +42,7 @@ deployed. The 11-18 sheet (115 rows) is not imported (U-6 in TASKS); a later re-
 `POST /v1/trips` for `airport-spotter`, switch on, servable pool: `trip.mode = "dealt"`, `trip.release = null`, root `flights` ×10
 `{ flightNumber, kind: "choice", itemId, cardKey: null, photo: ImageRef (24 h signed), credit, options[A-D {id,label}], correctIndex,
 repeat }`. Labels are bare IATA codes; airport names stay on the client (Q-U10). No timers, no crop. Otherwise byte-identical; no new
-route or error code. openapi next minor (0.56.0 if `matches` lands first): `flights`, `trip.mode`/`trip.release`, `Flight.itemId`/
+route or error code. openapi next free minor at commit time: `flights`, `trip.mode`/`trip.release`, `Flight.itemId`/
 `cardKey` text, changelog.
 
 ## 3. Replay
@@ -94,7 +94,7 @@ U-7 Unity decode; U-8 numbering; U-9 coverage route; U-10 the 11-18 sheet. See t
 ## Gate (2026-12-10, binding)
 
 - **G1 Sequencing.** A1 (deal and open) may start now; it touches `trips.service.ts`, not the `matches` wave's files, and no
-  `test/matching-*.e2e.test.ts`. A2 (openapi, contracts) waits until the `matches` wave is committed: API **0.56.0 rebased on 0.55.0**,
+  `test/matching-*.e2e.test.ts`. A2 (openapi, contracts) waits until the `matches` wave is committed: API **the next free minor at commit time, rebased on whatever landed**,
   `contracts:write` after the rebase.
 - **G2 One-statement pool.** One SQL statement joins `content_items` → `media_items` (on `media_id`) → `media_versions` (on `media_id`,
   `version = published_version`), filtered `module='airport-spotter'`, `status='approved'`, media published, owner not the demo principal.
@@ -125,7 +125,7 @@ U-7 Unity decode; U-8 numbering; U-9 coverage route; U-10 the 11-18 sheet. See t
 - **G11 Switch-on rule.** `DEAL_FROM_ITEMS` must not list `airport-spotter` in production until an Airport answer check (a `picks`-style
   derivation; the deck already has `correctIndex`) exists or the user accepts the gap. Named as a TASKS follow-up, not this wave.
 - **G12 Contract sample** `trip-open.airport.v1.json` is kept only because Unity needs it for U-7 (`release: null`, code labels).
-- **G13 Questions.** Coordination defaults, not user questions: names stay client-side (U-3); 0.56.0 / no migration (U-8); coverage
+- **G13 Questions.** Coordination defaults, not user questions: names stay client-side (U-3); next free minor at commit time / no migration (U-8); coverage
   route unchanged (U-9); 11-18 sheet not imported (U-10); production CDN guard on (U-6). U-1 (photos linked on dev) is a fact to check.
   U-7 goes to Unity as a message.
 ## User answers (2026-12-10, binding; win over §Gate)
