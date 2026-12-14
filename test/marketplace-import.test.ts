@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isbn13Valid, parseBookshopSheet, productSlug, slugify } from "../src/marketplace/bookshop-import.js";
+import { checkCategoryName, checkProductText, isbn13Valid, parseBookshopLink, parseBookshopSheet, productSlug, slugify } from "../src/marketplace/bookshop-import.js";
 import { SpreadsheetError } from "../src/content/xlsx.js";
 
 const HEADER = ["Title", "Author", "Category", "Subcategory", "Affiliate Link", "Image", "Description"];
@@ -116,5 +116,39 @@ describe("helpers", () => {
     expect(productSlug("1984", ISBN)).toBe(`book-${ISBN}`);
     expect(productSlug("747 Jumbo", ISBN)).toBe(`747-jumbo-${ISBN}`);
     expect(productSlug("The Wright Brothers: Nose-Diving into History", ISBN)).toBe(`the-wright-brothers-nose-diving-into-history-${ISBN}`);
+  });
+});
+
+describe("the extracted checks (shared with the staff routes, T51)", () => {
+  const LINK = `https://bookshop.org/a/3052/${ISBN}`;
+  const good = { title: " Planes Go ", author: "Steve Light ", link: ` ${LINK} `, description: " One.\r\nTwo.\tTab ", category: "Books", subcategory: "Kids" };
+
+  it("checkCategoryName trims and refuses blank, long, multiline, markup, control and slugless names", () => {
+    expect(checkCategoryName("  Kids  ")).toEqual({ ok: true, value: "Kids" });
+    expect(checkCategoryName("   ")).toMatchObject({ ok: false, message: "Name is missing." });
+    expect(checkCategoryName("x".repeat(81))).toMatchObject({ ok: false, message: "Name is longer than 80 characters." });
+    expect(checkCategoryName("a\nb")).toMatchObject({ ok: false, message: "The name must be one line." });
+    expect(checkCategoryName("a <b>")).toMatchObject({ ok: false, message: expect.stringMatching(/plain text/) });
+    expect(checkCategoryName("a\u0000b")).toMatchObject({ ok: false, message: expect.stringMatching(/plain text/) });
+    expect(checkCategoryName("!!!")).toMatchObject({ ok: false, message: "The name needs at least one letter or digit." });
+  });
+
+  it("checkProductText normalises like the sheet (trim, \\r\\n -> \\n, tab kept) and keeps the sheet's message order", () => {
+    expect(checkProductText(good)).toEqual({
+      ok: true,
+      value: { title: "Planes Go", author: "Steve Light", link: LINK, description: "One.\nTwo.\tTab", category: "Books", subcategory: "Kids" },
+    });
+    expect(checkProductText({ title: "T", author: "A", link: LINK, description: "D" }).ok).toBe(true); // category cells are optional
+    // Length is checked before markup, markup before one-line, one-line before the slug rule (the parser's order).
+    expect(checkProductText({ ...good, title: "<b>", author: "" })).toMatchObject({ message: "Author is missing." });
+    expect(checkProductText({ ...good, title: "a\nb", description: "<b>" })).toMatchObject({ message: expect.stringMatching(/plain text/) });
+    expect(checkProductText({ ...good, title: "a\nb", category: "!!!" })).toMatchObject({ message: "Title, Author, Category and Subcategory must be one line." });
+    expect(checkProductText({ ...good, category: "!!!" })).toMatchObject({ message: "Category and Subcategory need at least one letter or digit." });
+  });
+
+  it("parseBookshopLink rebuilds the link and refuses shape and checksum failures", () => {
+    expect(parseBookshopLink(LINK)).toEqual({ ok: true, value: { affiliateId: "3052", isbn: ISBN, url: LINK } });
+    expect(parseBookshopLink(`${LINK}?x=1`)).toMatchObject({ ok: false, message: expect.stringMatching(/not a Bookshop link/) });
+    expect(parseBookshopLink("https://bookshop.org/a/3052/9781452128990")).toMatchObject({ ok: false, message: expect.stringMatching(/checksum/) });
   });
 });

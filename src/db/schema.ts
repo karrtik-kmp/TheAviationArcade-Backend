@@ -1754,7 +1754,8 @@ export const adminRefreshTokens = pgTable(
 /**
  * Marketplace (docs/plans/marketplace.md, migration 0036): affiliate-only products, no checkout (ruling 2026-11-26). Two levels:
  * a row with `parent_id` NULL is a category ("Books"), a row with a parent is a subcategory ("Kids"). Only the staff importer
- * (src/marketplace/marketplace.service.ts) writes categories, and it only ever hangs a subcategory under a top-level row.
+ * (src/marketplace/marketplace.service.ts) and, since migration 0050 (T51, ruling M7), staff create and rename write categories; both only
+ * ever hang a subcategory under a top-level row. `version` fences a rename; `updated_*` stay NULL until the first one. The slug never changes.
  */
 export const marketplaceCategories = pgTable(
   "marketplace_categories",
@@ -1766,6 +1767,9 @@ export const marketplaceCategories = pgTable(
     sortOrder: integer("sort_order").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
     createdBy: text("created_by").notNull(),
+    version: integer("version").notNull().default(1),
+    updatedAt: timestamp("updated_at", { withTimezone: true }),
+    updatedBy: text("updated_by"),
   },
   (t) => [
     uniqueIndex("marketplace_categories_top_slug").on(t.slug).where(sql`${t.parentId} IS NULL`),
@@ -1774,6 +1778,9 @@ export const marketplaceCategories = pgTable(
     check("marketplace_categories_name_check", sql`length(${t.name}) BETWEEN 1 AND 80`),
     check("marketplace_categories_sort_order_check", sql`${t.sortOrder} >= 0`),
     check("marketplace_categories_created_by_check", sql`length(${t.createdBy}) BETWEEN 1 AND 256`),
+    check("marketplace_categories_version_check", sql`${t.version} >= 1`),
+    check("marketplace_categories_updated_by_check", sql`length(${t.updatedBy}) BETWEEN 1 AND 256`),
+    check("marketplace_categories_updated_pair_check", sql`(${t.updatedAt} IS NULL) = (${t.updatedBy} IS NULL)`),
   ],
 );
 
@@ -1801,6 +1808,8 @@ export const marketplaceProducts = pgTable(
     published: boolean("published").notNull().default(false),
     featured: boolean("featured").notNull().default(false),
     sourceRow: integer("source_row"),
+    /** True while `affiliate_url` was set by a staff edit; a re-import that rewrites the link clears it (T51). */
+    linkByStaff: boolean("link_by_staff").notNull().default(false),
     version: integer("version").notNull().default(1),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),

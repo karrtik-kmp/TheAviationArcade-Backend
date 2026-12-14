@@ -41,11 +41,28 @@ const productEdit = z
     published: z.boolean().optional(),
     featured: z.boolean().optional(),
     imageMediaId: z.union([z.string().regex(MEDIA_ID_PATTERN).transform((id) => Number(MEDIA_ID_PATTERN.exec(id)![1])), z.null()]).optional(),
+    affiliateUrl: z.string().min(1).max(2048).optional(),
   })
-  .refine((v) => v.published !== undefined || v.featured !== undefined || v.imageMediaId !== undefined);
+  .refine((v) => v.published !== undefined || v.featured !== undefined || v.imageMediaId !== undefined || v.affiliateUrl !== undefined);
+
+const positiveInt = z.number().int().min(1).max(999_999_999_999_999);
+const categoryCreate = z.strictObject({ name: z.string().min(1).max(80), parentId: positiveInt.nullable().optional() });
+const categoryRename = z.strictObject({ version: z.number().int().min(1), name: z.string().min(1).max(80) });
+const productCreate = z.strictObject({
+  title: z.string().min(1).max(300),
+  author: z.string().min(1).max(300),
+  subcategoryId: positiveInt,
+  description: z.string().min(1).max(10_000),
+  affiliateUrl: z.string().min(1).max(2048),
+});
 
 const productId = (value: string): number => {
   if (!/^[1-9][0-9]{0,14}$/.test(value)) throw new ApiError(404, "not_found", "No such product.");
+  return Number(value);
+};
+
+const categoryId = (value: string): number => {
+  if (!/^[1-9][0-9]{0,14}$/.test(value)) throw new ApiError(404, "not_found", "No such category.");
   return Number(value);
 };
 
@@ -93,6 +110,34 @@ export class MarketplaceAdminController {
   }
 
   @SessionCookieAllowed()
+  @Post("categories")
+  async createCategory(
+    @Principal() principal: string,
+    @Body(new ZodValidationPipe(categoryCreate, "Expected { name, parentId?: <top-level category id> | null }.")) body: z.infer<typeof categoryCreate>,
+  ) {
+    return this.marketplace.createCategory(body, principal);
+  }
+
+  @SessionCookieAllowed()
+  @Patch("categories/:id")
+  async renameCategory(
+    @Principal() principal: string,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(categoryRename, "Expected { version, name }.")) body: z.infer<typeof categoryRename>,
+  ) {
+    return this.marketplace.renameCategory(categoryId(id), body, principal);
+  }
+
+  @SessionCookieAllowed()
+  @Post("products")
+  async createProduct(
+    @Principal() principal: string,
+    @Body(new ZodValidationPipe(productCreate, "Expected { title, author, subcategoryId, description, affiliateUrl }.")) body: z.infer<typeof productCreate>,
+  ) {
+    return this.marketplace.createProduct(body, principal);
+  }
+
+  @SessionCookieAllowed()
   @Get("products")
   async products(@Query(new ZodValidationPipe(adminListQuery, "Expected optional ?categoryId=<id>&page=<1..9999>&pageSize=<1..100>.")) query: AdminListQuery) {
     return this.marketplace.adminProducts(query.categoryId, query.page, query.pageSize);
@@ -103,7 +148,7 @@ export class MarketplaceAdminController {
   async edit(
     @Principal() principal: string,
     @Param("id") id: string,
-    @Body(new ZodValidationPipe(productEdit, "Expected { version, published?, featured?, imageMediaId?: med-<n> | null } with at least one change.")) body: z.infer<typeof productEdit>,
+    @Body(new ZodValidationPipe(productEdit, "Expected { version, published?, featured?, imageMediaId?: med-<n> | null, affiliateUrl? } with at least one change.")) body: z.infer<typeof productEdit>,
   ) {
     return this.marketplace.edit(productId(id), body, principal);
   }

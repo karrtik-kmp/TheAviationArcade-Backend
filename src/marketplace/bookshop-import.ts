@@ -68,6 +68,71 @@ export function bookshopParts(url: string): { affiliateId: string; isbn: string 
   return match ? { affiliateId: match[1] as string, isbn: match[2] as string } : null;
 }
 
+export type Checked<T> = { ok: true; value: T } | { ok: false; message: string };
+
+type TextField = { label: string; value: string; max: number };
+
+/** The import's text rules in the import's order: length (all), plain text (all), one line, then a slug-able name. First failure wins. */
+function firstTextIssue(fields: TextField[], oneLineLabels: string, oneLine: string[], slugged: string[], slugMessage: string): string | undefined {
+  const bad = fields.find((f) => f.value === "" || f.value.length > f.max);
+  if (bad) return bad.value === "" ? `${bad.label} is missing.` : `${bad.label} is longer than ${bad.max} characters.`;
+  // Plain text only (M4): no markup and no control characters in any stored cell; the Description may keep \n and \t.
+  if (fields.some((f) => MARKUP.test(f.value) || CONTROL.test(f.value))) {
+    return "A text cell contains markup (<...) or control characters; only plain text is accepted.";
+  }
+  const lines = fields.filter((f) => oneLine.includes(f.label));
+  if (lines.some((f) => /[\n\t]/.test(f.value))) return `${oneLineLabels} must be one line.`;
+  if (fields.some((f) => slugged.includes(f.label) && !slugify(f.value))) return slugMessage;
+  return undefined;
+}
+
+/** A category or subcategory name, as the sheet's Category cell is checked (shared with the staff create and rename routes). */
+export function checkCategoryName(raw: string): Checked<string> {
+  const name = raw.trim();
+  const message = firstTextIssue([{ label: "Name", value: name, max: LIMITS.name }], "The name", ["Name"], ["Name"], "The name needs at least one letter or digit.");
+  return message ? { ok: false, message } : { ok: true, value: name };
+}
+
+export type ProductTextInput = { title: string; author: string; link: string; description: string; category?: string; subcategory?: string };
+export type ProductText = { title: string; author: string; link: string; description: string; category: string; subcategory: string };
+
+/** The sheet's text cells, trimmed and checked (the description keeps \n and \t, `\r\n` becomes `\n`). Category cells are skipped when absent. */
+export function checkProductText(input: ProductTextInput): Checked<ProductText> {
+  const value: ProductText = {
+    title: input.title.trim(),
+    author: input.author.trim(),
+    category: (input.category ?? "").trim(),
+    subcategory: (input.subcategory ?? "").trim(),
+    link: input.link.trim(),
+    description: input.description.replace(/\r\n?/g, "\n").trim(),
+  };
+  const fields: TextField[] = [
+    { label: "Title", value: value.title, max: LIMITS.title },
+    { label: "Author", value: value.author, max: LIMITS.author },
+    ...(input.category === undefined ? [] : [{ label: "Category", value: value.category, max: LIMITS.name }]),
+    ...(input.subcategory === undefined ? [] : [{ label: "Subcategory", value: value.subcategory, max: LIMITS.name }]),
+    { label: "Affiliate Link", value: value.link, max: LIMITS.url },
+    { label: "Description", value: value.description, max: LIMITS.description },
+  ];
+  const message = firstTextIssue(
+    fields,
+    "Title, Author, Category and Subcategory",
+    ["Title", "Author", "Category", "Subcategory"],
+    ["Category", "Subcategory"],
+    "Category and Subcategory need at least one letter or digit.",
+  );
+  return message ? { ok: false, message } : { ok: true, value };
+}
+
+/** A Bookshop link (already trimmed): shape and ISBN-13 checksum. `url` is rebuilt from the two parts, never the raw text. */
+export function parseBookshopLink(link: string): Checked<{ affiliateId: string; isbn: string; url: string }> {
+  const match = BOOKSHOP_LINK.exec(link);
+  if (!match) return { ok: false, message: "The Affiliate Link is not a Bookshop link of the form https://bookshop.org/a/<affiliate id>/<ISBN-13>." };
+  const isbn = match[2] as string;
+  if (!isbn13Valid(isbn)) return { ok: false, message: `The ISBN ${isbn} in the Affiliate Link fails the ISBN-13 checksum.` };
+  return { ok: true, value: { affiliateId: match[1] as string, isbn, url: `https://bookshop.org/a/${match[1]}/${isbn}` } };
+}
+
 export function parseBookshopSheet(rows: readonly SheetRow[]): { rows: BookshopRow[]; issues: RowIssue[] } {
   const first = rows.findIndex((row) => row.some((cell) => typeof cell === "string" && cell.trim() !== ""));
   const header = first < 0 ? [] : (rows[first] ?? []).map((cell) => (typeof cell === "string" ? cell.trim().toLowerCase() : ""));
@@ -96,50 +161,25 @@ export function parseBookshopSheet(rows: readonly SheetRow[]): { rows: BookshopR
       reject(`The ${COLUMNS[notText[0] as keyof typeof COLUMNS]} cell is not text.`);
       continue;
     }
-    const oneLine = (value: string) => value.trim();
-    const title = oneLine(raw.title as string);
-    const author = oneLine(raw.author as string);
-    const category = oneLine(raw.category as string);
-    const subcategory = oneLine(raw.subcategory as string);
-    const link = oneLine(raw.link as string);
-    const description = (raw.description as string).replace(/\r\n?/g, "\n").trim();
-
-    const fields: [string, string, number][] = [
-      ["Title", title, LIMITS.title],
-      ["Author", author, LIMITS.author],
-      ["Category", category, LIMITS.name],
-      ["Subcategory", subcategory, LIMITS.name],
-      ["Affiliate Link", link, LIMITS.url],
-      ["Description", description, LIMITS.description],
-    ];
-    const bad = fields.find(([, value, max]) => value === "" || value.length > max);
-    if (bad) {
-      reject(bad[1] === "" ? `${bad[0]} is missing.` : `${bad[0]} is longer than ${bad[2]} characters.`);
+    const checked = checkProductText({
+      title: raw.title as string,
+      author: raw.author as string,
+      category: raw.category as string,
+      subcategory: raw.subcategory as string,
+      link: raw.link as string,
+      description: raw.description as string,
+    });
+    if (!checked.ok) {
+      reject(checked.message);
       continue;
     }
-    // Plain text only (M4): no markup and no control characters in any stored cell; the Description may keep \n and \t.
-    if ([title, author, category, subcategory, link, description].some((value) => MARKUP.test(value) || CONTROL.test(value))) {
-      reject("A text cell contains markup (<...) or control characters; only plain text is accepted.");
+    const { title, author, category, subcategory, description } = checked.value;
+    const parsedLink = parseBookshopLink(checked.value.link);
+    if (!parsedLink.ok) {
+      reject(parsedLink.message);
       continue;
     }
-    if (/[\n\t]/.test(title + author + category + subcategory)) {
-      reject("Title, Author, Category and Subcategory must be one line.");
-      continue;
-    }
-    if (!slugify(category) || !slugify(subcategory)) {
-      reject("Category and Subcategory need at least one letter or digit.");
-      continue;
-    }
-    const match = BOOKSHOP_LINK.exec(link);
-    if (!match) {
-      reject(`The Affiliate Link is not a Bookshop link of the form https://bookshop.org/a/<affiliate id>/<ISBN-13>.`);
-      continue;
-    }
-    const isbn = match[2] as string;
-    if (!isbn13Valid(isbn)) {
-      reject(`The ISBN ${isbn} in the Affiliate Link fails the ISBN-13 checksum.`);
-      continue;
-    }
+    const { isbn } = parsedLink.value;
     const skus = [...(raw.image as string).matchAll(DATA_SKU)].map((m) => m[1]);
     if (skus.length !== 1 || skus[0] !== isbn) {
       reject(skus.length === 0 ? "The Image cell has no data-sku." : skus.length > 1 ? "The Image cell has more than one data-sku." : `The Image cell's data-sku ${skus[0]} is not the link's ISBN ${isbn}.`);
@@ -151,8 +191,8 @@ export function parseBookshopSheet(rows: readonly SheetRow[]): { rows: BookshopR
       continue;
     }
     seen.set(isbn, row);
-    // Rebuilt from its two parts, never the raw cell.
-    out.push({ row, title, author, category, subcategory, affiliateUrl: `https://bookshop.org/a/${match[1]}/${isbn}`, isbn, description });
+    // The link is rebuilt from its two parts, never the raw cell.
+    out.push({ row, title, author, category, subcategory, affiliateUrl: parsedLink.value.url, isbn, description });
   }
   return { rows: out, issues };
 }

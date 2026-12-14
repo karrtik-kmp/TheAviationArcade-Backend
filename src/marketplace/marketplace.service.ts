@@ -1,15 +1,16 @@
 import { createHash } from "node:crypto";
 import { Injectable } from "@nestjs/common";
-import { and, asc, count, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { ApiError } from "../common/errors.js";
 import { canonicalJson } from "../content/import-plan.js";
 import { formatMediaId } from "../content/item-media-id.js";
 import { readFirstSheet, SpreadsheetError } from "../content/xlsx.js";
 import { databaseNow } from "../database/clock.js";
+import { rootCause } from "../database/database-errors.js";
 import { DatabaseService } from "../database/database.module.js";
 import type { Database, Tx } from "../database/database.module.js";
 import { adminAudit, marketplaceCategories, marketplaceProducts, mediaItems } from "../db/schema.js";
-import { bookshopParts, parseBookshopSheet, productSlug, slugify } from "./bookshop-import.js";
+import { bookshopParts, checkCategoryName, checkProductText, parseBookshopLink, parseBookshopSheet, productSlug, slugify } from "./bookshop-import.js";
 import type { BookshopRow, RowIssue } from "./bookshop-import.js";
 
 type Reader = Database | Tx;
@@ -32,6 +33,12 @@ export type ImportReport = {
   added: { row: number; isbn: string; title: string }[];
   changed: { row: number; isbn: string; title: string; fields: ImportField[] }[];
   rejected: RowIssue[];
+  /** Information only, NOT in the plan hash: the import keeps the stored category name, so a staff rename is never overwritten. */
+  categoryNamesKept: { category: string; subcategory: string | null; stored: string; sheet: string }[];
+  /** Information only, NOT in the plan hash: a new category whose name equals an existing sibling's ignoring case. */
+  categoryNameClashes: { category: string; subcategory: string | null; existingSlug: string }[];
+  /** A subset of `changed`: staff work a confirm would overwrite (the sheet wins, M5). IN the plan hash basis. */
+  staffOverwrites: { row: number; isbn: string; title: string; fields: ImportField[]; reasons: ("staff_created" | "staff_link")[] }[];
 };
 
 type Planned = {
@@ -51,18 +58,45 @@ function plan(rows: BookshopRow[], rejected: RowIssue[], categories: CategoryRow
     if (parent) pathById.set(c.id, `${parent.slug}/${c.slug}`);
   }
   const known = new Set(pathById.values());
+  const topBySlug = new Map([...top.values()].map((c) => [c.slug, c]));
+  const subByPath = new Map(categories.filter((c) => pathById.has(c.id)).map((c) => [pathById.get(c.id) as string, c]));
   const byIsbn = new Map(products.filter((p) => p.isbn !== null).map((p) => [p.isbn as string, p]));
 
   const categoriesAdded: ImportReport["categoriesAdded"] = [];
   const added: ImportReport["added"] = [];
   const changed: ImportReport["changed"] = [];
+  const categoryNamesKept: ImportReport["categoryNamesKept"] = [];
+  const categoryNameClashes: ImportReport["categoryNameClashes"] = [];
+  const staffOverwrites: ImportReport["staffOverwrites"] = [];
+  const reported = new Set<string>();
+  const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
   const changedIds = new Map<string, number>();
   const basis: unknown[] = [];
   for (const row of rows) {
     const path = key(row.category, row.subcategory);
+    const topStored = topBySlug.get(slugify(row.category));
+    if (topStored && topStored.name !== row.category && !reported.has(`k:${topStored.slug}`)) {
+      reported.add(`k:${topStored.slug}`);
+      categoryNamesKept.push({ category: topStored.name, subcategory: null, stored: topStored.name, sheet: row.category });
+    }
+    const subStored = subByPath.get(path);
+    if (topStored && subStored && subStored.name !== row.subcategory && !reported.has(`k:${path}`)) {
+      reported.add(`k:${path}`);
+      categoryNamesKept.push({ category: topStored.name, subcategory: subStored.name, stored: subStored.name, sheet: row.subcategory });
+    }
+    if (!topStored && !reported.has(`c:${slugify(row.category)}`)) {
+      reported.add(`c:${slugify(row.category)}`);
+      const twin = [...top.values()].find((c) => sameName(c.name, row.category));
+      if (twin) categoryNameClashes.push({ category: row.category, subcategory: null, existingSlug: twin.slug });
+    }
     if (!known.has(path)) {
       known.add(path);
       categoriesAdded.push({ category: row.category, subcategory: row.subcategory });
+      if (topStored && !reported.has(`c:${path}`)) {
+        reported.add(`c:${path}`);
+        const twin = categories.find((c) => c.parentId === topStored.id && sameName(c.name, row.subcategory));
+        if (twin) categoryNameClashes.push({ category: row.category, subcategory: row.subcategory, existingSlug: twin.slug });
+      }
     }
     const stored = byIsbn.get(row.isbn);
     if (!stored) {
@@ -76,13 +110,17 @@ function plan(rows: BookshopRow[], rejected: RowIssue[], categories: CategoryRow
     if (fields.length > 0) {
       changed.push({ row: row.row, isbn: row.isbn, title: row.title, fields });
       changedIds.set(row.isbn, stored.id);
+      const reasons: ImportReport["staffOverwrites"][number]["reasons"] = [];
+      if (stored.sourceRow === null) reasons.push("staff_created");
+      if (stored.linkByStaff && fields.includes("affiliateUrl")) reasons.push("staff_link");
+      if (reasons.length > 0) staffOverwrites.push({ row: row.row, isbn: row.isbn, title: row.title, fields, reasons });
       // The stored version is part of the basis: a write between dry run and confirm makes the confirm stale.
       basis.push({ change: row, id: stored.id, version: stored.version });
     }
   }
   const inSheet = new Set(rows.map((r) => r.isbn));
   const report: ImportReport = {
-    planHash: createHash("sha256").update(canonicalJson({ kind: "marketplace-import", categoriesAdded, basis })).digest("hex"),
+    planHash: createHash("sha256").update(canonicalJson({ kind: "marketplace-import", categoriesAdded, basis, staffOverwrites })).digest("hex"),
     counts: {
       rows: rows.length + rejected.length,
       added: added.length,
@@ -96,6 +134,9 @@ function plan(rows: BookshopRow[], rejected: RowIssue[], categories: CategoryRow
     added,
     changed,
     rejected,
+    categoryNamesKept,
+    categoryNameClashes,
+    staffOverwrites,
   };
   return { report, rows, changedIds };
 }
@@ -122,11 +163,32 @@ export type AdminProduct = Omit<PublicProduct, "imageMediaId"> & {
   published: boolean;
   version: number;
   sourceRow: number | null;
+  /** True while the stored link was set by a staff edit; a re-import that rewrites the link clears it. */
+  linkByStaff: boolean;
   createdAt: string;
   updatedAt: string;
 };
 
-export type ProductEdit = { version: number; published?: boolean | undefined; featured?: boolean | undefined; imageMediaId?: number | null | undefined };
+export type ProductEdit = {
+  version: number;
+  published?: boolean | undefined;
+  featured?: boolean | undefined;
+  imageMediaId?: number | null | undefined;
+  affiliateUrl?: string | undefined;
+};
+export type ProductCreate = { title: string; author: string; subcategoryId: number; description: string; affiliateUrl: string };
+export type CategoryView = { id: number; parentId: number | null; slug: string; name: string; version: number };
+
+/** The unique indexes a staff write can race on, by constraint name (23505 backstop). */
+const UNIQUE_CLASH: Record<string, string> = {
+  marketplace_categories_top_slug: "A category with that slug already exists.",
+  marketplace_categories_sub_slug: "A subcategory with that slug already exists in that category.",
+  marketplace_products_isbn: "A product with that ISBN already exists.",
+  marketplace_products_slug: "A product with that slug already exists.",
+};
+
+const invalid = (message: string) => ({ ok: false as const, error: new ApiError(422, "content_invalid", `${message} Nothing was written.`) });
+const toCategory = (c: CategoryRow): CategoryView => ({ id: c.id, parentId: c.parentId, slug: c.slug, name: c.name, version: c.version });
 
 @Injectable()
 export class MarketplaceService {
@@ -190,7 +252,7 @@ export class MarketplaceService {
         } else {
           const id = planned.changedIds.get(row.isbn);
           if (id !== undefined) {
-            await tx.update(marketplaceProducts).set({ ...values, version: sql`${marketplaceProducts.version} + 1` }).where(eq(marketplaceProducts.id, id));
+            await tx.update(marketplaceProducts).set({ ...values, linkByStaff: false, version: sql`${marketplaceProducts.version} + 1` }).where(eq(marketplaceProducts.id, id));
           }
         }
       }
@@ -270,12 +332,13 @@ export class MarketplaceService {
       .map((top) => {
         const subcategories = categories
           .filter((c) => c.parentId === top.id)
-          .map((sub) => ({ id: sub.id, slug: sub.slug, name: sub.name, published: tally(sub.id, true), total: tally(sub.id, false) }))
+          .map((sub) => ({ id: sub.id, slug: sub.slug, name: sub.name, version: sub.version, published: tally(sub.id, true), total: tally(sub.id, false) }))
           .filter((sub) => !onlyPublished || sub.published > 0);
         return {
           id: top.id,
           slug: top.slug,
           name: top.name,
+          version: top.version,
           published: subcategories.reduce((n, s) => n + s.published, 0),
           total: subcategories.reduce((n, s) => n + s.total, 0),
           subcategories,
@@ -374,6 +437,7 @@ export class MarketplaceService {
     apply: boolean,
   ): Promise<{ matched: number; changed: { id: number; title: string }[] }> {
     return this.database.withTransaction(async (tx) => {
+      await tx.execute(IMPORT_LOCK); // an import updates rows in sheet order, this in id order: serialise them
       const categories = await tx.select().from(marketplaceCategories);
       const tops = categories.filter((c) => c.parentId === null && (filter.category === undefined || c.slug === filter.category));
       if (filter.category !== undefined && tops.length === 0) throw new ApiError(404, "not_found", `No category "${filter.category}".`);
@@ -415,12 +479,173 @@ export class MarketplaceService {
 
   // ---- staff edit ----
 
+  /** 23505 on a staff write's unique index (a race the checks missed) is 409 `already_exists`; anything else is rethrown. */
+  private async uniqueGuard<T>(run: () => Promise<T>, existingByIsbn?: string): Promise<T> {
+    try {
+      return await run();
+    } catch (error) {
+      const cause = rootCause(error) as { code?: unknown; constraint?: unknown } | null;
+      const message = cause?.code === "23505" && typeof cause.constraint === "string" ? UNIQUE_CLASH[cause.constraint] : undefined;
+      if (message) {
+        // Product create: name the winner of the race so the Admin can open it (re-read after the failed transaction).
+        const [winner] = existingByIsbn === undefined ? [] : await this.database.db.select({ id: marketplaceProducts.id }).from(marketplaceProducts).where(eq(marketplaceProducts.isbn, existingByIsbn));
+        throw new ApiError(409, "already_exists", `${message}${winner ? ` It is product ${winner.id}.` : ""} Nothing was written.`, {}, winner ? { existingId: Number(winner.id) } : {});
+      }
+      throw error;
+    }
+  }
+
+  /** A sibling with the slug, or the same name ignoring case (`exceptId`: the row being renamed). */
+  private async siblingClash(tx: Tx, parentId: number | null, slug: string, name: string, exceptId?: number): Promise<CategoryRow | undefined> {
+    const siblings = await tx
+      .select()
+      .from(marketplaceCategories)
+      .where(and(parentId === null ? isNull(marketplaceCategories.parentId) : eq(marketplaceCategories.parentId, parentId), exceptId === undefined ? undefined : ne(marketplaceCategories.id, exceptId)));
+    return siblings.find((c) => c.slug === slug || c.name.toLowerCase() === name.toLowerCase());
+  }
+
+  private clash(what: string, other: CategoryRow) {
+    return { ok: false as const, error: new ApiError(409, "already_exists", `${what} clashes with the existing "${other.name}" (slug ${other.slug}). Nothing was written.`) };
+  }
+
+  /** Staff create of a category (no parent) or subcategory (a top-level parent). The slug is set once from the name. */
+  async createCategory(body: { name: string; parentId?: number | null | undefined }, principal: string): Promise<CategoryView> {
+    const checked = checkCategoryName(body.name);
+    if (!checked.ok) throw new ApiError(422, "content_invalid", `${checked.message} Nothing was written.`);
+    const name = checked.value;
+    const slug = slugify(name);
+    const parentId = body.parentId ?? null;
+    return this.uniqueGuard(async () => {
+      const outcome = await this.database.withTransaction(async (tx): Promise<Outcome<CategoryRow>> => {
+        await tx.execute(IMPORT_LOCK);
+        if (parentId !== null) {
+          const [parent] = await tx.select().from(marketplaceCategories).where(eq(marketplaceCategories.id, parentId));
+          if (!parent || parent.parentId !== null) return invalid("parentId must name a top-level category (two levels only).");
+        }
+        const clash = await this.siblingClash(tx, parentId, slug, name);
+        if (clash) return this.clash(`The name "${name}"`, clash);
+        const siblings = await tx
+          .select({ sortOrder: marketplaceCategories.sortOrder })
+          .from(marketplaceCategories)
+          .where(parentId === null ? isNull(marketplaceCategories.parentId) : eq(marketplaceCategories.parentId, parentId));
+        const now = await databaseNow(tx);
+        const [row] = await tx
+          .insert(marketplaceCategories)
+          .values({ parentId, slug, name, sortOrder: Math.max(-1, ...siblings.map((c) => c.sortOrder)) + 1, createdAt: now, createdBy: principal })
+          .returning();
+        await tx.insert(adminAudit).values({
+          actor: principal,
+          action: "marketplace_edit",
+          target: `mkt-category-${row!.id}`,
+          detail: { categoryId: row!.id, parentId, version: 1, created: true, diff: [{ field: "name", from: null, to: name }] },
+          createdAt: now,
+        });
+        return { ok: true, value: row! };
+      });
+      if (!outcome.ok) throw outcome.error;
+      return toCategory(outcome.value);
+    });
+  }
+
+  /** Staff rename: the name only, the slug stays. Same name writes nothing; a case-only change is a rename. */
+  async renameCategory(id: number, body: { version: number; name: string }, principal: string): Promise<CategoryView> {
+    const checked = checkCategoryName(body.name);
+    if (!checked.ok) throw new ApiError(422, "content_invalid", `${checked.message} Nothing was changed.`);
+    const name = checked.value;
+    return this.uniqueGuard(async () => {
+      const outcome = await this.database.withTransaction(async (tx): Promise<Outcome<CategoryRow>> => {
+        await tx.execute(IMPORT_LOCK);
+        const [stored] = await tx.select().from(marketplaceCategories).where(eq(marketplaceCategories.id, id)).for("update");
+        if (!stored) return { ok: false, error: new ApiError(404, "not_found", "No such category.") };
+        if (stored.version !== body.version) {
+          return { ok: false, error: new ApiError(409, "version_conflict", `The category is at version ${stored.version}, not ${body.version}. Reload it and apply the change again. Nothing was changed.`) };
+        }
+        if (stored.name === name) return { ok: true, value: stored };
+        const clash = await this.siblingClash(tx, stored.parentId, slugify(name), name, id);
+        if (clash) return this.clash(`The name "${name}"`, clash);
+        const now = await databaseNow(tx);
+        const [row] = await tx
+          .update(marketplaceCategories)
+          .set({ name, version: stored.version + 1, updatedAt: now, updatedBy: principal })
+          .where(eq(marketplaceCategories.id, id))
+          .returning();
+        await tx.insert(adminAudit).values({
+          actor: principal,
+          action: "marketplace_edit",
+          target: `mkt-category-${id}`,
+          detail: { categoryId: id, fromVersion: stored.version, version: stored.version + 1, diff: [{ field: "name", from: stored.name, to: name }] },
+          createdAt: now,
+        });
+        return { ok: true, value: row! };
+      });
+      if (!outcome.ok) throw outcome.error;
+      return toCategory(outcome.value);
+    });
+  }
+
+  /** Staff create of one Bookshop product with the import's checks: unpublished, not featured, no sheet row. */
+  async createProduct(body: ProductCreate, principal: string): Promise<AdminProduct> {
+    const text = checkProductText({ title: body.title, author: body.author, link: body.affiliateUrl, description: body.description });
+    if (!text.ok) throw new ApiError(422, "content_invalid", `${text.message} Nothing was written.`);
+    const link = parseBookshopLink(text.value.link);
+    if (!link.ok) throw new ApiError(422, "content_invalid", `${link.message} Nothing was written.`);
+    const { title, author, description } = text.value;
+    const { isbn, url } = link.value;
+    const slug = productSlug(title, isbn);
+    const id = await this.uniqueGuard(async () => {
+      const outcome = await this.database.withTransaction(async (tx): Promise<Outcome<number>> => {
+        await tx.execute(IMPORT_LOCK);
+        const [sub] = await tx.select().from(marketplaceCategories).where(eq(marketplaceCategories.id, body.subcategoryId));
+        if (!sub || sub.parentId === null) return invalid("subcategoryId must name a subcategory.");
+        const [existing] = await tx
+          .select({ id: marketplaceProducts.id })
+          .from(marketplaceProducts)
+          .where(or(eq(marketplaceProducts.isbn, isbn), eq(marketplaceProducts.slug, slug)));
+        // Every slug ends in "-<isbn>", so a slug clash is always the same ISBN.
+        if (existing) return { ok: false, error: new ApiError(409, "already_exists", `ISBN ${isbn} is already stored as product ${existing.id}. Nothing was written.`, {}, { existingId: Number(existing.id) }) };
+        const now = await databaseNow(tx);
+        const [row] = await tx
+          .insert(marketplaceProducts)
+          .values({ slug, title, author, categoryId: sub.id, retailer: "bookshop", affiliateUrl: url, isbn, description, createdAt: now, updatedAt: now, createdBy: principal, updatedBy: principal })
+          .returning({ id: marketplaceProducts.id });
+        await tx.insert(adminAudit).values({
+          actor: principal,
+          action: "marketplace_edit",
+          target: `mkt-${row!.id}`,
+          detail: {
+            productId: row!.id,
+            version: 1,
+            created: true,
+            diff: [
+              { field: "title", from: null, to: title },
+              { field: "author", from: null, to: author },
+              { field: "categoryId", from: null, to: sub.id },
+              { field: "affiliateUrl", from: null, to: url },
+            ],
+          },
+          createdAt: now,
+        });
+        return { ok: true, value: row!.id };
+      });
+      if (!outcome.ok) throw outcome.error;
+      return outcome.value;
+    }, isbn);
+    const [row] = await this.productQuery().where(eq(marketplaceProducts.id, id));
+    return toAdmin(row as ProductQueryRow);
+  }
+
   /**
-   * Publish/unpublish, feature, link or clear the override image. Title and description are the client's and change only by re-import (M5).
+   * Publish/unpublish, feature, relink (same ISBN, T51) or clear the override image. Title and description are the client's and change only by re-import (M5).
    * The row is locked FOR UPDATE: unknown 404, stale version 409 version_conflict, an image that is not a published media item 422.
    * A change that changes nothing writes nothing.
    */
   async edit(id: number, change: ProductEdit, principal: string): Promise<AdminProduct> {
+    let link: { affiliateId: string; isbn: string; url: string } | undefined;
+    if (change.affiliateUrl !== undefined) {
+      const parsed = parseBookshopLink(change.affiliateUrl.trim());
+      if (!parsed.ok) throw new ApiError(422, "content_invalid", `${parsed.message} Nothing was changed.`);
+      link = parsed.value;
+    }
     const outcome = await this.database.withTransaction(async (tx): Promise<Outcome<boolean>> => {
       const [stored] = await tx.select().from(marketplaceProducts).where(eq(marketplaceProducts.id, id)).for("update");
       if (!stored) return { ok: false, error: new ApiError(404, "not_found", "No such product.") };
@@ -433,21 +658,38 @@ export class MarketplaceService {
           return { ok: false, error: new ApiError(422, "content_invalid", `med-${change.imageMediaId} is not a published image. Publish it in the media desk first. Nothing was changed.`) };
         }
       }
+      if (link && link.isbn !== stored.isbn) {
+        return { ok: false, error: new ApiError(422, "content_invalid", "The link must be for the same book (the stored ISBN). Nothing was changed.") };
+      }
       const diff: { field: string; from: unknown; to: unknown }[] = [];
       for (const field of ["published", "featured", "imageMediaId"] as const) {
         if (change[field] !== undefined && change[field] !== stored[field]) diff.push({ field, from: stored[field], to: change[field] });
       }
+      const linkChanged = link !== undefined && link.url !== stored.affiliateUrl;
+      if (linkChanged) diff.push({ field: "affiliateUrl", from: stored.affiliateUrl, to: link!.url });
       if (diff.length === 0) return { ok: true, value: false };
       const now = await databaseNow(tx);
       await tx
         .update(marketplaceProducts)
-        .set({ ...Object.fromEntries(diff.map((d) => [d.field, d.to])), version: stored.version + 1, updatedAt: now, updatedBy: principal })
+        .set({
+          ...Object.fromEntries(diff.map((d) => [d.field, d.to])),
+          ...(linkChanged ? { linkByStaff: true } : {}),
+          version: stored.version + 1,
+          updatedAt: now,
+          updatedBy: principal,
+        })
         .where(eq(marketplaceProducts.id, id));
       await tx.insert(adminAudit).values({
         actor: principal,
         action: "marketplace_edit",
         target: `mkt-${id}`,
-        detail: { productId: id, fromVersion: stored.version, version: stored.version + 1, diff },
+        detail: {
+          productId: id,
+          fromVersion: stored.version,
+          version: stored.version + 1,
+          diff,
+          ...(linkChanged ? { affiliateId: { from: bookshopParts(stored.affiliateUrl)?.affiliateId ?? null, to: link!.affiliateId } } : {}),
+        },
         createdAt: now,
       });
       return { ok: true, value: true };
@@ -489,6 +731,7 @@ function toAdmin(row: ProductQueryRow): AdminProduct {
     published: p.published,
     version: p.version,
     sourceRow: p.sourceRow,
+    linkByStaff: p.linkByStaff,
     createdAt: p.createdAt.toISOString(),
     updatedAt: p.updatedAt.toISOString(),
   };

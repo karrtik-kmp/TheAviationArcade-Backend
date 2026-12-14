@@ -69,6 +69,7 @@ export const ERROR_CODES = [
   "comment_pending",
   "forum_text_invalid",
   "forum_state_conflict",
+  "already_exists",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 

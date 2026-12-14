@@ -4,7 +4,7 @@ Source: pipeline Task 51 (`../../tasks/todo.md`), ruling **M7** (user, 2026-12-1
 which lifts M5 for exactly three staff actions. M5 still stands for the title and description of existing products: they change only by
 re-import. No retailer other than Bookshop (CQ-2). Base: `docs/plans/marketplace.md` (0.38.0, migration 0036).
 
-Versions are the next free ones at commit time; expected: contract `x-planned` **API 0.59.0**, build **0.60.0** with **migration 0050**
+Status: **built (local) 2026-12-14, API 0.60.0, migration 0050** (contract 50cccc9 as 0.59.0). Versions are the next free ones at commit time; expected: contract `x-planned` **API 0.59.0**, build **0.60.0** with **migration 0050**
 (`test/migration-0050.e2e.test.ts`). Identifier S2 moves to 0051 (and its test to `migration-0051`): the contract commit repoints
 `docs/plans/server-dealt-identifier.md`, `server-dealt-airport-spotter.md`, `server-dealt-matching.md` and `potd-aircraft-featured-order.md`.
 
