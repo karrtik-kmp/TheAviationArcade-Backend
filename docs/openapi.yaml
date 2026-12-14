@@ -1,10 +1,26 @@
 openapi: 3.1.0
 info:
   title: Airplane Games backend API
-  version: 0.58.1
+  version: 0.59.0
   description: |
     Contract for the Unity client. The code is the source of truth; `test/openapi.e2e.test.ts` fails when
     this file and the code drift (routes, error codes, enums, sample responses).
+
+    **Changelog 0.59.0 (PLANNED contract for Marketplace staff create, rename and link edit; docs/plans/marketplace-staff-edit.md; T51; ruling M7; NO behaviour change).**
+    Nothing is served differently by 0.59.0: the three new operations are `x-planned: true` (they answer 404 `not_found` until built; the build ships at the next free
+    minor, expected 0.60.0, with migration 0050) and every other change sits under `x-planned-change`, `x-planned-properties` or `x-planned-enum`. Planned routes (all admin only):
+    - **`POST /v1/admin/marketplace/categories`** (`createMarketplaceCategory`): a category (no `parentId`) or a subcategory (`parentId` names a top-level row; two levels only).
+      The slug is set once from the name and never changes. A sibling with that slug or the same name ignoring case is 409 `already_exists`.
+    - **`PATCH /v1/admin/marketplace/categories/{id}`** (`renameMarketplaceCategory`): rename only, version fenced; the slug stays so website links survive.
+    - **`POST /v1/admin/marketplace/products`** (`createMarketplaceProduct`): one Bookshop product with the import's checks; starts unpublished and not featured, `sourceRow` null.
+      An ISBN already stored is 409 `already_exists` naming the existing product id.
+    - **`PATCH /v1/admin/marketplace/products/{id}`** (built) gains an optional `affiliateUrl` (the same ISBN only, else 422; the stored link is rebuilt from the affiliate id and ISBN).
+      Title and description stay refused (400): they change only by re-import (M5).
+    - **New fields (always present once built).** Admin category nodes gain `version`; `MarketplaceAdminProduct` gains `linkByStaff`; `MarketplaceImportReport` gains
+      `categoryNamesKept`, `categoryNameClashes` and `staffOverwrites`. The re-import keeps a stored category name (a staff rename is never overwritten); products still follow the sheet (M5).
+    - **`plan_changed`.** The plan hash basis gains `staffOverwrites`, so a dry run taken before the build deploys is 409 `plan_changed` after it.
+    - **New error code** `already_exists` (409), listed under `x-planned-enum` until built.
+    - **Parser widening.** The affected schemas are strict (`additionalProperties: false`): the Admin and the website must accept the new keys before they re-vendor the built contract.
 
     **Changelog 0.58.1 (contract fix, no behaviour change).** `MediaEditRequest` lists `manufacturer`, `model` and `variant` in its `anyOf` and its
     "at least one of" rule: an aircraft-only `PATCH /v1/admin/media/{mediaId}` was already accepted by the server since 0.58.0.
@@ -5626,6 +5642,136 @@ paths:
         "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
 
+    post:
+      tags: [marketplace]
+      operationId: createMarketplaceCategory
+      summary: Add a Marketplace category or subcategory (staff)
+      description: |
+        PLANNED (T51, ruling M7), not built: answers 404 `not_found` today. Admin only; the demo account never holds `admin`, so it is 403 like any non-admin.
+        `name` is checked as the import checks a category cell: trimmed, 1 to 80 characters, one line, no markup (`<tag`, `<!`, `<?`, `</`), no control
+        characters, and its slug must not be empty. No `parentId` (or null) makes a top-level category; a `parentId` must name a **top-level** row: a subcategory
+        or an unknown id is 422 `content_invalid` (two levels only). The slug is `slugify(name)`, set once and never changed. `sortOrder` is last among the siblings
+        plus one.
+
+        Order of checks. (1) Structure, 400 `invalid_request` (strict body, `parentId` a positive integer or null). (2) Stateless values, 422 `content_invalid`
+        (the name). (3) The import lock (`marketplace-import`) is taken, so a create waits for a running import. (4) Database-dependent values, 422 `content_invalid`
+        (the parent is a top-level row). (5) 409 `already_exists` when a sibling (for a subcategory, another subcategory of the same parent; for a top-level category, another top-level category) has that slug or the same name ignoring
+        case. (6) Write and one `marketplace_edit` audit row (target `mkt-category-<id>`), one transaction. A unique-index race (two parallel creates) is also
+        409 `already_exists`. A new category with no published product stays hidden on the public reads.
+      x-planned: true
+      x-planned-note: Not built. Task T51 in docs/plans/marketplace-staff-edit.md. Answers 404 not_found today.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MarketplaceCategoryCreateRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      responses:
+        "201":
+          description: The category as stored (`version` 1).
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MarketplaceCategory" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: "`already_exists`: a sibling already has that slug or that name (ignoring case). Nothing was written."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [already_exists]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: "`content_invalid`: the name breaks the category rule, or `parentId` is not a top-level category. Nothing was written."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [content_invalid]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /v1/admin/marketplace/categories/{id}:
+    patch:
+      tags: [marketplace]
+      operationId: renameMarketplaceCategory
+      summary: Rename a Marketplace category or subcategory (staff)
+      description: |
+        PLANNED (T51, ruling M7), not built: answers 404 `not_found` today. Admin only. Changes the name only; the slug stays, so website links survive. `version`
+        is the category `version` you read. A later re-import keeps the stored name (the dry run lists it as `categoryNamesKept`).
+
+        Order of checks. (1) Structure, 400 `invalid_request` (strict body, `id` a positive integer). (2) The name, 422 `content_invalid` (the rule of
+        `createMarketplaceCategory`). (3) The import lock is taken. (4) The row is locked `FOR UPDATE`; unknown id 404 `not_found`; stale `version` 409
+        `version_conflict`. (5) 409 `already_exists` when `slugify(name)` equals another sibling's slug, or the name equals a sibling's name ignoring case. (6) The
+        same name writes nothing and answers 200 with the version unchanged; a case-only change is a rename. Otherwise `version` goes up by one and one `marketplace_edit`
+        audit row (target `mkt-category-<id>`) is written.
+      x-planned: true
+      x-planned-note: Not built. Task T51 in docs/plans/marketplace-staff-edit.md. Answers 404 not_found today.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, pattern: "^[1-9][0-9]{0,14}$" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MarketplaceCategoryRenameRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      responses:
+        "200":
+          description: The category as it now is.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MarketplaceCategory" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: "`not_found`: no such category."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [not_found]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: "`version_conflict`: the category changed since you read it. `already_exists`: a sibling already has that slug or name (ignoring case). Nothing was written."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [version_conflict, already_exists]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: "`content_invalid`: the name breaks the category rule. Nothing was written."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [content_invalid]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
   /v1/admin/marketplace/products:
     get:
       tags: [marketplace]
@@ -5672,6 +5818,66 @@ paths:
         "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
 
+    post:
+      tags: [marketplace]
+      operationId: createMarketplaceProduct
+      summary: Add one Bookshop product by hand (staff)
+      description: |
+        PLANNED (T51, ruling M7), not built: answers 404 `not_found` today. Admin only; the demo account is 403. The checks are the import's, shared code: the
+        limits of `MarketplaceProductCreateRequest`, plain text (no `<tag`, `<!`, `<?`, `</`, no control characters), one line for `title` and `author`, `description`
+        keeps `\n` and `\t` (`\r\n` becomes `\n`), `affiliateUrl` is `https://bookshop.org/a/<affiliate id>/<ISBN-13>` with a valid ISBN-13 checksum. The stored link is
+        rebuilt from the affiliate id and ISBN. There is no Image cell, so no `data-sku` cross-check. `subcategoryId` must name a subcategory.
+
+        The product is `bookshop`, unpublished, not featured, `version` 1, `sourceRow` null, with `slug = <title slug>-<isbn>` set once. Publish and feature it with
+        `PATCH /v1/admin/marketplace/products/{id}`. A later import row for the same ISBN updates it (the sheet wins, M5) and the dry run lists it in `staffOverwrites` as `staff_created`.
+
+        Order of checks. (1) Structure, 400 `invalid_request` (strict body, `subcategoryId` a positive integer). (2) Stateless values, 422 `content_invalid` (text and link).
+        (3) The import lock is taken. (4) `subcategoryId` is not a subcategory (unknown or top-level), 422 `content_invalid`. (5) The ISBN (or slug) is already stored,
+        409 `already_exists`, the message naming the existing product id; a retried create therefore answers 409. (6) Write and one `marketplace_edit` audit row
+        (target `mkt-<productId>`, `created: true`), one transaction.
+      x-planned: true
+      x-planned-note: Not built. Task T51 in docs/plans/marketplace-staff-edit.md. Answers 404 not_found today.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MarketplaceProductCreateRequest" }
+      security:
+        - firebaseBearer: []
+        - firebaseSessionCookie: []
+      responses:
+        "201":
+          description: The product as stored.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MarketplaceAdminProduct" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: "`already_exists`: that ISBN (or slug) is already stored; the message names the existing product id. Nothing was written."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [already_exists]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: "`content_invalid`: a text or link value breaks the import's rules, or `subcategoryId` is not a subcategory. Nothing was written."
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [content_invalid]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
   /v1/admin/marketplace/products/{id}:
     patch:
       tags: [marketplace]
@@ -5683,6 +5889,12 @@ paths:
         (M6, an override for the Bookshop iframe) must name a **published** media item (else 422 `content_invalid`); `null` clears it.
         If that image is later withdrawn the public read shows no image (`imageLive: false` here). A request that changes nothing
         writes nothing. One `marketplace_edit` audit row per change.
+      x-planned-change:
+        note: |
+          Planned (T51, ruling M7). The body gains an optional `affiliateUrl`: the same Bookshop link checks as the import, and its ISBN must equal the stored ISBN
+          (the same book only, else 422 `content_invalid`). The stored link is rebuilt from the affiliate id and ISBN, and a changed link sets `linkByStaff` true (a
+          later re-import that rewrites the link clears it). A different affiliate id is reported, never refused: the audit row carries `affiliateId: { from, to }`.
+          A link that rebuilds to the stored one is no change: nothing is written and `linkByStaff` stays as it was. `title`, `description` and any other key stay 400 (M5). `version` is still the fence.
       parameters:
         - name: id
           in: path
@@ -5702,6 +5914,8 @@ paths:
                 published: { type: boolean }
                 featured: { type: boolean }
                 imageMediaId: { oneOf: [{ type: string, pattern: "^med-[1-9][0-9]{0,14}$" }, { type: "null" }] }
+              x-planned-properties:
+                affiliateUrl: { type: string, minLength: 1, maxLength: 2048, description: "Planned (T51). A Bookshop link (https://bookshop.org/a/<affiliate id>/<ISBN-13>) for the stored ISBN; stored rebuilt from the affiliate id and ISBN; sets `linkByStaff`. Another ISBN is 422." }
       security:
         - firebaseBearer: []
         - firebaseSessionCookie: []
@@ -5736,7 +5950,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "422":
-          description: "`content_invalid`: `imageMediaId` is not a published media item. Nothing was changed."
+          description: "`content_invalid`: `imageMediaId` is not a published media item (planned, T51: or `affiliateUrl` breaks the link rules or names another ISBN). Nothing was changed."
           headers:
             X-Request-Id: { $ref: "#/components/headers/XRequestId" }
             Cache-Control: { $ref: "#/components/headers/NoStore" }
@@ -8654,6 +8868,8 @@ components:
                 - comment_pending
                 - forum_text_invalid
                 - forum_state_conflict
+              x-planned-enum:
+                - already_exists
             message:
               type: string
               description: For logs, not for display or logic.
@@ -10929,6 +11145,85 @@ components:
             properties:
               row: { type: integer, minimum: 1, description: The sheet row (1 = the header). }
               message: { type: string }
+      x-planned-properties:
+        categoryNamesKept:
+          type: array
+          description: "Planned (T51). Information only, not in the plan hash. Each category whose stored name differs from the sheet's (a staff rename, or a re-cased sheet): the import keeps the stored name."
+          items:
+            type: object
+            additionalProperties: false
+            required: [category, subcategory, stored, sheet]
+            properties:
+              category: { type: string, description: The top-level category name (stored). }
+              subcategory: { type: [string, "null"], description: The subcategory name (stored); null when the difference is on the top-level category. }
+              stored: { type: string }
+              sheet: { type: string }
+        categoryNameClashes:
+          type: array
+          description: "Planned (T51). Information only, not in the plan hash. Each NEW category whose name equals an existing sibling's name ignoring case (a different slug), which would make a look-alike category."
+          items:
+            type: object
+            additionalProperties: false
+            required: [category, subcategory, existingSlug]
+            properties:
+              category: { type: string }
+              subcategory: { type: [string, "null"] }
+              existingSlug: { type: string, description: The slug of the existing sibling it clashes with. }
+        staffOverwrites:
+          type: array
+          description: "Planned (T51). A subset of `changed`: every staff change a confirm would overwrite (the sheet still wins, M5). Part of the plan hash basis (it adds no writes), so a dry run taken before the build deploys is 409 `plan_changed` after it."
+          items:
+            type: object
+            additionalProperties: false
+            required: [row, isbn, title, fields, reasons]
+            properties:
+              row: { type: integer, minimum: 1 }
+              isbn: { type: string, pattern: "^[0-9]{13}$" }
+              title: { type: string }
+              fields: { type: array, items: { type: string, enum: [title, author, category, affiliateUrl, description] } }
+              reasons:
+                type: array
+                minItems: 1
+                items: { type: string, enum: [staff_created, staff_link] }
+                description: "`staff_created`: the stored product has no sheet row (staff made it). `staff_link`: its link was set by staff and `affiliateUrl` is among the changed fields."
+    MarketplaceCategory:
+      type: object
+      additionalProperties: false
+      description: "PLANNED (T51). A category or subcategory as the staff create and rename routes return it."
+      required: [id, parentId, slug, name, version]
+      properties:
+        id: { type: integer, minimum: 1 }
+        parentId: { type: [integer, "null"], minimum: 1, description: Null for a top-level category. }
+        slug: { type: string, pattern: "^[a-z0-9]+(-[a-z0-9]+)*$", description: Set once from the name at create; never changes. }
+        name: { type: string, minLength: 1, maxLength: 80 }
+        version: { type: integer, minimum: 1, description: 1 at create; goes up by one on each rename. }
+    MarketplaceCategoryCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      description: "PLANNED (T51), body of `POST /v1/admin/marketplace/categories`. Show the slug before create: it is permanent."
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80, description: "Trimmed, one line, plain text; its slug must not be empty (else 422)." }
+        parentId: { type: [integer, "null"], minimum: 1, description: A top-level category id for a subcategory; null or absent for a top-level category. }
+    MarketplaceCategoryRenameRequest:
+      type: object
+      additionalProperties: false
+      required: [version, name]
+      description: "PLANNED (T51), body of `PATCH /v1/admin/marketplace/categories/{id}`."
+      properties:
+        version: { type: integer, minimum: 1, description: The category `version` you read. }
+        name: { type: string, minLength: 1, maxLength: 80, description: "As `MarketplaceCategoryCreateRequest.name`. The slug does not change." }
+    MarketplaceProductCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [title, author, subcategoryId, description, affiliateUrl]
+      description: "PLANNED (T51), body of `POST /v1/admin/marketplace/products`. The limits are the import's (`LIMITS` in `src/marketplace/bookshop-import.ts`)."
+      properties:
+        title: { type: string, minLength: 1, maxLength: 300, description: Trimmed, one line, plain text. }
+        author: { type: string, minLength: 1, maxLength: 300, description: Trimmed, one line, plain text. }
+        subcategoryId: { type: integer, minimum: 1, description: A subcategory (a row with a parent); unknown or top-level is 422. }
+        description: { type: string, minLength: 1, maxLength: 10000, description: Plain text; may keep line breaks and tabs. }
+        affiliateUrl: { type: string, minLength: 1, maxLength: 2048, description: "`https://bookshop.org/a/<affiliate id>/<ISBN-13>` with a valid ISBN-13 checksum; stored rebuilt." }
     MarketplaceProduct:
       type: object
       additionalProperties: false
@@ -10984,9 +11279,11 @@ components:
         imageLive: { type: boolean }
         published: { type: boolean }
         version: { type: integer, minimum: 1 }
-        sourceRow: { type: [integer, "null"], minimum: 1, description: The sheet row of the last import that wrote it. }
+        sourceRow: { type: [integer, "null"], minimum: 1, description: The sheet row of the last import that wrote it; null for a product staff created by hand (planned, T51). }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+      x-planned-properties:
+        linkByStaff: { type: boolean, description: "Planned (T51). True while the stored `affiliateUrl` was set by a staff edit; a re-import that rewrites the link clears it. Always present once built." }
     MarketplaceCategoryRef:
       type: object
       additionalProperties: false
@@ -11048,6 +11345,10 @@ components:
                     name: { type: string }
                     published: { type: integer, minimum: 0 }
                     total: { type: integer, minimum: 0 }
+                  x-planned-properties:
+                    version: { type: integer, minimum: 1, description: "Planned (T51). As on the category node." }
+            x-planned-properties:
+              version: { type: integer, minimum: 1, description: "Planned (T51). The category `version`, for `PATCH /v1/admin/marketplace/categories/{id}`. Always present once built." }
     FaqPublic:
       description: The FAQ version in force, as served by `GET /v1/public/faq`. Plain text only; render it as text, never as HTML.
       type: object

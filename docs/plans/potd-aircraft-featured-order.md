@@ -21,7 +21,7 @@ assigned 12-11. Contract first (Phase C, `x-planned`), so Admin T48b and Website
    archive is a keyset cursor on `(date_key, id)` and keeps its order.
 7. `npm run contracts:write` writes only the five fixtures (catalog, dealer, grid, trip-open choice/matching); T47 changes none, so it
    produces no diff. The T47 contract is `docs/openapi.yaml`.
-8. Migration: **0049** for T47; Identifier S2 (unbuilt, gated on Josh) renumbers to **0050**, as the matching wave did once.
+8. Migration: **0049** for T47; Identifier S2 (unbuilt, gated on Josh) renumbers to **0050** (then **0051**, 2026-12-14: 0050 went to T51 marketplace staff edit), as the matching wave did once.
 9. Audit reuses `editorial_save` with `fields` names (a new action would need a migration, enum and parity change).
 
 ## 1. Phase C: contract commit (no behaviour change)
@@ -81,14 +81,14 @@ Gate for Phase C: `contracts:write` no diff; openapi e2e green (PATCH unregister
 
 Q1 "today" ≠ `features[0]` once ordered (Website picks by date). Q2 1..100 any Unicode. Q3 `galleryOrder` not unique, ties by date.
 Q4 `featured` not exclusive, label only, no effect on order. Q5 copy at create, no backfill. Q6 non-owner admin 403 on submission aircraft
-fields. Q7 `galleryOrder` not public. Q8 search stays on `data.aircraft`. Q9 0049 for T47, S2 → 0050. Q10 PATCH bumps `updated_at`
+fields. Q7 `galleryOrder` not public. Q8 search stays on `data.aircraft`. Q9 0049 for T47, S2 → 0051 (0050 until T51). Q10 PATCH bumps `updated_at`
 (reordered entry rises in the desk list).
 
 ## Gate (2026-12-11, binding)
 
 - **G1 Numbers.** Each wave takes the next minor in commit order; the real number is written at commit time. 0049 is T47's (taken
-  only when Phase B lands); Identifier S2 becomes 0050. The Phase C commit repoints `server-dealt-airport-spotter.md` (D-1) and
-  `server-dealt-matching.md` (lines 5, 72, 403) to S2 = 0050.
+  only when Phase B lands); Identifier S2 becomes 0050 (now 0051). The Phase C commit repoints `server-dealt-airport-spotter.md` (D-1) and
+  `server-dealt-matching.md` (lines 5, 72, 403) to S2 (0050 then, 0051 now).
 - **G2 Phase C timing.** Commit the contract right after the `matches` wave and Airport A1 land (openapi is in the dirty tree). Run
   `contracts:write` and record "no diff" in TASKS.
 - **G3 No partial index.** The read is ≤100 rows behind `publicFilter`'s media join; migration 0049 is columns and CHECKs only.
@@ -112,7 +112,7 @@ fields. Q7 `galleryOrder` not public. Q8 search stays on `data.aircraft`. Q9 004
   `afterCursor` and `publicFilter` untouched. The PUT writes explicit columns (:149-157) and cannot clobber the new ones.
 - **Defaults taken (no user question):** Q1 Website picks today by date; Q2 1..100 any Unicode; Q3 not unique, ties by date; Q4 featured
   is a label, not exclusive, no order effect; Q6 non-owner admin 403; Q7 galleryOrder not public; Q8 search on `data.aircraft`; Q9 0049 /
-  S2 0050; Q10 PATCH bumps `updated_at`.
+  S2 0051 (0050 until T51); Q10 PATCH bumps `updated_at`.
 ## User answer (2026-12-11, binding; wins over §0-§2 and §Gate)
 
 **Q5: the entry follows the submission.** A photographer's later fix to make, model or variant reaches the entry. So the entry's
