@@ -920,6 +920,7 @@ Open (perfect-trip-bonus): the "Flawless Dispatch" Logbook Endorsement is not in
 
 ## Verification log
 
+- 2026-12-14 (local, API 0.58.1, contract fix found by Website): `MediaEditRequest` `anyOf` and its "at least one of" text now list `manufacturer`, `model`, `variant` (the server already accepted an aircraft-only media PATCH since 0.58.0, test `media-gallery-fields.e2e`). `openapi.e2e`, `api-docs.e2e`, `media-gallery-fields.e2e`: 98 passed; `contracts:write` no diff.
 - 2026-12-11 (local, `matches` fact 6.8.1, API 0.55.0, and Airport Spotter A1 6.8.2; one tree, PowerShell in `H:\Work\TheAviationArcade\Backend`, Postgres up).
   - Code review: `matches` ship (minor test fixes applied: reason strings asserted per refusal, a misnamed test); A1 ship after one fix (the "cap beats own-rank 6" test now proves the deal equals `dealTripWithPolicy` on the precedence and step-relax pools; P2/P3 stay pinned in dealer.test).
   - `npm run typecheck` clean; `npm test` 86 files / 1865 passed; `npm run test:e2e` 113 files, 2267 passed / 1 failed (`trips.e2e` answerMs 9001 timing on a 16-minute run), the file alone 100/100; `npm run build` OK; `contracts:write` no diff; `db:generate` no changes.

@@ -1,10 +1,13 @@
 openapi: 3.1.0
 info:
   title: Airplane Games backend API
-  version: 0.58.0
+  version: 0.58.1
   description: |
     Contract for the Unity client. The code is the source of truth; `test/openapi.e2e.test.ts` fails when
     this file and the code drift (routes, error codes, enums, sample responses).
+
+    **Changelog 0.58.1 (contract fix, no behaviour change).** `MediaEditRequest` lists `manufacturer`, `model` and `variant` in its `anyOf` and its
+    "at least one of" rule: an aircraft-only `PATCH /v1/admin/media/{mediaId}` was already accepted by the server since 0.58.0.
 
     **Changelog 0.58.0 (T47 BUILT: Plane of the Day aircraft fields, featured flag and gallery order; migration 0049; docs/plans/potd-aircraft-featured-order.md).**
     The contract planned by 0.56.0 is now served; nothing is `x-planned` for it any more.
@@ -11789,11 +11792,14 @@ components:
         - required: [instagram]
         - required: [airport]
         - required: [publicLink]
+        - required: [manufacturer]
+        - required: [model]
+        - required: [variant]
       description: |
         Edits the DRAFT version's licence, description and title, and the item's private submission (`fullName`, `instagram`, `airport`, `publicLink`); the published version and its credit stay live until an admin publishes.
-        At least one of `licence`, `description`, `title`, `fullName`, `instagram`, `airport` and `publicLink` is required: `{ revision }` alone and `{ revision, note }` are 400. When the draft equals the published version the edit
+        At least one of `licence`, `description`, `title`, `fullName`, `instagram`, `airport`, `publicLink`, `manufacturer`, `model` and `variant` is required: `{ revision }` alone and `{ revision, note }` are 400. When the draft equals the published version the edit
         creates a new draft version (same file, version + 1); otherwise it edits the draft in place, except that a draft which was live once (an item now withdrawn) gets
-        version + 1 as well. Changes to `fullName`, `instagram`, `airport` and `publicLink` alone make no version. `note` goes to the audit row only (never put a name or handle in it).
+        version + 1 as well. Changes to `fullName`, `instagram`, `airport`, `publicLink`, `manufacturer`, `model` and `variant` alone make no version. `note` goes to the audit row only (never put a name or handle in it).
         Permission and v2 rules are described on the route: a non-owner admin may only remove `fullName`, the handle and the consent.
       properties:
         revision: { type: integer, minimum: 1, maximum: 2147483647 }
