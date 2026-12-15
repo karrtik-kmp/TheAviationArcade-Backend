@@ -54,6 +54,8 @@ export type PayloadCheck = { data: Record<string, unknown>; problems: string[] }
  */
 export interface ContentModuleMapping {
   readonly module: ModuleId;
+  /** What the natural key is called in the planner's duplicate-key messages. Unset = "File name" (Runway: "Airport code"). */
+  readonly keyLabel?: string;
   /** Parse the first worksheet. Row-level problems become issues; accepted rows are returned in sheet order. */
   parse(rows: SheetRow[]): ParsedSheet;
   /**

@@ -79,7 +79,7 @@ export const CLIENT_CONTENT_ONLY =
 
 export type PlanOptions = {
   kind: SheetKind;
-  mapping: Pick<ContentModuleMapping, "naturalKey" | "formatId" | "idNumber" | "keyIsId" | "positionalIds">;
+  mapping: Pick<ContentModuleMapping, "naturalKey" | "formatId" | "idNumber" | "keyIsId" | "positionalIds" | "keyLabel">;
 };
 
 /**
@@ -111,6 +111,7 @@ export function planImport(parsed: readonly ParsedRow[], existing: ReadonlyMap<s
   const issues: ImportIssue[] = [];
   const retirements: PlannedRetirement[] = [];
   const { kind, mapping } = options;
+  const keyLabel = mapping.keyLabel ?? "File name";
   // keyIsId modules: the stored item's key is its id (ParsedRow.naturalKey is the id the sheet gives the row).
   const keyIsId = mapping.keyIsId === true;
   if (keyIsId && mapping.positionalIds === true) throw new Error("A content module mapping cannot set both keyIsId and positionalIds.");
@@ -195,7 +196,7 @@ export function planImport(parsed: readonly ParsedRow[], existing: ReadonlyMap<s
       // With keyIsId the id is the key and unique by construction, but the file name must still not be blank.
       const key = keyIsId ? mapping.naturalKey(r.data) : (keys.get(r.id) ?? "");
       if (key === "") {
-        issues.push({ row: r.row, id: r.id, level: "error", message: "File name is empty; every question needs a unique file name." });
+        issues.push({ row: r.row, id: r.id, level: "error", message: `${keyLabel} is empty; every question needs a unique ${keyLabel.toLowerCase()}.` });
         continue;
       }
       if (keyIsId) continue;
@@ -205,7 +206,7 @@ export function planImport(parsed: readonly ParsedRow[], existing: ReadonlyMap<s
           row: r.row,
           id: r.id,
           level: "error",
-          message: `File name "${key}" is already used by ${others.join(", ")}; it must be unique across the module.`,
+          message: `${keyLabel} "${key}" is already used by ${others.join(", ")}; it must be unique across the module.`,
         });
       }
     }
@@ -229,7 +230,7 @@ export function planImport(parsed: readonly ParsedRow[], existing: ReadonlyMap<s
         issues.push({
           row: item.row,
           level: "error",
-          message: "File name is empty; every row needs a unique file name so later sheets can match it to this question.",
+          message: `${keyLabel} is empty; every row needs a unique ${keyLabel.toLowerCase()} so later sheets can match it to this question.`,
         });
         continue;
       }
@@ -238,7 +239,7 @@ export function planImport(parsed: readonly ParsedRow[], existing: ReadonlyMap<s
         issues.push({
           row: item.row,
           level: "error",
-          message: `File name "${key}" is repeated (first used on row ${first}); it must be unique to match rows to existing questions.`,
+          message: `${keyLabel} "${key}" is repeated (first used on row ${first}); it must be unique to match rows to existing questions.`,
         });
         continue;
       }
@@ -249,7 +250,7 @@ export function planImport(parsed: readonly ParsedRow[], existing: ReadonlyMap<s
         issues.push({
           row: item.row,
           level: "error",
-          message: `File name "${key}" matches ${candidates.length} stored questions (${candidates.map((c) => c.id).join(", ")}); cannot tell which this row is.`,
+          message: `${keyLabel} "${key}" matches ${candidates.length} stored questions (${candidates.map((c) => c.id).join(", ")}); cannot tell which this row is.`,
         });
         continue;
       }
