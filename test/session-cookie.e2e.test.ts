@@ -426,6 +426,7 @@ describe("the allowlist is pinned", () => {
   // The Admin prefixes of docs/plans/admin-session-refresh.md P1 (everything under /v1/admin except /v1/admin/me).
   const ADMIN_PREFIXES = [
     "/v1/admin/accounts/",
+    "/v1/admin/airports", // T56, API 0.63.0: the staff airport list
     "/v1/admin/audit",
     "/v1/admin/content/",
     "/v1/admin/forum/", // T43, API 0.53.0: the staff forum routes (every one decorated)

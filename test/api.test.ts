@@ -707,7 +707,8 @@ describe("authorization header and global guard", () => {
     // malformed slugs: 400) and 34 guarded member and admin routes (401 without a token): the count is 140.
     // 0.58.0 (T47 built) adds PATCH /v1/admin/editorial/:kind/items/:id (guarded: 401): the count is 141.
     // 0.60.0 (T51 built) adds POST /v1/admin/marketplace/categories, PATCH .../categories/:id and POST .../products (guarded: 401): the count is 144.
-    expect(routes.length).toBe(144);
+    // 0.63.0 (T56 slice 2) adds GET /v1/admin/airports (guarded: 401): the count is 145.
+    expect(routes.length).toBe(145);
     for (const { method, path } of routes) {
       const concrete = path.replace(":roundId", randomUUID()).replace(":tripId", randomUUID()).replace(":module", "aircraft-identifier-military").replace(":name", "field-awards").replace(":version", "1").replace(":principal", "firebase:demo-airplane-games:x").replace(":role", "admin");
       const response = await send(method, concrete, {});

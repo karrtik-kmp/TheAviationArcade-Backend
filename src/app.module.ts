@@ -5,6 +5,7 @@ import { AccountsModule } from "./accounts/accounts.module.js";
 import { AdsModule } from "./ads/ads.module.js";
 import { AdminRefreshModule } from "./admin-refresh/admin-refresh.module.js";
 import { AdminModule } from "./admin/admin.module.js";
+import { AirportsModule } from "./admin/airports.controller.js";
 import { GrantsModule } from "./admin/grants/grants.module.js";
 import { PlayersAdminModule } from "./admin/players/players-admin.module.js";
 import { AccountRequiredGuard } from "./auth/account-required.js";
@@ -58,6 +59,7 @@ import { UgsModule } from "./ugs/ugs.module.js";
     PurchasesModule,
     StoreLifecycleModule,
     AdminModule,
+    AirportsModule,
     GrantsModule,
     PlayersAdminModule,
     AdminRefreshModule,

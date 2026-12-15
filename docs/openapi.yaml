@@ -1,10 +1,15 @@
 openapi: 3.1.0
 info:
   title: Airplane Games backend API
-  version: 0.62.0
+  version: 0.63.0
   description: |
     Contract for the Unity client. The code is the source of truth; `test/openapi.e2e.test.ts` fails when
     this file and the code drift (routes, error codes, enums, sample responses).
+
+    **Changelog 0.63.0 (T56 slice 2: `GET /v1/admin/airports` is built; docs/plans/runway-importer-airport-names.md).** The route planned in 0.61.0 is served; it is no longer `x-planned`.
+    Admin only (the demo account never holds `admin`, so it is 403). It reads the pinned OurAirports file committed at `src/content/airports/ourairports-iata.json` (commit
+    `b529623d2a0b09a9be78d37fc7a7a5e1e16e3451`, 8,798 IATA airports, public domain); nothing is fetched at run time. Like the other admin read routes it answers 400 `invalid_request` to
+    any query parameter. No migration, no other route or schema change.
 
     **Changelog 0.62.0 (T56 slice 1: the Runway Identifier importer is built; docs/plans/runway-importer-airport-names.md).** `runway-identifier` is importable on the generic
     `/v1/admin/content/{module}/...` routes as planned in 0.61.0 (see `importContent`); the planned note moved into the built description. One measured detail: the "Check Pilot" warning
@@ -2793,14 +2798,12 @@ paths:
       operationId: listAdminAirports
       summary: Airport codes in use, with their names (staff)
       description: |
-        PLANNED (T56, ruling 2026-12-15), not built: answers 404 `not_found` today. Admin only; the demo account never holds `admin`, so it is 403 like any non-admin. No query, no paging.
+        Built 0.63.0 (T56, ruling 2026-12-15). Admin only; the demo account never holds `admin`, so it is 403 like any non-admin. No query (any key is 400 `invalid_request`), no paging.
 
         The codes are every code in **approved** (not retired) items of `airport-spotter` (answer and wrong codes), `runway-identifier` (answer and wrong codes) and `code-search`
         (`targets[].code`, IATA). `modules` lists the module ids that use the code, sorted. `name`, `municipality` and `country` are the pinned OurAirports values (`source`), or `null`
         when the pin has no record for the code (the Admin flags those). The Runway sheet's own airport names stay on its items; this list does not mix them in.
         Sorted by `code`. Names are reference data under the 2026-12-15 ruling: names only, nothing else from the file is served.
-      x-planned: true
-      x-planned-note: Not built. Task T56 in docs/plans/runway-importer-airport-names.md. Answers 404 not_found today.
       security:
         - firebaseBearer: []
         - firebaseSessionCookie: []
@@ -2813,6 +2816,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AdminAirportList" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "429": { $ref: "#/components/responses/RateLimited" }
@@ -9378,7 +9382,7 @@ components:
     AdminAirportList:
       type: object
       additionalProperties: false
-      description: "PLANNED (T56). Body of `GET /v1/admin/airports`: one entry per airport code used by approved Airport Spotter, Runway Identifier or Code Search items, sorted by `code`. Rows an import skipped or collapsed are not items and never count. Names are the pin's UTF-8 text, not ASCII-folded."
+      description: "Body of `GET /v1/admin/airports`: one entry per airport code used by approved Airport Spotter, Runway Identifier or Code Search items, sorted by `code`. Rows an import skipped or collapsed are not items and never count. Names are the pin's UTF-8 text, not ASCII-folded."
       required: [source, airports]
       properties:
         source:
