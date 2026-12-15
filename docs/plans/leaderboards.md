@@ -37,7 +37,7 @@ deletion and a cascading one would make deletion wait on the rebuild; the live j
 
 Why not a live index on `players(status_points DESC)`: it serves the top pages cheaply, but each row's `position`, and above all
 "my position", needs `COUNT(*)` of everyone above, which is O(players above) per request and grows with the player base. The
-snapshot makes every read an index lookup: a page is a range scan on `seq` (or `(rank, rank_seq)`), my position is a primary-key
+snapshot makes every read an index lookup: a page is a range scan on `(status_points, sort_callsign)` (or `(rank, status_points, sort_callsign)`), my position is a primary-key
 lookup. The cost is one sort of the Callsign holders every 5 minutes, done by one instance, and a board up to 5 minutes stale,
 which a leaderboard can afford.
 
@@ -49,7 +49,7 @@ which a leaderboard can afford.
 - The rebuild sets `statement_timeout` locally, as the other workers do.
 - The Callsign is joined live from `players` at read time, so a deleted player drops off at once and a changed Callsign shows at
   once; SP, rank, position and exclusions follow the next rebuild.
-- First rebuild about 10 s after boot (jittered), then every 5 minutes; off under `APP_ENV=test`, where tests call `run()`.
+- First rebuild about 10 s after boot (jittered), then every 5 minutes; off under `APP_ENV=test`, where tests call `rebuild()`.
 - shortcut: DELETE + INSERT rewrites every row each tick; fine to a few hundred thousand Callsign holders. Past that, rebuild into
   a fresh table and swap, or only write changed rows.
 

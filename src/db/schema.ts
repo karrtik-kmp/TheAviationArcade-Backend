@@ -2095,3 +2095,38 @@ export const forumModerationActions = pgTable(
     ),
   ],
 );
+
+/**
+ * Leaderboard snapshot (T58, docs/plans/leaderboards.md, migration 0051): one row per listed player, rebuilt every 5 minutes by
+ * LeaderboardService.rebuild (DELETE then INSERT in one transaction). `sort_callsign` is the Callsign at the rebuild and only orders and pages
+ * the board; the shown Callsign is joined live from `players`. No foreign key on purpose: the live join drops deleted players, and a
+ * key would make account deletion wait on (or be blocked by) the rebuild.
+ */
+export const leaderboardEntries = pgTable(
+  "leaderboard_entries",
+  {
+    playerId: text("player_id").primaryKey(),
+    statusPoints: integer("status_points").notNull(),
+    sortCallsign: text("sort_callsign").notNull(),
+    rank: text("rank").notNull(),
+    // Competition rank ("1, 2, 2, 4") on the global board and within `rank`.
+    position: integer("position").notNull(),
+    rankPosition: integer("rank_position").notNull(),
+  },
+  (t) => [
+    index("leaderboard_entries_global").on(t.statusPoints.desc(), sql`${t.sortCallsign} COLLATE "C"`),
+    index("leaderboard_entries_rank").on(t.rank, t.statusPoints.desc(), sql`${t.sortCallsign} COLLATE "C"`),
+    check("leaderboard_entries_rank_check", sql`${t.rank} IN ${RANK_LIST}`),
+    check("leaderboard_entries_position_check", sql`${t.position} >= 1 AND ${t.rankPosition} >= 1 AND ${t.statusPoints} >= 0`),
+  ],
+);
+
+/** The one row saying when the leaderboard snapshot was last rebuilt (T58). Written in the rebuild's transaction. */
+export const leaderboardState = pgTable(
+  "leaderboard_state",
+  {
+    id: integer("id").primaryKey(),
+    refreshedAt: timestamp("refreshed_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [check("leaderboard_state_one_row_check", sql`${t.id} = 1`)],
+);

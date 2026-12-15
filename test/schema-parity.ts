@@ -130,6 +130,7 @@ export const EXPECTED_ENUM_CHECKS: Readonly<Record<string, readonly string[]>> =
   "marketplace_products.marketplace_products_retailer_check": MARKETPLACE_RETAILERS,
   "rank_grants.rank_grants_from_rank_check": RANKS,
   "rank_grants.rank_grants_to_rank_check": RANKS,
+  "leaderboard_entries.leaderboard_entries_rank_check": RANKS,
   "contact_messages.contact_messages_category_check": CONTACT_CATEGORIES,
   "contact_messages.contact_messages_status_check": CONTACT_STATUSES,
   "forum_topics.forum_topics_status_check": FORUM_TOPIC_STATUSES,

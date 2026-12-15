@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: Airplane Games backend API
-  version: 0.64.0
+  version: 0.65.0
   description: |
     Contract for the Unity client. The code is the source of truth; `test/openapi.e2e.test.ts` fails when
     this file and the code drift (routes, error codes, enums, sample responses).
+
+    **Changelog 0.65.0 (T58 BUILT: Status Points leaderboards; migration 0051; docs/plans/leaderboards.md).** The contract planned by 0.64.0 is now served; nothing is `x-planned` for it any more.
+    - **`GET /v1/public/leaderboards/status-points`** (`listStatusPointsLeaderboard`) and **`GET /v1/me/leaderboard`** (`getMyLeaderboardPosition`) answer as planned (they answered 404 before).
+    - Migration 0051 adds `leaderboard_entries` (the snapshot) and `leaderboard_state` (`refreshedAt`). The first rebuild runs about 10 to 40 seconds after boot; until then both reads answer `refreshedAt: null` and no entries.
 
     **Changelog 0.64.0 (PLANNED contract for leaderboards; docs/plans/leaderboards.md; T58, U8, SH-12, MG-LDB-01/02; ruling OI-16 2026-12-01; NO behaviour change).**
     Nothing is served differently by 0.64.0: both new operations are `x-planned: true` (404 `not_found` until built at the next free minor, expected 0.65.0 with migration 0051). Planned:
@@ -863,7 +867,7 @@ tags:
   - name: forum
     description: "The community forum (0.53.0): public reads, member writes (comment, like, report, appeal) and the staff moderation routes. Closed until FORUM_PARTICIPATION=on."
   - name: leaderboards
-    description: "Status Points leaderboards, global and per rank, with the Callsign shown (ruling OI-16; planned 0.64.0)."
+    description: "Status Points leaderboards, global and per rank, with the Callsign shown (ruling OI-16; 0.65.0)."
   - name: purchases
     description: Verified store purchases and the player's entitlements (purchases plan).
   - name: admin
@@ -1550,13 +1554,11 @@ paths:
       operationId: getMyLeaderboardPosition
       summary: The caller's leaderboard position
       description: |
-        PLANNED (T58, ruling OI-16), not built: answers 404 `not_found` today. Any signed-in player, guests included. Read-only.
+        T58, ruling OI-16. Any signed-in player, guests included. Read-only.
 
         `entry` is the caller's row in the current snapshot: `position` on the global board, `rankPosition` on the board of their Certified Rank (`rank`), with their
         `callsign` and lifetime `statusPoints`. `entry` is `null` when the caller is not listed: no Callsign, the demo account, a `blocked` role row, no player row, or a
         Callsign claimed after the last rebuild. The snapshot is rebuilt every 5 minutes; `refreshedAt` is when (`null` before the first rebuild).
-      x-planned: true
-      x-planned-note: Not built. Task T58 in docs/plans/leaderboards.md. Answers 404 not_found today.
       parameters:
         - $ref: "#/components/parameters/XClientVersion"
       security:
@@ -6846,7 +6848,7 @@ paths:
       operationId: listStatusPointsLeaderboard
       summary: Players by lifetime Status Points, globally or within one rank
       description: |
-        PLANNED (T58, ruling OI-16), not built: answers 404 `not_found` today. Public and anonymous (`Authorization` is ignored), not version gated, per-IP rate limit (429).
+        T58, ruling OI-16. Public and anonymous (`Authorization` is ignored), not version gated, per-IP rate limit (429).
         A strong `ETag` gives 304 with `If-None-Match`. Cache-Control: `public, max-age=60, stale-while-revalidate=300`.
 
         Listed: players with a Callsign, except the demo account and any account with a `blocked` role row. Ordered by lifetime Status Points, highest first, then Callsign
@@ -6858,8 +6860,6 @@ paths:
         Keyset paging: `limit` 1 to 100 (default 25); `nextCursor` is opaque, `null` on the last page, and anything this API did not issue is 400. Guarantee: no
         duplicates and no skips within one snapshot; after a rebuild the next page continues after the same (Status Points, Callsign) point of the new snapshot.
         An unknown `rank` or query parameter is 400.
-      x-planned: true
-      x-planned-note: Not built. Task T58 in docs/plans/leaderboards.md. Answers 404 not_found today.
       security: []
       parameters:
         - name: rank
@@ -8512,8 +8512,7 @@ components:
       description: Public forum categories, topics and one topic (0.53.0). Always `public, max-age=60, stale-while-revalidate=300`.
       schema: { type: string, const: "public, max-age=60, stale-while-revalidate=300" }
     LeaderboardCache:
-      x-planned: true
-      description: Public leaderboard pages (planned 0.64.0). Always `public, max-age=60, stale-while-revalidate=300`.
+      description: Public leaderboard pages (0.65.0). Always `public, max-age=60, stale-while-revalidate=300`.
       schema: { type: string, const: "public, max-age=60, stale-while-revalidate=300" }
     ForumCommentsCache:
       description: Public forum comments (0.53.0). Always `public, max-age=30, stale-while-revalidate=60`.
@@ -8928,9 +8927,8 @@ components:
       enum: [trainee, first-officer, captain, check-airman, chief-pilot]
     LeaderboardEntry:
       type: object
-      x-planned: true
       additionalProperties: false
-      description: "PLANNED (T58). One listed player. Nothing else about the player is ever served."
+      description: "T58. One listed player. Nothing else about the player is ever served."
       required: [position, callsign, statusPoints, rank]
       properties:
         position: { type: integer, minimum: 1, description: "Competition rank on this board: equal Status Points share a position." }
@@ -8939,9 +8937,8 @@ components:
         rank: { $ref: "#/components/schemas/Rank" }
     LeaderboardPage:
       type: object
-      x-planned: true
       additionalProperties: false
-      description: "PLANNED (T58). Body of `GET /v1/public/leaderboards/status-points`."
+      description: "T58. Body of `GET /v1/public/leaderboards/status-points`."
       required: [rank, refreshedAt, entries, nextCursor]
       properties:
         rank:
@@ -8957,9 +8954,8 @@ components:
         nextCursor: { type: [string, "null"], description: "Opaque; `null` on the last page." }
     MyLeaderboardPosition:
       type: object
-      x-planned: true
       additionalProperties: false
-      description: "PLANNED (T58). Body of `GET /v1/me/leaderboard`."
+      description: "T58. Body of `GET /v1/me/leaderboard`."
       required: [refreshedAt, entry]
       properties:
         refreshedAt: { type: [string, "null"], format: date-time, description: "When the snapshot was built; `null` before the first rebuild." }

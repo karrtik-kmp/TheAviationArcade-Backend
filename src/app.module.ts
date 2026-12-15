@@ -26,6 +26,7 @@ import { PlatformModule } from "./platform/drain-state.js";
 import { ClientVersionGuard } from "./platform/client-version.js";
 import { createPostgresThrottlerStorage } from "./platform/pg-throttler-storage.js";
 import { RateLimitGuard, throttlerOptions } from "./platform/rate-limit.js";
+import { LeaderboardsModule } from "./leaderboards/leaderboards.controller.js";
 import { LogbookModule } from "./logbook/logbook.module.js";
 import { PlayersModule } from "./players/players.module.js";
 import { PurchasesModule } from "./purchases/purchases.module.js";
@@ -69,6 +70,7 @@ import { UgsModule } from "./ugs/ugs.module.js";
     MarketplaceModule,
     ContactModule,
     ForumModule,
+    LeaderboardsModule,
     UgsModule,
     HealthModule,
   ],
