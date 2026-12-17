@@ -183,4 +183,14 @@ describe("POST /v1/callsigns/claim", () => {
     expect((await availability(next.auth, value)).body.status).toBe("available");
     expect((await claim(next.auth, value)).status).toBe(200);
   });
+
+  it("a guest's Callsign is free at once after the guest deletes the player: another account sees it available and claims it", async () => {
+    const guest = await player("guest");
+    const value = fresh();
+    expect((await claim(guest.auth, value)).status).toBe(200);
+    expect((await request(server).delete("/v1/me").set(guest.auth)).status).toBe(204);
+    const next = await player("account");
+    expect((await availability(next.auth, value)).body.status).toBe("available");
+    expect((await claim(next.auth, value)).status).toBe(200);
+  });
 });
