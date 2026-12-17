@@ -25,7 +25,7 @@ import type { MediaItemRow, MediaItemView, MediaSubmissionRow, MediaVersionRow, 
 
 export const MAX_MEDIA_BYTES = 5 * 1024 * 1024;
 export const MEDIA_CONTENT_TYPES_ACCEPTED = ["image/jpeg", "image/png"] as const;
-const EXTENSION = { "image/jpeg": "jpg", "image/png": "png" } as const;
+export const EXTENSION = { "image/jpeg": "jpg", "image/png": "png" } as const;
 
 /**
  * What a PATCH may change (an absent key keeps the stored value, `null` clears): licence fields, the description and the title (per

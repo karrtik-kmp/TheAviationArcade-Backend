@@ -206,7 +206,7 @@ The step is one transaction and idempotent.
 - **Unset: the sweep holds and erases nothing.** It logs once at start: `media erasure: MEDIA_ERASURE_RETENTION_DAYS not set;
   held submissions are kept`.
 - 0 means the next sweep.
-- Blob deletes run only when items were erased.
+- The blob queue drains on every run (a backed-off row must not wait for a new erasure), at most 100 deletes per run and inside the lease.
 - The root `server/backend.env.example` line goes through the coordinator.
 
 ### Contract

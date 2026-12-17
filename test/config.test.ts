@@ -213,6 +213,24 @@ describe("loadConfig", () => {
     });
   });
 
+  describe("MEDIA_ERASURE_RETENTION_DAYS (docs/plans/account-deletion-photographer-data.md)", () => {
+    it("is unset (hold) by default and when blank", () => {
+      expect(loadConfig(local).mediaErasureRetentionDays).toBeUndefined();
+      expect(loadConfig({ ...local, MEDIA_ERASURE_RETENTION_DAYS: "  " }).mediaErasureRetentionDays).toBeUndefined();
+    });
+
+    it("accepts an integer from 0 to 3650", () => {
+      expect(loadConfig({ ...local, MEDIA_ERASURE_RETENTION_DAYS: "0" }).mediaErasureRetentionDays).toBe(0);
+      expect(loadConfig({ ...local, MEDIA_ERASURE_RETENTION_DAYS: "3650" }).mediaErasureRetentionDays).toBe(3650);
+    });
+
+    it("refuses a negative, a fraction, text and too large, naming the variable", () => {
+      for (const bad of ["-1", "2.5", "many", "3651"]) {
+        expect(message({ ...local, MEDIA_ERASURE_RETENTION_DAYS: bad }), bad).toContain("MEDIA_ERASURE_RETENTION_DAYS");
+      }
+    });
+  });
+
   describe("DEAL_FROM_ITEMS (docs/plans/code-search.md section G)", () => {
     it("is off by default and when blank, in every APP_ENV", () => {
       expect(loadConfig(local).dealFromItems).toEqual([]);

@@ -119,6 +119,11 @@ export type AppConfig = {
    */
   mediaPendingCapPerAccount: number;
   /**
+   * MEDIA_ERASURE_RETENTION_DAYS (docs/plans/account-deletion-photographer-data.md): days a deleted account's unpublished photo data is kept
+   * before the hourly sweep erases it. 0 = the next sweep. Undefined (unset) = hold: nothing is erased.
+   */
+  mediaErasureRetentionDays: number | undefined;
+  /**
    * SHA-256 of the key in ADMIN_REFRESH_INTERNAL_KEY_FILE (docs/plans/admin-session-refresh.md R6): the shared secret the Admin sends as
    * `X-Internal-Key` to the loopback-only /v1/internal routes. Only the digest is kept, never the key. Undefined = the internal routes
    * answer 404 always.
@@ -414,6 +419,8 @@ const envSchema = z.object({
     (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
     z.coerce.number().int().min(1).max(1000).default(20),
   ),
+  /** Days to keep a deleted account's unpublished photo submissions before erasing them (0-3650). Unset = keep them, erase nothing. */
+  MEDIA_ERASURE_RETENTION_DAYS: optionalInt(0, 3650),
   /** Path to the file holding the per-environment internal key of the Admin's refresh routes (R6). Read like the store keys. Unset = routes always 404. */
   ADMIN_REFRESH_INTERNAL_KEY_FILE: optionalText,
   /** Contact form mail (docs/plans/contact-form.md): host, user, password file and from are all-or-none. */
@@ -472,6 +479,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     DEMO_ACCOUNT_UID,
     DEV_DEMO_WAIVER,
     MEDIA_PENDING_CAP_PER_ACCOUNT,
+    MEDIA_ERASURE_RETENTION_DAYS,
     DEAL_FROM_ITEMS,
     DEAL_FROM_RELEASES,
     RELEASE_DELIVERY_SINCE,
@@ -710,6 +718,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     dealFromReleases,
     releaseDeliverySince,
     mediaPendingCapPerAccount: MEDIA_PENDING_CAP_PER_ACCOUNT,
+    mediaErasureRetentionDays: MEDIA_ERASURE_RETENTION_DAYS,
     adminRefreshInternalKeyDigest: parseInternalKey(ADMIN_REFRESH_INTERNAL_KEY_FILE, APP_ENV),
     smtp,
     contactTo: CONTACT_TO,
