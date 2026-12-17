@@ -10,10 +10,11 @@ import { databaseNow } from "../../database/clock.js";
 import { rootCause } from "../../database/database-errors.js";
 import { MEDIA_PUBLISHABLE_RIGHTS, MEDIA_V2_LICENCE_NAME, MEDIA_V2_STATEMENT } from "../../db/enums.js";
 import type { MediaPublishableRights, MediaReviewDecision } from "../../db/enums.js";
-import { adminAudit, mediaItems, mediaSubmissions, mediaUploadKeys, mediaVersions } from "../../db/schema.js";
+import { adminAudit, mediaErasures, mediaItems, mediaSubmissions, mediaUploadKeys, mediaVersions } from "../../db/schema.js";
 import { BLOB_STORE, StorageUnavailableError } from "../../storage/blob-store.js";
 import { storageApiError } from "../import-blob.js";
 import type { BlobStore } from "../../storage/blob-store.js";
+import { ownsHeldMedia } from "./media-erasure.js";
 import { sniffImage } from "./image-sniff.js";
 import { toImageRef } from "./image-ref.js";
 import type { ImageRefView } from "./image-ref.js";
@@ -166,6 +167,12 @@ function v2EditRefusal(changes: Record<string, { from: unknown; to: unknown }>):
 
 const notFound = () => new ApiError(404, "not_found", "No such media item.");
 
+/** Staff on a held item (its owner deleted the account, plan account-deletion-photographer-data.md): read and withdraw only. */
+const heldAccount = () => new ApiError(409, "account_deleted", "This photo belongs to a deleted account.");
+
+/** A held item has a `media_erasures` row (written when the owner's account was deleted). Staff get 409, the owner 404. */
+const notHeld = sql`NOT EXISTS (SELECT 1 FROM media_erasures e WHERE e.media_id = ${mediaItems.id})`;
+
 /** A caller who may see the item but does not own it: file uploads and rights statements are the owner's alone. */
 const notOwner = (isAdmin: boolean) =>
   isAdmin ? new ApiError(403, "forbidden", "Only the photographer who owns this item can upload files or state rights for it.") : notFound();
@@ -220,6 +227,8 @@ export class MediaService {
       .where(
         and(
           isAdmin ? undefined : eq(mediaItems.owner, principal),
+          // Held items stay readable for staff, but never in the pending or review queues; their owner sees none.
+          !isAdmin || pending || review !== undefined ? notHeld : undefined,
           pending ? eq(mediaItems.state, "published") : state === undefined ? undefined : eq(mediaItems.state, state),
           pending ? sql`${mediaItems.draftVersion} > ${mediaItems.publishedVersion}` : undefined,
           review === undefined ? undefined : review === "none" ? isNull(mediaItems.reviewDecision) : eq(mediaItems.reviewDecision, review),
@@ -240,7 +249,8 @@ export class MediaService {
   async get(principal: string, mediaId: number, isAdmin: boolean): Promise<MediaDetailView> {
     const [item] = await this.database.db.select().from(mediaItems).where(eq(mediaItems.id, mediaId)).limit(1);
     if (!item || (!isAdmin && item.owner !== principal)) throw notFound();
-    // Versions are only ever added, so reading them after the item always includes the item's draft.
+    if (!isAdmin && (await this.heldError(this.database.db, mediaId, false))) throw notFound();
+    // Versions are added by routes and removed only by the account-erasure sweep, which keeps the item's draft; a race with it is not expected.
     const versions = await this.database.db.select().from(mediaVersions).where(eq(mediaVersions.mediaId, mediaId)).orderBy(asc(mediaVersions.version));
     const draft = versions.find((v) => v.version === item.draftVersion);
     if (!draft) throw new Error("Media item names a missing version.");
@@ -303,6 +313,7 @@ export class MediaService {
       const refused = await this.overCap(this.database.db, principal);
       if (refused) throw refused;
     }
+    if (await this.ownsHeld(this.database.db, principal)) throw notFound();
 
     const image = this.inspect(bytes, declaredType);
     await this.store(`content/photos/${sha256}.${EXTENSION[image.contentType]}`, bytes, image.contentType, sha256);
@@ -319,6 +330,8 @@ export class MediaService {
           const refused = await this.overCap(tx, principal);
           if (refused) throw new CapRefused(refused);
         }
+        // Admins skip the pending cap and its lock, never this: a deleted account gets no new photos.
+        if (await this.ownsHeld(tx, principal)) throw new CapRefused(notFound());
         const now = await databaseNow(tx);
         const [item] = await tx
           .insert(mediaItems)
@@ -407,6 +420,8 @@ export class MediaService {
 
     const [seen] = await this.database.db.select().from(mediaItems).where(eq(mediaItems.id, mediaId)).limit(1);
     if (!seen) throw notFound();
+    const seenHeld = await this.heldError(this.database.db, mediaId, isAdmin);
+    if (seenHeld) throw seenHeld;
     if (seen.owner !== principal) throw notOwner(isAdmin);
     if (seen.revision !== expectedRevision) {
       // A twin of this request may have committed between the key lookup above and this read: that is a replay, not a conflict.
@@ -427,6 +442,8 @@ export class MediaService {
       const outcome = await this.database.withTransaction(async (tx): Promise<Outcome<MediaItemView>> => {
         const item = await this.lockItem(tx, mediaId, principal, true);
         if (!item) return { ok: false, error: notFound() };
+        const held = await this.heldError(tx, mediaId, isAdmin);
+        if (held) return { ok: false, error: held };
         if (item.owner !== principal) return { ok: false, error: notOwner(isAdmin) };
         // A duplicate that waited on the row lock sees the winner's committed key here and replays instead of conflicting: the key
         // is decided before the fence, as on the unlocked path above.
@@ -512,6 +529,8 @@ export class MediaService {
     const outcome = await this.database.withTransaction(async (tx): Promise<Outcome<MediaItemView>> => {
       const item = await this.lockItem(tx, mediaId, principal, isAdmin);
       if (!item) return { ok: false, error: notFound() };
+      const held = await this.heldError(tx, mediaId, isAdmin);
+      if (held) return { ok: false, error: held };
       if (item.revision !== expectedRevision) return { ok: false, error: staleRevision(item, expectedRevision) };
       const draft = await this.readVersion(tx, mediaId, item.draftVersion);
       const stored = await this.readSubmission(tx, mediaId);
@@ -684,6 +703,8 @@ export class MediaService {
     const outcome = await this.database.withTransaction(async (tx): Promise<Outcome<MediaItemView>> => {
       const item = await this.lockItem(tx, mediaId, principal, true);
       if (!item) return { ok: false, error: notFound() };
+      const held = await this.heldError(tx, mediaId, true);
+      if (held) return { ok: false, error: held };
       if (item.revision !== expectedRevision) return { ok: false, error: staleRevision(item, expectedRevision) };
       if (item.publishedVersion === item.draftVersion) {
         return { ok: false, error: new ApiError(409, "nothing_to_publish", "The draft is already the published version; nothing to publish.") };
@@ -791,6 +812,8 @@ export class MediaService {
     const outcome = await this.database.withTransaction(async (tx): Promise<Outcome<MediaItemView>> => {
       const item = await this.lockItem(tx, mediaId, principal, true);
       if (!item) return { ok: false, error: notFound() };
+      const held = await this.heldError(tx, mediaId, true);
+      if (held) return { ok: false, error: held };
       if (item.revision !== expectedRevision) return { ok: false, error: staleRevision(item, expectedRevision) };
       const draft = await this.readVersion(tx, mediaId, item.draftVersion);
       const submission = await this.readSubmission(tx, mediaId);
@@ -862,6 +885,8 @@ export class MediaService {
     const outcome = await this.database.withTransaction(async (tx): Promise<Outcome<MediaItemView>> => {
       const item = await this.lockItem(tx, mediaId, principal, isAdmin);
       if (!item) return { ok: false, error: notFound() };
+      const held = await this.heldError(tx, mediaId, isAdmin);
+      if (held) return { ok: false, error: held };
       if (item.owner !== principal) return { ok: false, error: notOwner(isAdmin) };
       if (item.revision !== expectedRevision) return { ok: false, error: staleRevision(item, expectedRevision) };
       if (declinedBlocks(item, principal, isAdmin)) return { ok: false, error: mediaDeclined() };
@@ -1007,6 +1032,17 @@ export class MediaService {
     );
   }
 
+  /** The refusal for a held item (409 for staff, 404 for anyone else), or null when the item is not held. */
+  private async heldError(db: Pick<Database, "select">, mediaId: number, isAdmin: boolean): Promise<ApiError | null> {
+    const [row] = await db.select({ id: mediaErasures.mediaId }).from(mediaErasures).where(eq(mediaErasures.mediaId, mediaId)).limit(1);
+    return row ? (isAdmin ? heldAccount() : notFound()) : null;
+  }
+
+  /** True when the principal owns any held item (its account was deleted). */
+  private ownsHeld(db: Pick<Database, "select">, principal: string): Promise<boolean> {
+    return ownsHeldMedia(db, principal);
+  }
+
   private retryShortly() {
     return new ApiError(503, "service_unavailable", "Service temporarily unavailable. Retry shortly.", { "Retry-After": "1" });
   }
@@ -1146,6 +1182,7 @@ export class MediaService {
     }
     const [item] = await this.database.db.select().from(mediaItems).where(eq(mediaItems.id, claim.mediaId)).limit(1);
     if (!item) throw new Error("Idempotency key names a missing media item.");
+    if (await this.heldError(this.database.db, item.id, false)) throw notFound(); // a key belongs to its owner, whose account was deleted
     const draft = await this.readVersion(this.database.db, item.id, item.draftVersion);
     return { item: toItemView(item, draft, includeOwner, await this.readSubmission(this.database.db, item.id)), replayed: true };
   }

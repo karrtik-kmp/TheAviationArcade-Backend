@@ -365,6 +365,13 @@
       "when": 1797341235930,
       "tag": "0051_leaderboards",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1797497957192,
+      "tag": "0052_account_media_erasure",
+      "breakpoints": true
     }
   ]
 }

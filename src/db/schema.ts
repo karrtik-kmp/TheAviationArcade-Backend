@@ -425,7 +425,7 @@ export const contentImports = pgTable(
  * (licence, state, new version). `draft_version` is the latest upload; `published_version` is what players and releases see and
  * stays live until an admin publishes a change (user 2026-11-03). `state = 'published'` exactly while `published_version` is set.
  * No foreign key from here to media_versions (it would be circular): the service keeps both pointers on existing versions,
- * and a test checks it. Media is never deleted. Timestamps come from the database clock (src/database/clock.ts): no default.
+ * and a test checks it. Media is deleted only by the account-erasure sweep (media_erasures), never by a route. Timestamps come from the database clock (src/database/clock.ts): no default.
  * Rendered `med-<id>` in the API.
  */
 export const mediaItems = pgTable(
@@ -676,6 +676,37 @@ export const mediaSubmissions = pgTable(
 );
 
 /**
+ * A media item whose owner deleted their account (plan docs/plans/account-deletion-photographer-data.md, NFR-07). The row HOLDS the item:
+ * staff may read it and withdraw it, nothing else, and its owner loses access. Written by MediaErasure in the deleting transaction with
+ * the owner's private submission fields blanked; `erased_at` is stamped by the sweep once the unpublished data is gone.
+ */
+export const mediaErasures = pgTable(
+  "media_erasures",
+  {
+    // No foreign key: the row outlives the item (the sweep deletes wholly unpublished items, then stamps erased_at).
+    mediaId: bigint("media_id", { mode: "number" }).primaryKey(),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+    erasedAt: timestamp("erased_at", { withTimezone: true }),
+  },
+  (t) => [index("media_erasures_due").on(t.requestedAt).where(sql`${t.erasedAt} IS NULL`)],
+);
+
+/** Photo blob keys to delete from storage after the sweep removed their last row; the worker re-checks that no row needs the key. */
+export const mediaBlobDeletions = pgTable(
+  "media_blob_deletions",
+  {
+    key: text("key").primaryKey(),
+    dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    lastError: text("last_error"),
+  },
+  (t) => [
+    index("media_blob_deletions_due").on(t.dueAt),
+    check("media_blob_deletions_last_error_check", sql`${t.lastError} IS NULL OR length(${t.lastError}) <= 500`),
+  ],
+);
+
+/**
  * Admin-curated question content: the source of truth for the website admin and, later, Unity. One row per
  * (module, id). `data` is the module payload, validated by that module's mapping before every write. No
  * email is stored: updated_by is the staff principal.
@@ -695,7 +726,7 @@ export const contentItems = pgTable(
     // Military only: the Clipper Card key (`mil:` + normalised answer), computed once and FROZEN here (design 3.5): set by
     // the importer on create, or by the first Round that uses an older row. Staff text edits never move it.
     cardKey: text("card_key"),
-    // The linked image, if any (PUT /v1/admin/content/.../media). Media is never deleted, so no ON DELETE action.
+    // The linked image, if any (PUT /v1/admin/content/.../media). Media is deleted only by the account-erasure sweep, which skips a linked item, so no ON DELETE action.
     mediaId: bigint("media_id", { mode: "number" }).references(() => mediaItems.id),
     // Military preparation (docs/plans/website-content.md W3, migration 0023): all three null (never prepared) or all set. `prep_version`
     // is the item version the preparation save produced; any later import, edit, relink, retire or restore bumps `version` past it, so
@@ -835,7 +866,7 @@ export const adminAudit = pgTable(
   (t) => [
     check(
       "admin_audit_action_check",
-      sql`${t.action} IN ('content_import', 'content_publish', 'content_edit', 'content_retire', 'content_restore', 'role_request', 'role_approve', 'role_reject', 'role_grant', 'role_revoke', 'role_block', 'role_unblock', 'role_email_edit', 'media_upload', 'media_version', 'media_edit', 'media_publish', 'media_withdraw', 'content_media_link', 'media_rights', 'media_import', 'store_product_create', 'store_product_edit', 'store_product_retire', 'store_product_restore', 'editorial_create', 'editorial_save', 'content_prepare', 'release_create', 'release_activate', 'release_restore', 'media_review', 'role_self_activate', 'refresh_reuse', 'marketplace_import', 'marketplace_edit', 'rank_grant', 'pass_grant', 'store_refund', 'forum_action')`,
+      sql`${t.action} IN ('content_import', 'content_publish', 'content_edit', 'content_retire', 'content_restore', 'role_request', 'role_approve', 'role_reject', 'role_grant', 'role_revoke', 'role_block', 'role_unblock', 'role_email_edit', 'media_upload', 'media_version', 'media_edit', 'media_publish', 'media_withdraw', 'content_media_link', 'media_rights', 'media_import', 'store_product_create', 'store_product_edit', 'store_product_retire', 'store_product_restore', 'editorial_create', 'editorial_save', 'content_prepare', 'release_create', 'release_activate', 'release_restore', 'media_review', 'role_self_activate', 'refresh_reuse', 'marketplace_import', 'marketplace_edit', 'rank_grant', 'pass_grant', 'store_refund', 'forum_action', 'account_media_erasure')`,
     ),
   ],
 );

@@ -1,10 +1,20 @@
 openapi: 3.1.0
 info:
   title: Airplane Games backend API
-  version: 0.65.0
+  version: 0.66.0
   description: |
     Contract for the Unity client. The code is the source of truth; `test/openapi.e2e.test.ts` fails when
     this file and the code drift (routes, error codes, enums, sample responses).
+
+    **Changelog 0.66.0 (NFR-07: a photographer's photos on account deletion; migration 0052; docs/plans/account-deletion-photographer-data.md, Plan B).**
+    - **`DELETE /v1/me`** now also erases the caller's private photo-submission data (full name, Instagram handle and display consent,
+      public name and link; the airport and aircraft fields stay) on every photo they own. Published photos stay published with
+      their credit. Unpublished photos are hidden ("held") and erased by an hourly sweep after a retention period the client sets
+      (`MEDIA_ERASURE_RETENTION_DAYS`; unset = held, nothing erased). Still 204 and idempotent.
+    - New error code **`account_deleted`** (409): staff publish, review, edit, add-version and rights on a held photo. Withdraw still works;
+      staff can still read held photos. `version_conflict` keeps meaning a stale `revision` only.
+    - The owner of held photos gets 404 `not_found` on them, they leave the owner's list, and `POST /v1/admin/media` answers 404 for a
+      principal that owns held photos. Held photos leave the `pending` and `review` filters.
 
     **Changelog 0.65.0 (T58 BUILT: Status Points leaderboards; migration 0051; docs/plans/leaderboards.md).** The contract planned by 0.64.0 is now served; nothing is `x-planned` for it any more.
     - **`GET /v1/public/leaderboards/status-points`** (`listStatusPointsLeaderboard`) and **`GET /v1/me/leaderboard`** (`getMyLeaderboardPosition`) answer as planned (they answered 404 before).
@@ -971,6 +981,11 @@ paths:
         a fresh player at zero. No request body. Exempt from the client version gate (never 426). Role rows (`player`,
         `photographer`, `admin`) and their audit rows are not game data and stay; only the emails kept on role rows are cleared (the requester
         email on a photographer request, and the typed email of an admin row).
+        Photos (0.66.0, NFR-07): on every media item the caller owns, the private submission data is erased (full name, Instagram
+        handle and display consent, public name and link; the airport and aircraft fields stay). Published photos stay published with
+        the credit the photographer chose. Unpublished photos are hidden at once and erased with their files after a retention
+        period the client sets; until it is set they are held, hidden, and nothing is erased. The shared demo account's photos are
+        never touched.
       responses:
         "204":
           description: Deleted (or nothing to delete).
@@ -4622,6 +4637,16 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "413": { $ref: "#/components/responses/MediaBodyTooLarge" }
+        "404":
+          description: |
+            `not_found` (0.66.0, NFR-07): the caller (admins too) owns photos held after their account was deleted. Nothing was stored.
+          headers:
+            X-Request-Id: { $ref: "#/components/headers/XRequestId" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          x-error-codes: [not_found]
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "415": { $ref: "#/components/responses/MediaUnsupportedType" }
         "422": { $ref: "#/components/responses/MediaUploadRefused" }
         "429":
@@ -4819,7 +4844,7 @@ paths:
           headers:
             X-Request-Id: { $ref: "#/components/headers/XRequestId" }
             Cache-Control: { $ref: "#/components/headers/NoStore" }
-          x-error-codes: [version_conflict, media_declined]
+          x-error-codes: [version_conflict, account_deleted, media_declined]
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -4922,7 +4947,7 @@ paths:
           headers:
             X-Request-Id: { $ref: "#/components/headers/XRequestId" }
             Cache-Control: { $ref: "#/components/headers/NoStore" }
-          x-error-codes: [version_conflict, rights_already_stated, media_declined]
+          x-error-codes: [version_conflict, account_deleted, rights_already_stated, media_declined]
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -5000,7 +5025,7 @@ paths:
           headers:
             X-Request-Id: { $ref: "#/components/headers/XRequestId" }
             Cache-Control: { $ref: "#/components/headers/NoStore" }
-          x-error-codes: [version_conflict, rights_already_stated, media_declined]
+          x-error-codes: [version_conflict, account_deleted, rights_already_stated, media_declined]
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -5078,7 +5103,7 @@ paths:
           headers:
             X-Request-Id: { $ref: "#/components/headers/XRequestId" }
             Cache-Control: { $ref: "#/components/headers/NoStore" }
-          x-error-codes: [version_conflict]
+          x-error-codes: [version_conflict, account_deleted]
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -5129,7 +5154,7 @@ paths:
           headers:
             X-Request-Id: { $ref: "#/components/headers/XRequestId" }
             Cache-Control: { $ref: "#/components/headers/NoStore" }
-          x-error-codes: [version_conflict, nothing_to_publish]
+          x-error-codes: [version_conflict, account_deleted, nothing_to_publish]
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -5239,7 +5264,7 @@ paths:
         "413": { $ref: "#/components/responses/BodyRejected" }
         "415": { $ref: "#/components/responses/BodyRejected" }
         "422":
-          description: "`media_invalid`: `mediaId` names no media item. `content_invalid` (with `errors[]`): a Military item at `rights_checked` or later needs a published, non-demo photo. Nothing was written."
+          description: "`media_invalid`: `mediaId` names no media item, or (0.66.0, NFR-07) an unpublished photo of a deleted account. `content_invalid` (with `errors[]`): a Military item at `rights_checked` or later needs a published, non-demo photo. Nothing was written."
           headers:
             X-Request-Id: { $ref: "#/components/headers/XRequestId" }
             Cache-Control: { $ref: "#/components/headers/NoStore" }
@@ -8691,7 +8716,7 @@ components:
     MediaNotFound:
       description: |
         No such media item, or the id is malformed. A photographer who is not the owner gets the same answer (the item's existence is
-        not revealed).
+        not revealed). A non-admin also gets it for a photo held after its owner's account was deleted (0.66.0, NFR-07).
       headers:
         X-Request-Id: { $ref: "#/components/headers/XRequestId" }
         Cache-Control: { $ref: "#/components/headers/NoStore" }
@@ -9033,6 +9058,7 @@ components:
                 - import_in_progress
                 - unknown_item_ids
                 - version_conflict
+                - account_deleted
                 - nothing_to_publish
                 - release_in_progress
                 - rights_already_stated
@@ -9189,8 +9215,8 @@ components:
         action:
           type: string
           description: One of the audit actions; the list is pinned to `ADMIN_AUDIT_ACTIONS` by a test.
-          enum: [content_import, content_publish, content_edit, content_retire, content_restore, role_request, role_approve, role_reject, role_grant, role_revoke, role_block, role_unblock, role_email_edit, media_upload, media_version, media_edit, media_publish, media_withdraw, content_media_link, media_rights, media_import, store_product_create, store_product_edit, store_product_retire, store_product_restore, editorial_create, editorial_save, content_prepare, release_create, release_activate, release_restore, media_review, role_self_activate, refresh_reuse, marketplace_import, marketplace_edit, rank_grant, pass_grant, store_refund, forum_action]
-        actor: { type: string, description: "The stored actor string as-is: `firebase:<project>:<uid>`, `operator:<os user>`, `system:signup`, `system:self-serve-0031` or `system:admin-refresh` (the Admin's refresh store, action `refresh_reuse`, entity = the principal, detail `{ familyId }`). Never an email or a name." }
+          enum: [content_import, content_publish, content_edit, content_retire, content_restore, role_request, role_approve, role_reject, role_grant, role_revoke, role_block, role_unblock, role_email_edit, media_upload, media_version, media_edit, media_publish, media_withdraw, content_media_link, media_rights, media_import, store_product_create, store_product_edit, store_product_retire, store_product_restore, editorial_create, editorial_save, content_prepare, release_create, release_activate, release_restore, media_review, role_self_activate, refresh_reuse, marketplace_import, marketplace_edit, rank_grant, pass_grant, store_refund, forum_action, account_media_erasure]
+        actor: { type: string, description: "The stored actor string as-is: `firebase:<project>:<uid>`, `operator:<os user>`, `system:signup`, `system:self-serve-0031` or `system:admin-refresh` (the Admin's refresh store, action `refresh_reuse`, entity = the principal, detail `{ familyId }`), `system:media_erasure` (0.66.0, the held-photo sweep). Never an email or a name." }
         detail:
           type: object
           additionalProperties: true

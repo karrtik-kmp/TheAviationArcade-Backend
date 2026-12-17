@@ -5,6 +5,7 @@ import { PlayerBalance } from "../balance/player-balance.js";
 import { DatabaseService } from "../database/database.module.js";
 import { players } from "../db/schema.js";
 import type { PlayerRow } from "../db/schema.js";
+import { MediaErasure } from "../content/media/media-erasure.js";
 import { ForumErasure } from "../forum/forum-erasure.js";
 import { STARTER_HINTS } from "../rules/hints.js";
 import { certifiedRankFor, rankIndex } from "../rules/ranks.js";
@@ -24,6 +25,7 @@ export class PlayersService {
     private readonly balance: PlayerBalance,
     private readonly roles: RoleStore,
     private readonly forumErasure: ForumErasure,
+    private readonly mediaErasure: MediaErasure,
   ) {}
 
   async getPlayer(principal: string): Promise<PlayerRow | null> {
@@ -86,6 +88,8 @@ export class PlayersService {
     await this.roles.clearEmails(principal);
     // Forum appeals of a sanction outlive the player with their text blanked (docs/plans/community-forum.md G9); idempotent, before the erase.
     await this.forumErasure.blankAppeals(principal);
+    // Photos: blank the private submission fields and hold the items (docs/plans/account-deletion-photographer-data.md Step 1); idempotent, before the erase.
+    await this.mediaErasure.onAccountDeleted(principal);
     return this.balance.erase(principal);
   }
 }

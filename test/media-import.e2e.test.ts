@@ -135,6 +135,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   const owned = "(SELECT id FROM media_items WHERE owner = ANY($1))";
+  await sql.query(`DELETE FROM media_erasures WHERE media_id IN ${owned}`, [principals]);
   await frozenDelete(sql, "admin_audit", "action = 'media_import' AND detail->>'owner' = ANY($1)", [principals]);
   await frozenDelete(sql, "admin_audit", `target IN (SELECT 'med-' || id FROM media_items WHERE owner = ANY($1))`, [principals]);
   await sql.query("DELETE FROM media_imports WHERE owner = ANY($1) OR source_id = ANY($2)", [principals, sourceIds]);
@@ -418,6 +419,21 @@ describe("refusals (dry run and apply agree, nothing is written)", () => {
     await seedRole(sql, player.principal, "player");
     const m = made(player.principal);
     await refused([m.entry], m.files, "no_photographer_role", player.principal);
+  });
+
+  it("an owner whose account was deleted (a held item) is refused, in the plan and in the write", async () => {
+    const owner = await account("photographer");
+    const held = (await sql.query<{ id: string }>(
+      `INSERT INTO media_items (owner, state, draft_version, created_by, updated_by, created_at, updated_at)
+       VALUES ($1, 'withdrawn', 1, $1, $1, now(), now()) RETURNING id`,
+      [owner.principal],
+    )).rows[0]!.id;
+    await sql.query("INSERT INTO media_erasures (media_id) VALUES ($1)", [held]);
+    const m = made(owner.principal);
+    await refused([m.entry], m.files, "account_deleted");
+    expect(await importsOf(owner.principal)).toBe(0);
+    expect(await itemsOf(owner.principal)).toBe(1);
+    await sql.query("DELETE FROM media_erasures WHERE media_id = $1", [held]);
   });
 
   it("file paths that are not a bare filename", async () => {

@@ -49,6 +49,7 @@ export const ADMIN_AUDIT_ACTIONS = [
   "pass_grant",
   "store_refund",
   "forum_action",
+  "account_media_erasure",
 ] as const;
 /** Retailers of a marketplace product (migration 0036). Only Bookshop.org so far (brief marketplace-bookshop-2026-12-04). */
 export const MARKETPLACE_RETAILERS = ["bookshop"] as const;

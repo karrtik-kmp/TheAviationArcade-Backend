@@ -426,7 +426,19 @@ describe("PUT .../items/:id/media (media plan T6)", () => {
   }
   afterAll(async () => {
     await sql.query("DELETE FROM content_items"); // the foreign key to the media rows
+    await sql.query("DELETE FROM media_erasures WHERE media_id = ANY($1::bigint[])", [made]);
     if (made.length > 0) await sql.query("DELETE FROM media_items WHERE id = ANY($1::bigint[])", [made]);
+  });
+
+  it("a held (deleted-account) item cannot be linked unless it is published (NFR-07)", async () => {
+    const unpublished = await newMedia("withdrawn");
+    const kept = await newMedia("published");
+    await sql.query("INSERT INTO media_erasures (media_id) VALUES ($1), ($2)", [unpublished.slice(4), kept.slice(4)]);
+    const refused = await link("mil-a1", { mediaId: unpublished, expectedVersion: 1 });
+    expect(refused.status).toBe(422);
+    expect(refused.body.error).toMatchObject({ code: "media_invalid", message: "This photo belongs to a deleted account." });
+    expect((await row("mil-a1")).media_id).toBeNull();
+    expect((await link("mil-a1", { mediaId: kept, expectedVersion: 1 })).status).toBe(200);
   });
 
   it("401 without a token and 403 for a non-staff caller", async () => {

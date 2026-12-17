@@ -12,6 +12,7 @@ import type { Database, Tx } from "../../database/database.module.js";
 import { accountRoles, adminAudit, mediaImports, mediaItems, mediaVersions } from "../../db/schema.js";
 import type { BlobStore } from "../../storage/blob-store.js";
 import { normaliseMediaDescription } from "./media-description.js";
+import { ownsHeldMedia } from "./media-erasure.js";
 import { mediaIdOf } from "./media-view.js";
 import { MAX_MEDIA_BYTES, MediaService } from "./media.service.js";
 import type { CheckedImage } from "./media.service.js";
@@ -273,6 +274,7 @@ export type RefusalCode =
   | "wrong_project"
   | "demo_account"
   | "no_photographer_role"
+  | "account_deleted"
   | "bad_path"
   | "file_missing"
   | "too_large"
@@ -340,6 +342,7 @@ type Prepared = {
 /** Thrown inside a claim transaction when another run won the claim: rolls the item back. */
 export class ClaimLost extends ExpectedRollback {}
 
+const HELD_OWNER_DETAIL = "the owner's account was deleted; its photos are held.";
 const refuse = (code: RefusalCode, detail: string): Refusal => ({ ok: false, code, detail });
 const DEMO_OWNER_DETAIL = "the owner is the shared demo account, which cannot own imported photos (it never holds the photographer role).";
 export const operatorName = (operator: string): string => `operator:${operator}`.slice(0, 256);
@@ -403,6 +406,7 @@ async function prepare(entry: ImportEntry, dir: string, ctx: ImportContext, serv
   if (!(await holdsPhotographer(ctx.database.db, entry.owner))) {
     return refuse("no_photographer_role", "the owner has no active photographer role (revoked, blocked, pending, rejected or no row).");
   }
+  if (await ownsHeldMedia(ctx.database.db, entry.owner)) return refuse("account_deleted", HELD_OWNER_DETAIL);
   const submitted = parseSubmittedAt(entry.submittedAt, (ctx.now ?? (() => new Date()))());
   if (!submitted.ok) return refuse("bad_submitted_at", submitted.reason);
   const description = composeImportDescription(entry);
@@ -439,6 +443,7 @@ async function writeEntry(entry: ImportEntry, prepared: Prepared, ctx: ImportCon
       // Re-checked in the transaction: a role revoked since the plan check must not receive an item.
       if (isDemoPrincipal(ctx.config, entry.owner)) return refuse("demo_account", DEMO_OWNER_DETAIL);
       if (!(await holdsPhotographer(tx, entry.owner))) return refuse("no_photographer_role", "the owner has no active photographer role.");
+      if (await ownsHeldMedia(tx, entry.owner)) return refuse("account_deleted", HELD_OWNER_DETAIL);
       const now = await databaseNow(tx);
       const [item] = await tx
         .insert(mediaItems)

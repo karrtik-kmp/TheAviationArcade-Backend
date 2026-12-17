@@ -8,7 +8,7 @@ import type { AppConfig } from "../config/config.module.js";
 import { DatabaseService } from "../database/database.module.js";
 import type { Tx } from "../database/database.module.js";
 import type { AdminAuditAction, ContentStatus, PrepStage } from "../db/enums.js";
-import { adminAudit, contentItems, mediaItems } from "../db/schema.js";
+import { adminAudit, contentItems, mediaErasures, mediaItems } from "../db/schema.js";
 import type { ContentItemRow } from "../db/schema.js";
 import { militaryCardKey } from "../rules/clipper-cards.js";
 import { isRank } from "../rules/ranks.js";
@@ -32,6 +32,13 @@ import type { PreparationBody, PrepEvidence } from "./preparation/military-prepa
 const MILITARY = MILITARY_MODULE;
 
 /** 422 `content_invalid`; the reasons are in `errors[]` next to `error`. */
+const HELD_MEDIA = "This photo belongs to a deleted account.";
+/** A held item (its owner deleted the account) that was never published must not be linked; a kept (published) one may be. */
+async function isHeld(tx: Tx, mediaId: number): Promise<boolean> {
+  const [row] = await tx.select({ id: mediaErasures.mediaId }).from(mediaErasures).where(eq(mediaErasures.mediaId, mediaId)).limit(1);
+  return row !== undefined;
+}
+
 function invalid(errors: string[]): ApiError {
   return new ApiError(422, "content_invalid", `The item is not valid: ${errors.join(" ")} Nothing was changed.`, {}, { errors });
 }
@@ -170,6 +177,7 @@ export class ContentItemEditService {
           .limit(1)
           .for("share");
         if (!media) throw new ApiError(422, "media_invalid", "No such media item. Nothing was changed.");
+        if (media.publishedVersion === null && (await isHeld(tx, wanted))) throw new ApiError(422, "media_invalid", HELD_MEDIA);
       }
       if (stored.mediaId === wanted) return { kind: "unchanged" };
       // Military at or past Rights checked: the link must be a published, non-demo photo (W3). At stage 0, or with no
@@ -219,6 +227,7 @@ export class ContentItemEditService {
           .limit(1)
           .for("share");
         if (!media) errors.push("No such media item.");
+        else if (media.publishedVersion === null && (await isHeld(tx, wanted))) errors.push(HELD_MEDIA);
         else if (guardsMedia(body.stage)) {
           errors.push(...mediaGuardProblems({ state: media.state, publishedVersion: media.publishedVersion, ownerIsDemo: isDemoPrincipal(this.config, media.owner) }));
         }

@@ -273,6 +273,7 @@ describe("codes and audit actions", () => {
       "pass_grant",
       "store_refund",
       "forum_action",
+      "account_media_erasure",
     ]);
   });
 });
