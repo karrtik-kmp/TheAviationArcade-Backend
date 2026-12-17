@@ -98,6 +98,11 @@ async function download(headers = staff, target = server): Promise<{ bytes: Buff
 const count = async (table: string) => (await sql.query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM ${table}`)).rows[0]?.n;
 
 /** Export rows as TestCells (header first), ready to edit and re-upload. */
+/** An admin-export data row in the current export layout (Rank, five Incorrect Answer columns, File Name, Photographer) for client row n. */
+function adminRow(id: string, n: number): TestCell[] {
+  const c = clientRow(n);
+  return [id, null, c[0] ?? null, c[1] ?? null, c[2] ?? null, c[3] ?? null, c[4] ?? null, null, null, c[5] ?? null, c[6] ?? null];
+}
 async function exportedRows(): Promise<TestCell[][]> {
   const { bytes } = await download();
   return (await readFirstSheet(bytes)) as TestCell[][];
@@ -186,8 +191,8 @@ describe("staff gate", () => {
 });
 
 describe("import validation", () => {
-  it("a module without a mapping, or an unknown one, is 404 not_found", async () => {
-    for (const module of ["tail-identifier", "bogus"]) {
+  it("an unknown module is 404 not_found", async () => {
+    for (const module of ["bogus"]) {
       for (const [method, suffix] of [["post", "imports"], ["get", "items"], ["get", "export"]] as const) {
         const call = request(server)[method](`/v1/admin/content/${module}/${suffix}`).set(staff);
         const res = await (method === "post" ? call.set("Content-Type", XLSX_MIME).send(await clientSheet(1)) : call);
@@ -356,7 +361,7 @@ describe("import, replay and listing", () => {
       expect(res.body.error.requestId).toBeTruthy();
       const errors = res.body.report.filter((r: { level: string }) => r.level === "error");
       // A client sheet has no ids until the whole file is valid, so errors are located by sheet row.
-      expect(errors.map((r: { row: number }) => r.row)).toEqual([5, 6]);
+      expect(errors.map((r: { row: number }) => r.row)).toEqual([5]); // the repeated answer on row 6 leaves that row out with a warning
     }
     expect(await count("content_items")).toBe(0);
     expect(await count("content_imports")).toBe(0);
@@ -442,14 +447,14 @@ describe("import, replay and listing", () => {
 
   it("keeps Unicode intact from sheet to database to export", async () => {
     const bytes = await clientSheet(2, (rows) => {
-      rows[3] = ["Captain", "Hartsfield\u2013Jackson \u2014 Atlanta", "Caf\u00e9 \u00dcber", "\u65e5\u672c\u8a9e", "\u00d1and\u00fa", "u.jpg", "Zo\u00eb"];
+      rows[3] = ["Captain", "Hartsfield\u2013Jackson \u2014 Atlanta", "Caf\u00e9 \u00dcber", "\u65e5\u672c\u8a9e", "\u00d1and\u00fa", "MA_test_1.jpg", "Zo\u00eb"];
     });
     expect((await upload(bytes)).status).toBe(201);
     const item = (await request(server).get(ITEMS).set(staff)).body.items[0];
     expect(item.data.answer).toBe("Hartsfield\u2013Jackson \u2014 Atlanta");
     const rows = await exportedRows();
     expect(rows[1]?.[3]).toBe("Hartsfield\u2013Jackson \u2014 Atlanta");
-    expect(rows[1]?.[8]).toBe("Zo\u00eb");
+    expect(rows[1]?.[10]).toBe("Zo\u00eb");
   });
 });
 
@@ -462,9 +467,9 @@ describe("export and round trip", () => {
     expect(res.headers["cache-control"]).toBe("no-store");
     expect(res.headers["content-disposition"]).toMatch(new RegExp(`^attachment; filename="${MODULE}-\\d{4}-\\d{2}-\\d{2}\\.xlsx"$`));
     const rows = await exportedRows();
-    expect(rows[0]).toEqual(["Id", "Version", "Level", "Correct Answer", "Wrong Answer 1", "Wrong Answer 2", "Wrong Answer 3", "file", "Photographer", "Status", "Media Id"]);
+    expect(rows[0]).toEqual(["Id", "Version", "Rank", "Correct Answer", "Incorrect Answer 1", "Incorrect Answer 2", "Incorrect Answer 3", "Incorrect Answer 4", "Incorrect Answer 5", "File Name", "Photographer", "Status", "Media Id"]);
     expect(rows.slice(1).map((r) => r[0])).toEqual(Array.from({ length: 12 }, (_, i) => `mil-a${i + 1}`));
-    expect(rows[1]).toEqual(["mil-a1", 1, "Trainee", "Aircraft 1", "Wrong 1a", "Wrong 1b", "Wrong 1c", "MA_test_1.jpg", "Photographer 1", "approved", null]);
+    expect(rows[1]).toEqual(["mil-a1", 1, "Trainee", "Aircraft 1", "Wrong 1a", "Wrong 1b", "Wrong 1c", null, null, "MA_test_1.jpg", "Photographer 1", "approved", null]);
     expect(rows[4]?.[2]).toBe("Check Airman");
     expect(rows[5]?.[2]).toBe("Chief Pilot");
   });
@@ -573,18 +578,18 @@ describe("export and round trip", () => {
   it("an Id-column file may not change a stored question's file name (client content), or jump ahead in ids", async () => {
     await upload(await clientSheet(3));
     const rows = await exportedRows();
-    rows[2]![7] = rows[1]![7]!; // mil-a2 takes mil-a1's file name
+    rows[2]![9] = rows[1]![9]!; // mil-a2 takes mil-a1's file name
     const clash = await upload(await xlsx(rows));
     expect(clash.status).toBe(422);
     expect(clash.body.report).toEqual([expect.objectContaining({ row: 3, id: "mil-a2", level: "error", message: expect.stringContaining("client_answer_not_editable") })]);
 
     const blank = await exportedRows();
-    blank[3]![7] = null;
+    blank[3]![9] = null;
     const blankReport = (await upload(await xlsx(blank))).body.report as { level: string }[];
     expect(blankReport.filter((r) => r.level === "error")).toEqual([expect.objectContaining({ row: 4, id: "mil-a3", message: expect.stringContaining("client_answer_not_editable") })]);
 
     const jump = await exportedRows();
-    jump.push(["mil-a900", null, ...clientRow(9)]);
+    jump.push(adminRow("mil-a900", 9));
     const far = await upload(await xlsx(jump));
     expect(far.status).toBe(422);
     expect(far.body.report).toEqual([expect.objectContaining({ id: "mil-a900", message: expect.stringContaining("continue the existing sequence") })]);
@@ -594,7 +599,7 @@ describe("export and round trip", () => {
   it("rows absent from a later file are left alone (no deletes), and new rows can be added", async () => {
     await upload(await clientSheet(5));
     const rows = await exportedRows();
-    const partial = await xlsx([rows[0]!, rows[1]!, [...["mil-a6", null], ...clientRow(6)]]);
+    const partial = await xlsx([rows[0]!, rows[1]!, adminRow("mil-a6", 6)]);
     const res = await upload(partial);
     expect(res.status).toBe(201);
     expect(res.body.import).toMatchObject({ created: 1, updated: 0, unchanged: 1 });
@@ -658,11 +663,11 @@ describe("client sheet is authoritative", () => {
     const plan = await planOf(bytes);
     expect(plan.counts).toEqual({ created: 1, updated: 0, unchanged: 5, retired: 0 });
     expect(plan.requiresConfirm).toBe(false);
-    expect(plan.rows.map((r: { id: string }) => r.id)).toEqual(["mil-a1", "mil-a2", "mil-a6", "mil-a3", "mil-a4", "mil-a5"]);
+    expect(plan.rows.map((r: { id: string }) => r.id)).toEqual(["mil-a1", "mil-a2", "mil-a34", "mil-a3", "mil-a4", "mil-a5"]);
     expect((await upload(bytes)).status).toBe(201); // creates only: no confirm
     const items = await itemMap();
     expect(items.get("mil-a3")?.data.answer).toBe("Aircraft 3");
-    expect(items.get("mil-a6")?.data.answer).toBe("Aircraft 99");
+    expect(items.get("mil-a34")?.data.answer).toBe("Aircraft 99");
     expect(items.get("mil-a3")?.version).toBe(1);
   });
 
@@ -764,7 +769,7 @@ describe("client sheet is authoritative", () => {
 
     // The export carries them with a Status column.
     const rows = await exportedRows();
-    expect(rows.slice(1).map((r) => [r[0], r[9]])).toEqual([
+    expect(rows.slice(1).map((r) => [r[0], r[11]])).toEqual([
       ["mil-a1", "approved"],
       ["mil-a2", "approved"],
       ["mil-a3", "approved"],
@@ -793,7 +798,7 @@ describe("client sheet is authoritative", () => {
     const rows = await exportedRows();
     // Keep only the header and the first three rows, and claim Status "retired" on a kept row.
     const partial = [rows[0]!, rows[1]!, rows[2]!, rows[3]!];
-    partial[1]![9] = "retired";
+    partial[1]![11] = "retired";
     const plan = await planOf(await xlsx(partial));
     expect(plan.kind).toBe("admin_export");
     expect(plan.counts).toEqual({ created: 0, updated: 0, unchanged: 3, retired: 0 });
@@ -810,7 +815,7 @@ describe("client sheet is authoritative", () => {
     const rows = await exportedRows();
     const level = rows[1]![2];
     rows[1]![2] = otherLevel(level);
-    rows.push(["mil-a4", null, ...clientRow(9), null]);
+    rows.push(adminRow("mil-a4", 9));
     const bytes = await xlsx(rows);
     const plan = await planOf(bytes);
     expect(plan.counts).toEqual({ created: 1, updated: 1, unchanged: 2, retired: 0 });
@@ -836,9 +841,9 @@ describe("client sheet is authoritative", () => {
     expect(await count("content_imports")).toBe(0);
   });
 
-  it("a blank file name on a client-sheet row leaves the row out with a warning; into an empty module the others keep Unity's numbers", async () => {
+  it("a blank file name on a client-sheet row leaves the row out with a warning and uses no number", async () => {
     const blank = await clientSheet(3, (rows) => {
-      rows[4]![5] = null; // data row 2 (sheet row 5): Unity number 2
+      rows[4]![5] = null; // data row 2 (sheet row 5): its number is not used by another row
     });
     const dry = await upload(blank, "?dryRun=true");
     expect(dry.status).toBe(200);
@@ -847,7 +852,7 @@ describe("client sheet is authoritative", () => {
         expect.objectContaining({
           row: 5,
           level: "warning",
-          message: "Left out: no photo file. Row 5 (`Aircraft 2`, Unity number mil-a2). Answers: Aircraft 2 / Wrong 2a / Wrong 2b / Wrong 2c",
+          message: "Left out: no photo file. Row 5 (`Aircraft 2`). Answers: Aircraft 2 / Wrong 2a / Wrong 2b / Wrong 2c",
         }),
       ]),
     );
@@ -858,14 +863,15 @@ describe("client sheet is authoritative", () => {
   it("a repeated file name is a row error when the module already has questions; a blank one is left out and writes nothing", async () => {
     await upload(await clientSheet(3));
     const repeated = await clientSheet(3, (rows) => {
-      rows[5]![5] = "MA_test_1.jpg"; // data row 3 reuses data row 1's file name
+      rows[3]![5] = "dup.jpg";
+      rows[5]![5] = "dup.jpg"; // data row 3 reuses data row 1's file name (a name no pin knows, so the repeat is what fails)
     });
     for (const query of ["", "?dryRun=true"]) {
       const res = await upload(repeated, query);
       expect(res.status, query).toBe(422);
       expect(res.body.error.code).toBe("import_invalid");
       expect(res.body.report.filter((r: { level: string }) => r.level === "error")).toEqual([
-        expect.objectContaining({ row: 6, level: "error", message: expect.stringContaining('"MA_test_1.jpg" is repeated (first used on row 4)') }),
+        expect.objectContaining({ row: 6, level: "error", message: expect.stringContaining('"dup.jpg" is repeated (first used on row 4)') }),
       ]);
     }
     const blank = await clientSheet(3, (rows) => {
@@ -986,12 +992,12 @@ describe("trip coverage", () => {
   const REAL_SHEET = new URL("../../docs/Airplane Games/Airplane Games/Military Airplane Identifier v1.xlsx", import.meta.url);
   it.skipIf(!existsSync(REAL_SHEET))("the client's real 11-24 sheet (33 rows): every rank holds 10 Flights, with the published military-v2 numbers with mil-a7 left out", async () => {
     // Imported as delivered into an empty module: mil-a7 (B-1B) has no photo file, so it is left out with a warning and keeps its
-    // number unused (Unity's rule). The ids are then exactly the military-v2 pool's.
+    // number unused. Every file name is pinned, so the ids are exactly the military-v2 pool's.
     const bytes = readFileSync(REAL_SHEET);
     const imported = await upload(bytes);
     expect(imported.status).toBe(201);
     expect(imported.body.warnings).toEqual(
-      expect.arrayContaining([expect.objectContaining({ level: "warning", message: expect.stringContaining("Left out: no photo file. Row 10 (`Rockwell B-1B Lancer`, Unity number mil-a7)") })]),
+      expect.arrayContaining([expect.objectContaining({ level: "warning", message: expect.stringContaining("Left out: no photo file. Row 10 (`Rockwell B-1B Lancer`)") })]),
     );
     const ids = [...(await itemMap()).keys()].sort(compareIds);
     expect(ids).toEqual((DEALER_POOLS["military-v2"] ?? []).map((q) => q.id).sort(compareIds));

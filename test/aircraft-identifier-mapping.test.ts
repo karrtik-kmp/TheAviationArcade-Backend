@@ -9,304 +9,288 @@ import { SpreadsheetError, readFirstSheet } from "../src/content/xlsx.js";
 import { xlsx } from "./fixtures.js";
 import type { TestCell } from "./fixtures.js";
 
-// The client's 2026-09-28 sheet and Unity's import of it (read-only; both tests skip when the files are absent).
-const CLIENT_FILE = "C:/Unity/Projects/AviationArcade_v2/docs/client-content/2026-09-28/Airplane Identifier v1.xlsx";
-const UNITY_JSON = "C:/Unity/Projects/AviationArcade_v2/Assets/_Project/Resources/ClientContent/identifier_questions.json";
+// Josh's 2026-12-17 snapshot (client file: read only through the repo's reader; the test skips when it is absent).
+const SNAPSHOT =
+  "H:/Work/TheAviationArcade/docs/Airplane Games/2026-12-17/Airplane Games Game Files - Airplane Identifier/Airplane Identifier - Master Questions.xlsx";
 
-const HEADER = ["Level", "Correct Answer", "Wrong Answer 1", "Wrong Answer 2", "Wrong Answer 3", "file", "folder", "H/V", "Resolution"];
-const withHeader = (rows: TestCell[][]) => xlsx([[null], [null], HEADER, ...rows]);
+const HEADER: TestCell[] = [
+  null,
+  "Rank",
+  "Correct Answer",
+  "Incorrect Answer 1",
+  "Incorrect Answer 2",
+  "Incorrect Answer 3",
+  "Incorrect Answer 4",
+  "Incorrect Answer 5",
+  "Category",
+  "File Name",
+  "Image Status",
+  "Original File Name",
+  "Source",
+  "Photographer",
+  "Instagram Link",
+  "Page URL",
+  "Aircraft Family",
+  "Body Type",
+  "Engine Count",
+];
+/** The client's layout: header on sheet row 5, from column B. */
+const withHeader = (rows: TestCell[][]) => xlsx([[null], [null, "Airplane Identifier"], [null, "Questions"], [null], HEADER, ...rows]);
 const parseBytes = async (bytes: Buffer) => aircraftIdentifierMapping.parse(await readFirstSheet(bytes));
-/** A data row with the four labels distinct unless overridden. */
-const q = (file: string, level = "Trainee", answer = "Boeing 737", wrong: [string, string, string] = ["Airbus A320", "Airbus A321", "Boeing 757"]): TestCell[] => [
-  level,
+const q = (
+  file: string,
+  rank = "Trainee",
+  answer = "Boeing 737",
+  wrong: string[] = ["Airbus A320", "Airbus A321", "Boeing 757"],
+  extra: { category?: string | null; family?: string | null; body?: string | null; engines?: TestCell } = {},
+): TestCell[] => [
+  null,
+  rank,
   answer,
-  ...wrong,
+  ...Array.from({ length: 5 }, (_, i) => wrong[i] ?? null),
+  extra.category ?? null,
   file,
+  "Copied",
+  null,
+  null,
+  null,
+  null,
+  null,
+  extra.family ?? null,
+  extra.body ?? null,
+  extra.engines ?? null,
 ];
 
-const UNITY_RANK: Record<string, string> = {
-  Trainee: "trainee",
-  FirstOfficer: "first-officer",
-  Captain: "captain",
-  CheckAirman: "check-airman",
-  ChiefPilot: "chief-pilot",
-};
-
 const warnings = (issues: ImportIssue[], prefix: string) => issues.filter((i) => i.level === "warning" && i.message.startsWith(prefix));
+const stored = (rows: { id: string; rank: ExistingItem["rank"]; data: Record<string, unknown> }[]) =>
+  new Map<string, ExistingItem>(rows.map((r) => [r.id, { ...r, status: "approved", version: 1 }]));
+const plan = (parsed: Awaited<ReturnType<typeof parseBytes>>, existing = new Map<string, ExistingItem>()) =>
+  planImport(parsed.rows, existing, { kind: parsed.kind, mapping: aircraftIdentifierMapping });
 
-describe("Identifier mapping: the client's real sheet", () => {
-  it.skipIf(!existsSync(CLIENT_FILE))("parses 31 questions: Unity's ids, its five fixes and its two left-out rows", async () => {
-    const { kind, rows, issues } = await parseBytes(readFileSync(CLIENT_FILE));
-    expect(kind).toBe("client_sheet");
-    expect(issues.filter((i) => i.level !== "warning")).toEqual([]);
-    expect(rows).toHaveLength(31);
+describe.skipIf(!existsSync(SNAPSHOT))("Identifier mapping: Josh's 12-17 snapshot", () => {
+  it("keeps 923 rows (the 4-wrong rows 589 and 591 are kept), leaves out 373, 380, 453 and numbers a fresh module ai-a1..", async () => {
+    const parsed = await parseBytes(readFileSync(SNAPSHOT));
+    expect(parsed.kind).toBe("client_sheet");
+    expect(parsed.issues.filter((i) => i.level !== "warning")).toEqual([]);
+    expect(warnings(parsed.issues, "Left out:").map((i) => i.row)).toEqual([373, 380, 453]);
+    expect(parsed.rows).toHaveLength(923);
+    expect(parsed.rows.every((r) => r.data["wrong"] instanceof Array && (r.data["wrong"] as string[]).length >= 3)).toBe(true);
+    const lens = new Set(parsed.rows.map((r) => (r.data["wrong"] as string[]).length));
+    expect([...lens].sort()).toEqual([3, 4, 5]);
+    expect(parsed.rows.find((r) => r.row === 589)?.data["wrong"]).toHaveLength(4);
 
-    const expectedIds: string[] = [];
-    for (let n = 1; n <= 31; n++) {
-      if (n === 8 || n === 14) continue;
-      expectedIds.push(`ai-a${n}`);
-      if (n === 11 || n === 18) expectedIds.push(`ai-a${n}-2`);
-    }
-    expect(rows.map((r) => r.naturalKey)).toEqual(expectedIds);
-
-    const left = warnings(issues, "Left out:");
-    expect(left.map((i) => i.row)).toEqual([11, 18]);
-    expect(left[0]?.message).toContain("two wrong answers are the same");
-    expect(left[1]?.message).toContain("the correct answer `Boeing 787-9` is also listed as a wrong answer");
-
-    const fixed = warnings(issues, "Corrected on import:");
-    expect(fixed.map((i) => i.row)).toEqual([4, 8, 10, 28, 35]);
-    expect(fixed.filter((i) => i.message.includes('"Boing" corrected to "Boeing"'))).toHaveLength(4);
-    expect(fixed.find((i) => i.row === 28)?.message).toContain("`ai-a23/jpg` corrected to `ai-a23.jpg`");
-    expect(rows.find((r) => r.naturalKey === "ai-a23")?.data).toMatchObject({ sourceFile: "ai-a23.jpg" });
-    expect(rows.find((r) => r.naturalKey === "ai-a1")?.data).toEqual({ answer: "Boeing 787-10", wrong: ["Boeing 787-9", "Boeing 787-8", "Boeing 767-200"], sourceFile: "ai-a1.jpg" });
-    // Nothing else was rewritten: every photo has an image extension, so no extension warning remains.
-    expect(issues.filter((i) => i.message.includes("has no .jpg"))).toEqual([]);
-
-    // The planner takes the ids as they are, and a re-import is all unchanged.
-    const first = planImport(rows, new Map(), { kind, mapping: aircraftIdentifierMapping });
-    expect(first.issues).toEqual([]);
-    expect(first.rows.map((r) => r.id)).toEqual(expectedIds);
-    const stored = new Map<string, ExistingItem>(first.rows.map((r) => [r.id, { id: r.id, rank: r.rank, status: "approved", version: 1, data: r.data }]));
-    const again = planImport(rows, stored, { kind, mapping: aircraftIdentifierMapping });
-    expect(again.counts).toEqual({ created: 0, updated: 0, unchanged: 31, retired: 0 });
+    const first = plan(parsed);
+    expect(first.issues.filter((i) => i.level !== "warning")).toEqual([]);
+    expect(first.rows.map((r) => r.id)).toEqual(Array.from({ length: 923 }, (_, i) => `ai-a${i + 1}`));
+    const again = plan(parsed, stored(first.rows));
+    expect(again.counts).toEqual({ created: 0, updated: 0, unchanged: 923, retired: 0 });
   });
 
-  it.skipIf(!existsSync(CLIENT_FILE) || !existsSync(UNITY_JSON))("matches Unity's identifier_questions.json: same ids, ranks, answers and wrong answers, in order", async () => {
-    const { rows } = await parseBytes(readFileSync(CLIENT_FILE));
-    const unity = JSON.parse(readFileSync(UNITY_JSON, "utf8").replace(/^\uFEFF/, "")) as {
-      questions: { id: string; photoId: string; level: string; answer: string; wrong: string[] }[];
-    };
-    expect(unity.questions).toHaveLength(31);
-    expect(rows.map((r) => r.naturalKey)).toEqual(unity.questions.map((u) => u.id));
-    for (const [i, u] of unity.questions.entries()) {
-      const mine = rows[i];
-      expect(mine?.rank, u.id).toBe(UNITY_RANK[u.level]);
-      expect(mine?.data["answer"], u.id).toBe(u.answer);
-      expect(mine?.data["wrong"], u.id).toEqual(u.wrong);
-      expect(String(mine?.data["sourceFile"]).replace(/\.[a-z]+$/, ""), u.id).toBe(u.photoId);
-    }
+  it("keeps rows with a null engine count or blank category as null and \"\"", async () => {
+    const { rows } = await parseBytes(readFileSync(SNAPSHOT));
+    expect(rows.every((r) => r.data["engineCount"] === null || Number.isInteger(r.data["engineCount"]))).toBe(true);
+    expect(rows.some((r) => r.data["category"] === "")).toBe(true);
+    expect(rows.find((r) => r.row === 6)?.data).toMatchObject({ family: "Boeing 787", bodyType: "Widebody", engineCount: 2, category: "" });
   });
 });
 
 describe("Identifier mapping: header and shape", () => {
-  it("is registered as module identifier, with keyIsId", () => {
+  it("is registered as module identifier, repeatedKeys, not keyIsId", () => {
     expect(contentMappingFor("identifier")).toBe(aircraftIdentifierMapping);
     expect(aircraftIdentifierMapping.module).toBe("identifier");
-    expect(aircraftIdentifierMapping.keyIsId).toBe(true);
+    expect(aircraftIdentifierMapping.repeatedKeys).toBe(true);
+    expect(aircraftIdentifierMapping.keyIsId).toBeUndefined();
   });
 
-  it("finds the header below the title rows, ignores folder / H/V / Resolution, rows keep their sheet row numbers", async () => {
-    const { kind, rows, issues } = await parseBytes(await withHeader([q("ai-a1.jpg", "Captain"), q("ai-a2.jpg", "Chief Pilot")]));
-    expect(kind).toBe("client_sheet");
-    expect(issues).toEqual([]);
-    expect(rows.map((r) => [r.row, r.id, r.naturalKey, r.rank])).toEqual([
-      [4, undefined, "ai-a1", "captain"],
-      [5, undefined, "ai-a2", "chief-pilot"],
+  it("reads the 12-17 header on row 5 from column B; the id is the planner's, the row keeps its sheet row", async () => {
+    const parsed = await parseBytes(await withHeader([q("a.jpg", "Captain", "Boeing 737", ["Airbus A320", "Airbus A321", "Boeing 757"], { category: "Jets", family: "Boeing 737", body: "Narrowbody", engines: 2 })]));
+    expect(parsed.kind).toBe("client_sheet");
+    expect(parsed.issues).toEqual([]);
+    expect(parsed.rows).toEqual([
+      {
+        row: 6,
+        id: undefined,
+        naturalKey: "a.jpg\u0000captain",
+        version: undefined,
+        rank: "captain",
+        data: { answer: "Boeing 737", wrong: ["Airbus A320", "Airbus A321", "Boeing 757"], sourceFile: "a.jpg", family: "Boeing 737", bodyType: "Narrowbody", engineCount: 2, category: "Jets" },
+      },
     ]);
-    expect(rows[0]?.data).toEqual({ answer: "Boeing 737", wrong: ["Airbus A320", "Airbus A321", "Boeing 757"], sourceFile: "ai-a1.jpg" });
+  });
+
+  it("accepts the old header names (Level, Wrong Answer N, file) as aliases; legacy rows get family \"\", bodyType \"\", engineCount null", async () => {
+    const bytes = await xlsx([
+      [null],
+      ["Level", "Correct Answer", "Wrong Answer 1", "Wrong Answer 2", "Wrong Answer 3", "file", "folder"],
+      ["Trainee", "Boeing 737", "Airbus A320", "Airbus A321", "Boeing 757", "ai-a1.jpg", null],
+    ]);
+    const { rows, issues } = await parseBytes(bytes);
+    expect(issues).toEqual([]);
+    expect(rows[0]?.data).toEqual({ answer: "Boeing 737", wrong: ["Airbus A320", "Airbus A321", "Boeing 757"], sourceFile: "ai-a1.jpg", family: "", bodyType: "", engineCount: null, category: "" });
   });
 
   it("a sheet without the header row is a SpreadsheetError", async () => {
-    await expect(parseBytes(await xlsx([["Level", "Correct Answer"], ["Trainee", "x"]]))).rejects.toBeInstanceOf(SpreadsheetError);
+    await expect(parseBytes(await xlsx([["Rank", "Correct Answer"], ["Trainee", "x"]]))).rejects.toBeInstanceOf(SpreadsheetError);
   });
 
-  it("rows with neither answer nor file are skipped (a Level or wrong answer alone gets a placeholder warning, a blank row none)", async () => {
-    const { rows, issues } = await parseBytes(
-      await withHeader([["Trainee", null, null, null, null, null], [null, null, null, null, null, null], [null, null, "x", null, null, null], q("ai-a1.jpg")]),
-    );
+  it("rows with neither answer nor file are skipped (a Rank alone gets a placeholder warning, a blank row none)", async () => {
+    const blank: TestCell[] = [null];
+    const { rows, issues } = await parseBytes(await withHeader([[null, "Trainee"], blank, q("a.jpg")]));
     expect(rows).toHaveLength(1);
-    expect(issues.map((i) => [i.row, i.level])).toEqual([
-      [4, "warning"],
-      [6, "warning"],
-    ]);
+    expect(issues.map((i) => [i.row, i.level])).toEqual([[6, "warning"]]);
     expect(issues[0]?.message).toContain("Placeholder row");
   });
 
   it("the id pattern", () => {
-    for (const ok of ["ai-a1", "ai-a31", "ai-a11-2", "ai-a11-9", "ai-a11-10", "ai-a11-999"]) expect(IDENTIFIER_ID.test(ok), ok).toBe(true);
-    for (const bad of ["ai-a0", "ai-a01", "ai-a11-1", "ai-a11-0", "ai-a11-1000", "ai-a11-", "ai-a1.jpg", "mil-a1", "AI-A1", "ai-a1234567"]) expect(IDENTIFIER_ID.test(bad), bad).toBe(false);
+    for (const ok of ["ai-a1", "ai-a31", "ai-a921"]) expect(IDENTIFIER_ID.test(ok), ok).toBe(true);
+    for (const bad of ["ai-a0", "ai-a01", "ai-a11-2", "ai-a1.jpg", "mil-a1", "AI-A1", "ai-a1234567"]) expect(IDENTIFIER_ID.test(bad), bad).toBe(false);
     expect(aircraftIdentifierMapping.formatId(12)).toBe("ai-a12");
-    expect(aircraftIdentifierMapping.idNumber("ai-a11-2")).toBe(11);
     expect(aircraftIdentifierMapping.idNumber("ai-a11")).toBe(11);
+    expect(aircraftIdentifierMapping.idNumber("ai-a11-2")).toBeUndefined();
     expect(aircraftIdentifierMapping.idNumber("mil-a1")).toBeUndefined();
   });
 });
 
-describe("Identifier mapping: Unity's two fixes", () => {
-  it('"Boing" becomes "Boeing" as a whole word in all four labels, one warning per label', async () => {
-    const { rows, issues } = await parseBytes(await withHeader([q("ai-a1.jpg", "Trainee", "Boing 737", ["Boing 747", "Boinger 1", "Airbus A320"])]));
-    expect(rows[0]?.data).toMatchObject({ answer: "Boeing 737", wrong: ["Boeing 747", "Boinger 1", "Airbus A320"] });
-    const fixes = warnings(issues, "Corrected on import:");
-    expect(fixes.map((i) => i.message.split(" ").slice(3, 5).join(" "))).toEqual(["Correct Answer", "Wrong Answer"]);
-    expect(fixes.every((i) => i.row === 4 && i.id === "ai-a1")).toBe(true);
-    expect(fixes[0]?.message).toContain("`Boing 737`");
-  });
-
-  it("a slash typed for the dot before jpg/jpeg/png is fixed (either slash, any case, extension lower-cased)", async () => {
+describe("Identifier mapping: wrong answers, engine count, category", () => {
+  it("keeps 3, 4 and 5 wrong answers in order and drops blanks between them", async () => {
     const { rows, issues } = await parseBytes(
-      await withHeader([q("ai-a1/jpg"), q("ai-a2\\JPEG"), q("ai-a3/PNG")]),
+      await withHeader([
+        q("a.jpg", "Trainee", "A", ["b", "c", "d"]),
+        q("b.jpg", "Trainee", "A", ["b", "c", "d", "e"]),
+        q("c.jpg", "Trainee", "A", ["b", "c", "d", "e", "f"]),
+        [null, "Trainee", "A", "b", null, "c", null, "d", null, "d.jpg"],
+      ]),
     );
-    expect(rows.map((r) => [r.naturalKey, r.data["sourceFile"]])).toEqual([
-      ["ai-a1", "ai-a1.jpg"],
-      ["ai-a2", "ai-a2.jpeg"],
-      ["ai-a3", "ai-a3.png"],
-    ]);
-    expect(warnings(issues, "Corrected on import:")).toHaveLength(3);
+    expect(issues).toEqual([]);
+    expect(rows.map((r) => r.data["wrong"])).toEqual([["b", "c", "d"], ["b", "c", "d", "e"], ["b", "c", "d", "e", "f"], ["b", "c", "d"]]);
   });
 
-  it("nothing else is rewritten: another extension case, a missing extension, inner spacing and other typos stay as written", async () => {
+  it("engineCount reads a number, numeric text and blank; a non-number is a row error", async () => {
     const { rows, issues } = await parseBytes(
-      await withHeader([q("ai-a1.JPG", "Trainee", "Boeing  737", ["Airbuss A320", "Airbus A321", "boeing 757"]), q("ai-a2"), q("ai-a3/gif")]),
+      await withHeader([
+        q("a.jpg", "Trainee", "A", ["b", "c", "d"], { engines: 4 }),
+        q("b.jpg", "Trainee", "A", ["b", "c", "d"], { engines: " 2 " }),
+        q("c.jpg", "Trainee", "A", ["b", "c", "d"], { engines: null }),
+        q("d.jpg", "Trainee", "A", ["b", "c", "d"], { engines: "twin" }),
+        q("e.jpg", "Trainee", "A", ["b", "c", "d"], { engines: 2.5 }),
+      ]),
     );
-    expect(rows.map((r) => r.naturalKey)).toEqual(["ai-a1", "ai-a2"]); // "ai-a3/gif" is not a fixable name: not a valid id
-    expect(rows[0]?.data).toEqual({ answer: "Boeing  737", wrong: ["Airbuss A320", "Airbus A321", "boeing 757"], sourceFile: "ai-a1.JPG" });
-    expect(warnings(issues, "Corrected on import:")).toEqual([]);
-    expect(issues.filter((i) => i.row === 5 && i.level === "warning").map((i) => i.message)).toEqual(["File name has no .jpg/.jpeg/.png extension."]);
-    expect(issues.filter((i) => i.level === "error").map((i) => i.row)).toEqual([6]);
+    expect(rows.map((r) => r.data["engineCount"])).toEqual([4, 2, null]);
+    expect(issues.filter((i) => i.level === "error").map((i) => [i.row, i.message])).toEqual([
+      [9, "Engine Count must be a whole number or blank."],
+      [10, "Engine Count must be a whole number or blank."],
+    ]);
   });
 
-  it("an admin export (Id column) is taken as written: no fixes, no leave-outs", async () => {
-    const bytes = await xlsx([
-      ["Id", "Version", "Level", "Correct Answer", "Wrong Answer 1", "Wrong Answer 2", "Wrong Answer 3", "file", "Status"],
-      ["ai-a7", 2, "Trainee", "Boing 737", "Airbus A320", "Airbus A321", "Boeing 757", "ai-a7/jpg", "approved"],
-      ["ai-a8", null, "Trainee", "Boeing 737", "Airbus A320", "Airbus A321", "airbus a321", "ai-a8.jpg", "approved"],
-    ]);
-    const { kind, rows, issues } = await parseBytes(bytes);
-    expect(kind).toBe("admin_export");
-    expect(rows.map((r) => [r.id, r.naturalKey, r.version, r.data["answer"], r.data["sourceFile"]])).toEqual([["ai-a7", "ai-a7", 2, "Boing 737", "ai-a7/jpg"]]);
-    expect(issues.filter((i) => i.level === "error").map((i) => [i.row, i.id])).toEqual([[3, "ai-a8"]]); // refused by validatePayload, not dropped
-    expect(warnings(issues, "Corrected on import:")).toEqual([]);
-    expect(warnings(issues, "Left out:")).toEqual([]);
+  it("a blank category is \"\"", async () => {
+    const { rows } = await parseBytes(await withHeader([q("a.jpg"), q("b.jpg", "Trainee", "A", ["b", "c", "d"], { category: "Regional" })]));
+    expect(rows.map((r) => r.data["category"])).toEqual(["", "Regional"]);
   });
 });
 
-describe("Identifier mapping: rows Unity leaves out", () => {
+describe("Identifier mapping: rows left out", () => {
   it.each([
-    ["an empty wrong answer", q("ai-a1.jpg", "Trainee", "Boeing 737", ["Airbus A320", "", "Boeing 757"]), "an answer cell is empty"],
-    ["an empty correct answer", q("ai-a1.jpg", "Trainee", "", ["Airbus A320", "Airbus A321", "Boeing 757"]), "an answer cell is empty"],
-    ["the correct answer repeated, other case", q("ai-a1.jpg", "Trainee", "Boeing 737", ["Airbus A320", "BOEING 737", "Boeing 757"]), "is also listed as a wrong answer"],
-    ["two equal wrong answers, other case", q("ai-a1.jpg", "Trainee", "Boeing 737", ["Airbus A320", "Airbus A321", "airbus a321"]), "two wrong answers are the same"],
+    ["an empty correct answer", q("a.jpg", "Trainee", "", ["b", "c", "d"]), "an answer cell is empty"],
+    ["two wrong answers only", q("a.jpg", "Trainee", "A", ["b", "c"]), "only 2 wrong answers"],
+    ["the correct answer repeated, other case", q("a.jpg", "Trainee", "A", ["b", "a", "d"]), "is also listed as a wrong answer"],
+    ["a wrong answer repeated, other case", q("a.jpg", "Trainee", "A", ["b", "c", "B", "d"]), "two wrong answers are the same"],
+    ["no photo file", q("", "Trainee", "A", ["b", "c", "d"]), "no photo file"],
   ])("%s is left out with a warning and takes no id", async (_name, bad, reason) => {
-    const { rows, issues } = await parseBytes(await withHeader([bad, q("ai-a1.jpg", "Captain")]));
-    expect(rows.map((r) => [r.row, r.naturalKey, r.rank])).toEqual([[5, "ai-a1", "captain"]]); // the next row on the photo is plain ai-a1, not -2
-    const left = warnings(issues, "Left out:");
+    const parsed = await parseBytes(await withHeader([bad, q("a.jpg", "Captain")]));
+    expect(parsed.rows.map((r) => [r.row, r.rank])).toEqual([[7, "captain"]]);
+    const left = warnings(parsed.issues, "Left out:");
     expect(left).toHaveLength(1);
-    expect(left[0]).toMatchObject({ row: 4 });
+    expect(left[0]).toMatchObject({ row: 6 });
     expect(left[0]?.message).toContain(reason);
-    expect(left[0]?.message).toContain("Answers:");
-    expect(issues.filter((i) => i.level === "error")).toEqual([]);
+    expect(parsed.issues.filter((i) => i.level === "error")).toEqual([]);
+    expect(plan(parsed).rows.map((r) => r.id)).toEqual(["ai-a1"]); // the left-out row used no number
   });
 
   it("the Boing fix runs before the check: a label that becomes a duplicate is left out", async () => {
-    const { rows, issues } = await parseBytes(await withHeader([q("ai-a1.jpg", "Trainee", "Boing 737", ["Airbus A320", "Boeing 737", "Boeing 757"])]));
+    const { rows, issues } = await parseBytes(await withHeader([q("a.jpg", "Trainee", "Boing 737", ["Airbus A320", "Boeing 737", "Boeing 757"])]));
     expect(rows).toEqual([]);
     expect(warnings(issues, "Left out:")).toHaveLength(1);
     expect(warnings(issues, "Corrected on import:")).toHaveLength(1);
   });
 
-  it("the leave-out check runs before the level: a left-out row with a bad level is not an error", async () => {
-    const { rows, issues } = await parseBytes(await withHeader([q("ai-a1.jpg", "Admiral", "Boeing 737", ["Airbus A320", "Airbus A320", "Boeing 757"])]));
-    expect(rows).toEqual([]);
-    expect(issues.map((i) => i.level)).toEqual(["warning"]);
+  it("a slash typed for the dot before jpg is fixed; Boing becomes Boeing as a whole word", async () => {
+    const { rows, issues } = await parseBytes(await withHeader([q("a/jpg", "Trainee", "Boing 737", ["Boinger 1", "Airbus A320", "Boeing 757"])]));
+    expect(rows[0]?.data).toMatchObject({ sourceFile: "a.jpg", answer: "Boeing 737", wrong: ["Boinger 1", "Airbus A320", "Boeing 757"] });
+    expect(warnings(issues, "Corrected on import:")).toHaveLength(2);
   });
 
-  it("a row Unity keeps but validatePayload refuses (labels differing only in inner spacing) is an error, never dropped", async () => {
-    const { rows, issues } = await parseBytes(await withHeader([q("ai-a1.jpg", "Trainee", "Boeing 737", ["Airbus  A320", "Airbus A320", "Boeing 757"])]));
+  it("labels differing only in inner spacing count as equal in the leave-out check, as in validatePayload (never a late error)", async () => {
+    const { rows, issues } = await parseBytes(await withHeader([q("a.jpg", "Trainee", "A", ["b  c", "b c", "d"])]));
     expect(rows).toEqual([]);
-    expect(warnings(issues, "Left out:")).toEqual([]);
-    expect(issues).toEqual([expect.objectContaining({ row: 4, id: "ai-a1", level: "error", message: expect.stringContaining("must all be different") })]);
+    expect(warnings(issues, "Left out:")).toHaveLength(1);
   });
 
-  it("the Level is checked for a kept row: missing or unknown is an error", async () => {
-    const { rows, issues } = await parseBytes(await withHeader([q("ai-a1.jpg", ""), q("ai-a2.jpg", "Admiral")]));
+  it("the Rank is checked for a kept row: missing or unknown is an error", async () => {
+    const { rows, issues } = await parseBytes(await withHeader([q("a.jpg", ""), q("b.jpg", "Admiral")]));
     expect(rows).toEqual([]);
-    expect(issues.map((i) => i.message)).toEqual(["Level is missing.", expect.stringContaining("Level is not one of")]);
+    expect(issues.map((i) => i.message)).toEqual(["Rank is missing.", expect.stringContaining("Rank is not one of")]);
   });
 });
 
-describe("Identifier mapping: ids", () => {
-  it("the k-th kept row on a photo gets -k, in sheet order, whatever sits between", async () => {
-    const { rows } = await parseBytes(await withHeader([q("ai-a5.jpg"), q("ai-a6.jpg"), q("ai-a5.jpg", "Captain"), q("ai-a5.jpg", "Chief Pilot")]));
-    expect(rows.map((r) => r.naturalKey)).toEqual(["ai-a5", "ai-a6", "ai-a5-2", "ai-a5-3"]);
+describe("Identifier mapping: natural key and ids", () => {
+  it("parse(row).naturalKey equals mapping.naturalKey(row.data, row.rank), folded on case, NFC and spacing", async () => {
+    const parsed = await parseBytes(await withHeader([q(" A.JPG ", "Captain"), q("é.jpg", "Trainee"), q("e\u0301.jpg", "Trainee", "X", ["b", "c", "d"])]));
+    for (const row of parsed.rows) expect(row.naturalKey).toBe(aircraftIdentifierMapping.naturalKey(row.data, row.rank));
+    expect(parsed.rows.map((r) => r.naturalKey)).toEqual(["a.jpg\u0000captain", "é.jpg\u0000trainee", "é.jpg\u0000trainee"]);
   });
 
-  it("a file name that gives no valid id, or none, is a row error", async () => {
-    const { rows, issues } = await parseBytes(await withHeader([q("photo1.jpg"), q(""), q("AI-A3.jpg"), q("ai-a04.jpg")]));
-    expect(rows).toEqual([]);
-    expect(issues.filter((i) => i.level === "error").map((i) => i.row)).toEqual([4, 5, 6, 7]);
-    expect(issues[1]?.message).toContain("File name is empty");
+  it("the same photo at the same rank twice is allowed and pairs in sheet order; a second rank is another key", async () => {
+    const parsed = await parseBytes(
+      await withHeader([q("a.jpg", "Trainee", "X", ["b", "c", "d"]), q("a.jpg", "Trainee", "Y", ["b", "c", "d"]), q("a.jpg", "Captain", "Z", ["b", "c", "d"])]),
+    );
+    const first = plan(parsed);
+    expect(first.issues).toEqual([]);
+    expect(first.rows.map((r) => [r.id, r.action])).toEqual([["ai-a1", "create"], ["ai-a2", "create"], ["ai-a3", "create"]]);
+    expect(plan(parsed, stored(first.rows)).counts).toEqual({ created: 0, updated: 0, unchanged: 3, retired: 0 });
   });
 
-  it("a stem that collides with a generated -k id is a repeated key for the planner", async () => {
-    const { rows, kind } = await parseBytes(await withHeader([q("ai-a5.jpg"), q("ai-a5.jpg", "Captain"), q("ai-a5-2.jpg", "Chief Pilot")]));
-    const p = planImport(rows, new Map(), { kind, mapping: aircraftIdentifierMapping });
-    expect(p.issues).toEqual([expect.objectContaining({ row: 6, level: "error" })]);
+  it("a changed rank is a new key: the old id retires and a new one is created", async () => {
+    const before = plan(await parseBytes(await withHeader([q("a.jpg", "Trainee")])));
+    const after = plan(await parseBytes(await withHeader([q("a.jpg", "Captain")])), stored(before.rows));
+    expect(after.rows.map((r) => [r.id, r.action])).toEqual([["ai-a2", "create"]]);
+    expect(after.retirements.map((r) => r.id)).toEqual(["ai-a1"]);
   });
 });
 
 describe("Identifier mapping: payload and export", () => {
-  it("validatePayload: strict keys, four distinct answers after trim, collapse and lower-case", () => {
-    const ok = aircraftIdentifierMapping.validatePayload({ answer: " A ", wrong: ["b", "c", "d"], sourceFile: " ai-a1.jpg " });
-    expect(ok).toEqual({ data: { answer: "A", wrong: ["b", "c", "d"], sourceFile: "ai-a1.jpg" }, problems: [] });
-    expect(aircraftIdentifierMapping.validatePayload({ answer: "A", wrong: ["b", "c", "d"], sourceFile: "x", photographer: "p" }).problems).toEqual(["Unknown field(s): photographer."]);
-    expect(aircraftIdentifierMapping.validatePayload({ answer: "A", wrong: ["a", "c", "d"], sourceFile: "x" }).problems).toEqual(["The correct and wrong answers must all be different."]);
-    expect(aircraftIdentifierMapping.validatePayload({ answer: "A", wrong: ["b", "c"], sourceFile: "x" }).problems).toContain("wrong must be exactly three answers.");
-    expect(aircraftIdentifierMapping.validatePayload([]).problems).toHaveLength(1);
+  it("validatePayload: strict keys, 3 to 5 wrong answers, distinct after trim, collapse and lower-case, legacy shape tolerated", () => {
+    const check = (data: unknown) => aircraftIdentifierMapping.validatePayload(data);
+    const full = { answer: " A ", wrong: ["b", "c", "d"], sourceFile: " x.jpg ", family: "F", bodyType: "B", engineCount: 2, category: "" };
+    expect(check(full)).toEqual({ data: { ...full, answer: "A", sourceFile: "x.jpg" }, problems: [] });
+    expect(check({ answer: "A", wrong: ["b", "c", "d", "e", "f"], sourceFile: "x" }).problems).toEqual([]);
+    expect(check({ answer: "A", wrong: ["b", "c", "d"], sourceFile: "x" }).data).toMatchObject({ family: "", bodyType: "", engineCount: null, category: "" });
+    expect(check({ answer: "A", wrong: ["b", "c", "d"], sourceFile: "x", photographer: "p" }).problems).toEqual(["Unknown field(s): photographer."]);
+    expect(check({ answer: "A", wrong: ["a", "c", "d"], sourceFile: "x" }).problems).toEqual(["The correct and wrong answers must all be different."]);
+    expect(check({ answer: "A", wrong: ["b", "c"], sourceFile: "x" }).problems).toContain("wrong must be 3 to 5 answers.");
+    expect(check({ answer: "A", wrong: ["b", "c", "d", "e", "f", "g"], sourceFile: "x" }).problems).toContain("wrong must be 3 to 5 answers.");
+    expect(check({ answer: "A", wrong: ["b", "c", "d"], sourceFile: "x", engineCount: "2" }).problems).toEqual(["Engine Count must be a whole number or blank."]);
+    expect(check([]).problems).toHaveLength(1);
   });
 
-  it("exports Id, Version, Level, answers, file, Status, and the export re-imports as an admin export", async () => {
-    const rows = aircraftIdentifierMapping.exportRows([
-      { id: "ai-a11-2", rank: "chief-pilot", status: "approved", version: 3, data: { answer: "A", wrong: ["b", "c", "d"], sourceFile: "ai-a11.jpg" } },
-    ]);
-    expect(rows[0]).toEqual([...IDENTIFIER_EXPORT_HEADER]);
-    expect(rows[1]).toEqual(["ai-a11-2", 3, "Chief Pilot", "A", "b", "c", "d", "ai-a11.jpg", "approved"]);
-    const parsed = await parseBytes(await xlsx(rows));
+  it("exports the fixed columns, tolerates an old stored shape, and the export re-imports as an admin export that is all unchanged", async () => {
+    const items = [
+      { id: "ai-a1", rank: "chief-pilot" as const, status: "approved" as const, version: 3, data: { answer: "A", wrong: ["b", "c", "d", "e", "f"], sourceFile: "x.jpg", family: "Fam", bodyType: "Wide", engineCount: 4, category: "Cat" } },
+      { id: "ai-a2", rank: "trainee" as const, status: "approved" as const, version: 1, data: { answer: "A", wrong: ["b", "c", "d"], sourceFile: "y.jpg", family: "", bodyType: "", engineCount: null, category: "" } },
+      { id: "ai-a3", rank: "captain" as const, status: "retired" as const, version: 2, data: { answer: "A", wrong: ["b", "c", "d", "e"], sourceFile: "z.jpg" } }, // legacy shape plus a 4th
+    ];
+    const out = aircraftIdentifierMapping.exportRows(items);
+    expect(out[0]).toEqual([...IDENTIFIER_EXPORT_HEADER]);
+    expect(out[1]).toEqual(["ai-a1", 3, "Chief Pilot", "A", "b", "c", "d", "e", "f", "x.jpg", "Fam", "Wide", 4, "Cat", "approved"]);
+    expect(out[2]).toEqual(["ai-a2", 1, "Trainee", "A", "b", "c", "d", "", "", "y.jpg", "", "", "", "", "approved"]);
+    expect(out[3]).toEqual(["ai-a3", 2, "Captain", "A", "b", "c", "d", "e", "", "z.jpg", "", "", "", "", "retired"]);
+
+    const parsed = await parseBytes(await xlsx(out.slice(0, 3)));
     expect(parsed.kind).toBe("admin_export");
-    expect(parsed.rows).toEqual([expect.objectContaining({ id: "ai-a11-2", version: 3, rank: "chief-pilot" })]);
-  });
-});
-
-describe("Identifier mapping: ASSUMPTION: fixing or removing an earlier left-out row on a shared photo renumbers the later -k ids", () => {
-  // Ids follow the kept rows on a photo in sheet order, as in Unity. A later sheet that changes which earlier rows are kept
-  // therefore moves the ids of the rows after it; against stored content that is an update/retire (and the Military-style
-  // seed refuses it), never a silent rewrite. This pins the behaviour so a change is a conscious one.
-  const bad = q("ai-a5.jpg", "Trainee", "Boeing 737", ["Airbus A320", "Airbus A320", "Boeing 757"]); // left out
-  const fixedBad = q("ai-a5.jpg", "Trainee", "Boeing 737", ["Airbus A320", "Airbus A321", "Boeing 757"]);
-  const second = q("ai-a5.jpg", "Captain", "Airbus A320", ["Boeing 737", "Boeing 757", "Boeing 767"]);
-  const third = q("ai-a5.jpg", "Chief Pilot", "Airbus A321", ["Boeing 737", "Boeing 757", "Boeing 767"]);
-
-  const store = (rows: { id: string; rank: ExistingItem["rank"]; data: Record<string, unknown> }[]) =>
-    new Map<string, ExistingItem>(rows.map((r) => [r.id, { ...r, status: "approved", version: 1 }]));
-  const planOf = async (existing: Map<string, ExistingItem>, rows: TestCell[][]) => {
-    const parsed = await parseBytes(await withHeader(rows));
-    return planImport(parsed.rows, existing, { kind: parsed.kind, mapping: aircraftIdentifierMapping });
-  };
-
-  it("fixing the left-out first row: every later id moves up, so two updates and a create", async () => {
-    const first = await parseBytes(await withHeader([bad, second, third]));
-    expect(first.rows.map((r) => r.naturalKey)).toEqual(["ai-a5", "ai-a5-2"]);
-    const existing = store(first.rows.map((r) => ({ id: r.naturalKey, rank: r.rank, data: r.data })));
-    const p = await planOf(existing, [fixedBad, second, third]);
-    expect(p.issues).toEqual([]);
-    expect(p.rows.map((r) => [r.id, r.action])).toEqual([
-      ["ai-a5", "update"],
-      ["ai-a5-2", "update"],
-      ["ai-a5-3", "create"],
-    ]);
-    expect(p.requiresConfirm).toBe(true);
-  });
-
-  it("leaving a kept first row out: later ids move down, so updates and a retirement", async () => {
-    const first = await parseBytes(await withHeader([fixedBad, second, third]));
-    expect(first.rows.map((r) => r.naturalKey)).toEqual(["ai-a5", "ai-a5-2", "ai-a5-3"]);
-    const existing = store(first.rows.map((r) => ({ id: r.naturalKey, rank: r.rank, data: r.data })));
-    const p = await planOf(existing, [bad, second, third]);
-    expect(p.rows.map((r) => [r.id, r.action])).toEqual([
-      ["ai-a5", "update"],
-      ["ai-a5-2", "update"],
-    ]);
-    expect(p.retirements.map((r) => r.id)).toEqual(["ai-a5-3"]);
-    expect(p.requiresConfirm).toBe(true);
+    expect(parsed.issues).toEqual([]);
+    const existing = stored(items.slice(0, 2).map((i) => ({ id: i.id, rank: i.rank, data: i.data })));
+    for (const [id, item] of existing) existing.set(id, { ...item, version: id === "ai-a1" ? 3 : 1 });
+    const again = plan(parsed, existing);
+    expect(again.issues).toEqual([]);
+    expect(again.counts).toEqual({ created: 0, updated: 0, unchanged: 2, retired: 0 });
   });
 });

@@ -274,6 +274,7 @@ describe("codes and audit actions", () => {
       "store_refund",
       "forum_action",
       "account_media_erasure",
+      "content_purge_module",
     ]);
   });
 });

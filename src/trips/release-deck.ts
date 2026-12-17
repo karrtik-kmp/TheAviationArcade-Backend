@@ -27,7 +27,7 @@ export type ReleaseItemRow = {
   readonly mediaVersion: number;
   readonly photoSha256: string;
   readonly credit: string | null;
-  readonly deal: unknown; // { answer, wrong: [3 strings] }
+  readonly deal: unknown; // { answer, wrong: [3 to 5 strings] }
 };
 
 /** One element of a stored `choice.v1` deck (server-dealt Trips, F6/F10). No URLs: links are minted on read. */
@@ -74,7 +74,7 @@ export function dealReleaseDeck(rows: readonly ReleaseItemRow[], rank: Rank, tri
   const ordered = [...rows].sort((a, b) => a.position - b.position);
   const byId = new Map(ordered.map((r) => [r.itemId, r]));
   const pool: DealItem[] = ordered.map((r) => {
-    const deal = r.deal as { answer: string; wrong: [string, string, string] };
+    const deal = r.deal as { answer: string; wrong: string[] };
     return { id: r.itemId, rank: r.rank as Rank, photoKey: r.photoSha256, answer: deal.answer, wrong: deal.wrong };
   });
   return dealTripWithPolicy("capped-distinct-answer", pool, rank, tripId).map((f) => {

@@ -143,6 +143,7 @@ Per module:
   dropped from the Unity list.
 - **U-4 Military Cards.** One Card per answer: the new Military rows become Cards at the next clipper-cards publish. Publishing
   stays a staff step. New keys get no aircraft tags, and none are drafted.
+- **U-5 Boeing spelling (user, 2026-12-17).** The Identifier importer keeps correcting Josh's "Boing" to "Boeing" (about 11 cells in the 12-17 sheet), an approved correction. Unity's 12-17 importer must apply the same fix so the labels match.
 
 ### Required changes (gate)
 
@@ -242,9 +243,11 @@ Per module:
 4. Effect of the import: every updated Military item makes its preparation stale. No new Military release can be cut until
    staff re-save the preparations; the active release keeps dealing.
 5. Then import Identifier, Airport Spotter, Tail and Runway. Each needs a dry run and a confirm, with the user's sign-off.
+6. **After the Airport Spotter import, staff retire the TXL item (sheet row 267, answer TXL) by hand** and check it in the item list. The `CONTENT_HOLDS` entry (matching the file or the answer `TXL`) is read only by the dev demo seed: an admin import and dealing ignore it, so nothing else keeps that row out of play until Josh answers. A later client sheet that still lists the row will bring it back as an update; retire it again.
 
 ### Client questions (one list, to Unity's `CLIENT_CONTENT_IMPORT.md` via the coordinator)
 
+- Kept counts differ from the plan text: Airport Spotter is 352 (not 351) because rows 110 and 111 both import (U-2); Identifier is 923 (not 921) because rows 589 and 591 keep 4 wrong answers (Incorrect Answer 3 is blank).
 - Is Aircraft Family the Card key (G-FAM / T42-2)? 37 families against 23 cards; CRJ700/900 (Q21).
 - Military: does any row carry a family (C14)? A B-1B photo (Q10)? 41 rows have no photographer.
 - Airport Spotter:
@@ -252,7 +255,7 @@ Per module:
   - row 152, LAX twice;
   - rows 81 and 167 have no photo;
   - confirm rows 110 and 111 are meant to share a photo.
-- Identifier: rows 589 and 591 have 2 wrong answers; rows 373, 380 and 453 repeat an answer.
+- Identifier: rows 589 and 591: Incorrect Answer 2 holds two names run together ("Boeing 787-9 DreamlinerBoeing 787-10 Dreamliner") and Incorrect Answer 3 is blank; rows 373, 380 and 453 repeat an answer.
 - Tail: 14 rows have no photo.
 
 ### Slices (revised)

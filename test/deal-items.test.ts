@@ -9,6 +9,11 @@ describe("rowToDealItem", () => {
     expect(rowToDealItem(row(good))).toEqual({ id: "mil-a1", rank: "captain", photoKey: "MA_1.jpg", answer: "F-16", wrong: ["F-15", "F-18", "F-22"] });
   });
 
+  it("maps 4 and 5 wrong answers, keeping them all in order", () => {
+    expect(rowToDealItem(row({ ...good, wrong: ["a", "b", "c", "d"] }))?.wrong).toEqual(["a", "b", "c", "d"]);
+    expect(rowToDealItem(row({ ...good, wrong: ["a", "b", "c", "d", "e"] }))?.wrong).toEqual(["a", "b", "c", "d", "e"]);
+  });
+
   it("trims the file name and normalises it to NFC", () => {
     const decomposed = "Amélie.jpg"; // e + combining acute
     expect(rowToDealItem(row({ ...good, sourceFile: `  ${decomposed} ` }))?.photoKey).toBe("Amélie.jpg");
@@ -28,7 +33,10 @@ describe("rowToDealItem", () => {
     ["a missing answer", row({ wrong: good.wrong, sourceFile: "a.jpg" })],
     ["a non-array wrong", row({ ...good, wrong: "F-15" })],
     ["wrong with 2 entries", row({ ...good, wrong: ["a", "b"] })],
-    ["wrong with 4 entries", row({ ...good, wrong: ["a", "b", "c", "d"] })],
+    ["wrong with 6 entries", row({ ...good, wrong: ["a", "b", "c", "d", "e", "f"] })],
+    ["a duplicate wrong answer", row({ ...good, wrong: ["a", "b", "a"] })],
+    ["a duplicate wrong answer differing by case and spaces", row({ ...good, wrong: ["a", "b", " A "] })],
+    ["a wrong answer equal to the answer", row({ ...good, wrong: ["a", "b", " f-16 "] })],
     ["a non-string wrong entry", row({ ...good, wrong: ["a", "b", 3] })],
     ["an empty-string wrong entry", row({ ...good, wrong: ["a", "", "c"] })],
     ["a non-string sourceFile", row({ ...good, sourceFile: 7 })],

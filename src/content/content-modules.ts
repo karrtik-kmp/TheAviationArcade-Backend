@@ -5,10 +5,11 @@ import { airportSpotterMapping } from "./modules/airport-spotter.js";
 import { atcMatchMapping, callSignMatchMapping } from "./modules/matching.js";
 import { militaryMapping } from "./modules/military.js";
 import { runwayIdentifierMapping } from "./modules/runway-identifier.js";
+import { tailIdentifierMapping } from "./modules/tail-identifier.js";
 
 /** Modules that can be imported and exported today. Others are 404 until their mapping exists. */
 const MAPPINGS: ReadonlyMap<string, ContentModuleMapping> = new Map(
-  [militaryMapping, airportSpotterMapping, aircraftIdentifierMapping, codeSearchMapping, atcMatchMapping, callSignMatchMapping, runwayIdentifierMapping].map((mapping) => [mapping.module, mapping]),
+  [militaryMapping, airportSpotterMapping, aircraftIdentifierMapping, codeSearchMapping, atcMatchMapping, callSignMatchMapping, runwayIdentifierMapping, tailIdentifierMapping].map((mapping) => [mapping.module, mapping]),
 );
 
 export function contentMappingFor(module: string): ContentModuleMapping | undefined {

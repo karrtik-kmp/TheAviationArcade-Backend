@@ -2,31 +2,45 @@ import type { ContentModuleMapping, ImportIssue, PayloadCheck, ParsedRow, Parsed
 import { SpreadsheetError } from "../xlsx.js";
 import type { Cell, SheetRow } from "../xlsx.js";
 import { isRank } from "../../rules/ranks.js";
+import { MILITARY_PINNED_IDS, pinnedMilitaryId } from "./military-pins.js";
 import { rankDisplayName, rankFromDisplayName } from "../../rules/catalog.js";
 
 /**
- * Military Aircraft Identifier (module id aircraft-identifier-military) from the client's sheet "Military Airplane Identifier v1.xlsx":
- * header on sheet row 3 (found by scanning the first rows), then one question per row. Ids are the Unity
- * ids mil-a<P>, P = the sheet row counted from the first non-blank row under the header (blank, placeholder and left-out
- * rows in the middle use up a number); a new module gets exactly these, later sheets match by file name. Values are stored as written except for trimming surrounding
- * whitespace; typos in file names are kept and only reported as warnings.
+ * Military Aircraft Identifier (module id aircraft-identifier-military) from the client's sheets: the 12-17 "Master Questions" layout
+ * (title rows, header on sheet row 5 from column B: Rank, Correct Answer, Incorrect Answer 1-5, File Name, ..., Original File Name,
+ * Photographer) and the older 11-24 layout (Level, Wrong Answer 1-3, file), found by scanning the first rows. Ids are mil-a<N>: a row
+ * whose Original File Name (or File Name) is in MILITARY_PINNED_IDS keeps the id that file had in the 11-24 sheet; other rows take the
+ * next free number, matched by File Name afterwards. Values are stored as written except for trimming surrounding whitespace; typos in
+ * file names are kept and only reported as warnings.
  */
 
 export const MILITARY_ID = /^mil-a[1-9]\d{0,5}$/;
 
-const REQUIRED_HEADERS = ["level", "correct answer", "wrong answer 1", "wrong answer 2", "wrong answer 3", "file", "photographer"] as const;
+/** Header names per column, canonical (the 12-17 wording) first, then the older aliases. */
+const HEADERS = {
+  rank: ["rank", "level"],
+  answer: ["correct answer"],
+  wrong: [1, 2, 3, 4, 5].map((n) => [`incorrect answer ${n}`, `wrong answer ${n}`]),
+  file: ["file name", "file"],
+  original: ["original file name"],
+  photographer: ["photographer"],
+} as const;
+const MIN_WRONG = 3;
+const MAX_WRONG = 5;
 const HEADER_SCAN_ROWS = 10;
 const IMAGE_FILE = /\.(jpe?g|png)$/i;
 
 export const MILITARY_EXPORT_HEADER = [
   "Id",
   "Version",
-  "Level",
+  "Rank",
   "Correct Answer",
-  "Wrong Answer 1",
-  "Wrong Answer 2",
-  "Wrong Answer 3",
-  "file",
+  "Incorrect Answer 1",
+  "Incorrect Answer 2",
+  "Incorrect Answer 3",
+  "Incorrect Answer 4",
+  "Incorrect Answer 5",
+  "File Name",
   "Photographer",
   "Status",
 ] as const;
@@ -42,18 +56,28 @@ function normalise(value: string): string {
   return value.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
-/** Column index per header name, from the first of the leading rows that has every required header. */
-function findHeader(rows: SheetRow[]): { rowIndex: number; columns: Map<string, number> } {
+type Columns = { map: Map<string, number>; at: (row: SheetRow, names: readonly string[]) => string };
+
+/** The first of the leading rows that has every required header (under either wording). */
+function findHeader(rows: SheetRow[]): { rowIndex: number; columns: Columns } {
   for (let rowIndex = 0; rowIndex < Math.min(rows.length, HEADER_SCAN_ROWS); rowIndex++) {
-    const columns = new Map<string, number>();
+    const map = new Map<string, number>();
     (rows[rowIndex] ?? []).forEach((cell, column) => {
       const name = normalise(text(cell));
-      if (name && !columns.has(name)) columns.set(name, column);
+      if (name && !map.has(name)) map.set(name, column);
     });
-    if (REQUIRED_HEADERS.every((name) => columns.has(name))) return { rowIndex, columns };
+    const has = (names: readonly string[]) => names.some((n) => map.has(n));
+    const required = [HEADERS.rank, HEADERS.answer, ...HEADERS.wrong.slice(0, MIN_WRONG), HEADERS.file, HEADERS.photographer];
+    if (required.every(has)) {
+      const at = (row: SheetRow, names: readonly string[]): string => {
+        const name = names.find((n) => map.has(n));
+        return name === undefined ? "" : text(row[map.get(name) as number]);
+      };
+      return { rowIndex, columns: { map, at } };
+    }
   }
   throw new SpreadsheetError(
-    "Could not find the header row (Level, Correct Answer, Wrong Answer 1-3, file, Photographer) in the first 10 rows.",
+    "Could not find the header row (Rank, Correct Answer, Incorrect Answer 1-3, File Name, Photographer) in the first 10 rows.",
   );
 }
 
@@ -67,9 +91,9 @@ function parseVersion(raw: Cell | undefined): number | undefined | "invalid" {
 const PAYLOAD_KEYS = ["answer", "wrong", "sourceFile", "photographer"] as const;
 
 /**
- * The Military payload rules, shared by the sheet parser and the staff edit endpoint: `{ answer, wrong[3],
- * sourceFile, photographer }`, all strings, no other keys; answer and the three wrong answers present after
- * trimming and all four distinct after normalising. `sourceFile` (the natural key) and `photographer` may be
+ * The Military payload rules, shared by the sheet parser and the staff edit endpoint: `{ answer, wrong[3..5],
+ * sourceFile, photographer }`, all strings, no other keys; answer and every wrong answer present after
+ * trimming and all distinct after normalising. `sourceFile` (the natural key) and `photographer` may be
  * blank here: an import only warns, and the planner enforces a unique non-blank `sourceFile`.
  */
 function validatePayload(input: unknown): PayloadCheck {
@@ -90,14 +114,14 @@ function validatePayload(input: unknown): PayloadCheck {
   const sourceFile = str(record["sourceFile"], "file");
   const photographer = str(record["photographer"], "Photographer");
   let wrong: string[] = ["", "", ""];
-  if (Array.isArray(record["wrong"]) && record["wrong"].length === 3) {
-    wrong = record["wrong"].map((value, i) => str(value, `Wrong Answer ${i + 1}`));
+  if (Array.isArray(record["wrong"]) && record["wrong"].length >= MIN_WRONG && record["wrong"].length <= MAX_WRONG) {
+    wrong = record["wrong"].map((value, i) => str(value, `Incorrect Answer ${i + 1}`));
   } else {
-    problems.push("wrong must be exactly three answers.");
+    problems.push("wrong must be three to five answers.");
   }
   if (answer === "") problems.push("Correct Answer is missing.");
   wrong.forEach((value, i) => {
-    if (value === "") problems.push(`Wrong Answer ${i + 1} is missing.`);
+    if (value === "") problems.push(`Incorrect Answer ${i + 1} is missing.`);
   });
   if (answer !== "" && wrong.every((value) => value !== "")) {
     const options = [answer, ...wrong].map(normalise);
@@ -108,34 +132,28 @@ function validatePayload(input: unknown): PayloadCheck {
 
 function parse(rows: SheetRow[]): ParsedSheet {
   const { rowIndex: headerIndex, columns } = findHeader(rows);
-  const cell = (row: SheetRow, name: string): string => text(row[columns.get(name) ?? -1]);
-  const hasIdColumn = columns.has("id");
-  const hasVersionColumn = columns.has("version");
+  const hasIdColumn = columns.map.has("id");
+  const hasVersionColumn = columns.map.has("version");
   const parsed: ParsedRow[] = [];
   const issues: ImportIssue[] = [];
-  const leftOut: { row: number; position: number }[] = [];
-  // Unity's id number (import_military_content.py): P = sheet row - (first non-blank row after the header - 1). Blank and
-  // Level-only rows in the middle use up a number too. Both delivered sheets have the header on row 3, so P = row - 3.
-  const anchorIndex = rows.findIndex((row, index) => index > headerIndex && row.some((c) => text(c) !== ""));
-  const anchorRow = anchorIndex < 0 ? 0 : anchorIndex + 1;
-  // Without an Id column this is a client sheet: ids are the planner's job (matched by `file`, else the next
-  // free mil-aN; into an empty module mil-a<position>). Placeholder rows (only a Level) are skipped and create nothing,
-  // but they still use up a position number, as in Unity.
-  // A Status column, if present, is never read: it is informational in our export.
+  // Without an Id column this is a client sheet: ids are the planner's job (a pinned row keeps its old id, a row matched by
+  // `File Name` keeps the stored one, the rest take the next free mil-aN). A Status column, if present, is never read.
 
   for (let index = headerIndex + 1; index < rows.length; index++) {
     const row = rows[index] ?? [];
     const sheetRow = index + 1;
-    const level = cell(row, "level");
-    const answer = cell(row, "correct answer");
-    const wrong = [cell(row, "wrong answer 1"), cell(row, "wrong answer 2"), cell(row, "wrong answer 3")];
-    const sourceFile = cell(row, "file");
-    const photographer = cell(row, "photographer");
-    const explicitId = hasIdColumn ? cell(row, "id") : "";
+    const level = columns.at(row, HEADERS.rank);
+    const answer = columns.at(row, HEADERS.answer);
+    const allWrong = HEADERS.wrong.map((names) => columns.at(row, names));
+    const wrong = allWrong.filter((value) => value !== ""); // blanks dropped, order kept
+    const sourceFile = columns.at(row, HEADERS.file);
+    const original = columns.at(row, HEADERS.original);
+    const photographer = columns.at(row, HEADERS.photographer);
+    const explicitId = hasIdColumn ? columns.at(row, ["id"]) : "";
 
-    const hasContent = answer !== "" || wrong.some((value) => value !== "") || sourceFile !== "" || photographer !== "";
+    const hasContent = answer !== "" || wrong.length > 0 || sourceFile !== "" || photographer !== "";
     if (!hasContent) {
-      // Entirely blank rows are ignored; a row with only a Level (or Id) is a placeholder worth mentioning.
+      // Entirely blank rows are ignored; a row with only a Rank (or Id) is a placeholder worth mentioning.
       if (level !== "" || explicitId !== "") {
         issues.push({
           row: sheetRow,
@@ -147,24 +165,31 @@ function parse(rows: SheetRow[]): ParsedSheet {
       continue;
     }
 
-    // A client-sheet row with content but no photo file is left out, as Unity leaves it out before it validates anything.
-    // Its number stays reserved (see `position`). A warning, because the import only blocks on errors and conflicts.
-    const position = hasIdColumn ? undefined : sheetRow - (anchorRow - 1);
-    if (!hasIdColumn && sourceFile === "" && position !== undefined) {
-      // No `id` on the issue: into a module with stored items, P does not name a stored question (file matching decides), and
-      // an id here would read as "mil-a<P> is left out" next to another row's update of that id. The Unity number is in the text.
+    // A client-sheet row with content but no photo file is left out. A warning, because the import only blocks on errors and conflicts.
+    if (!hasIdColumn && sourceFile === "") {
       issues.push({
         row: sheetRow,
         level: "warning",
-        message: `Left out: no photo file. Row ${sheetRow} (\`${answer}\`, Unity number mil-a${position}). Answers: ${[answer, ...wrong].join(" / ")}`,
+        message: `Left out: no photo file. Row ${sheetRow} (\`${answer}\`). Answers: ${[answer, ...wrong].join(" / ")}`,
       });
-      leftOut.push({ row: sheetRow, position });
       continue;
+    }
+    // A client-sheet row with fewer than 3 wrong answers, or an answer repeated within the row, is left out with a warning.
+    if (!hasIdColumn && answer !== "") {
+      const options = [answer, ...wrong].map(normalise);
+      if (wrong.length < MIN_WRONG || new Set(options).size !== options.length) {
+        issues.push({
+          row: sheetRow,
+          level: "warning",
+          message: `Left out: ${wrong.length < MIN_WRONG ? `only ${wrong.length} incorrect answer(s)` : "an answer is repeated in the row"}. Row ${sheetRow} (\`${answer}\`). Answers: ${[answer, ...wrong].join(" / ")}`,
+        });
+        continue;
+      }
     }
 
     const problems: string[] = [];
     const rank = rankFromDisplayName(level);
-    if (!rank) problems.push(level === "" ? "Level is missing." : "Level is not one of Trainee, First Officer, Captain, Check Airman, Chief Pilot.");
+    if (!rank) problems.push(level === "" ? "Rank is missing." : "Rank is not one of Trainee, First Officer, Captain, Check Airman, Chief Pilot.");
     const check = validatePayload({ answer, wrong, sourceFile, photographer });
     problems.push(...check.problems);
 
@@ -177,7 +202,7 @@ function parse(rows: SheetRow[]): ParsedSheet {
 
     let version: number | undefined;
     if (hasVersionColumn) {
-      const result = parseVersion(row[columns.get("version") ?? -1]);
+      const result = parseVersion(columns.map.has("version") ? row[columns.map.get("version") as number] : undefined);
       if (result === "invalid") problems.push("Version must be a whole number of 1 or more.");
       else version = result;
     }
@@ -197,6 +222,7 @@ function parse(rows: SheetRow[]): ParsedSheet {
     }
     if (photographer === "") issues.push({ row: sheetRow, ...(id ? { id } : {}), level: "warning", message: "Photographer is missing." });
 
+    const pinnedId = hasIdColumn ? undefined : ((original && pinnedMilitaryId(original)) || pinnedMilitaryId(sourceFile));
     parsed.push({
       row: sheetRow,
       id,
@@ -204,10 +230,20 @@ function parse(rows: SheetRow[]): ParsedSheet {
       version,
       rank,
       data: check.data,
-      ...(position !== undefined ? { position } : {}),
+      ...(pinnedId ? { pinnedId } : {}),
     });
   }
-  return { kind: hasIdColumn ? "admin_export" : "client_sheet", rows: parsed, issues, ...(leftOut.length > 0 ? { leftOut } : {}) };
+  // The 12-17 layout (header "Rank") carries the 11-24 file names in "Original File Name"; without them no row keeps its mil-aN.
+  if (!hasIdColumn && columns.map.has("rank") && parsed.length > 0 && (!columns.map.has("original file name") || !parsed.some((r) => r.pinnedId))) {
+    issues.push({
+      row: headerIndex + 1,
+      level: "warning",
+      message: !columns.map.has("original file name")
+        ? 'No "Original File Name" column: no row can keep its pinned mil-a<N> id, so every row takes a new number.'
+        : "No row's Original File Name is in the pinned 11-24 table: no row keeps its pinned mil-a<N> id.",
+    });
+  }
+  return { kind: hasIdColumn ? "admin_export" : "client_sheet", rows: parsed, issues };
 }
 
 function exportRows(items: readonly StoredItem[]): (string | number)[][] {
@@ -219,9 +255,7 @@ function exportRows(items: readonly StoredItem[]): (string | number)[][] {
       item.version,
       isRank(item.rank) ? rankDisplayName(item.rank) : item.rank,
       data.answer,
-      data.wrong[0] ?? "",
-      data.wrong[1] ?? "",
-      data.wrong[2] ?? "",
+      ...Array.from({ length: MAX_WRONG }, (_, n) => data.wrong?.[n] ?? ""),
       data.sourceFile,
       data.photographer,
       item.status,
@@ -233,8 +267,9 @@ function exportRows(items: readonly StoredItem[]): (string | number)[][] {
 export const militaryMapping: ContentModuleMapping = {
   module: "aircraft-identifier-military",
   parse,
-  positionalIds: true,
   validatePayload,
+  // Every pinned number plus the retired mil-a7: a number is never reused, even if a later sheet drops the pinned rows.
+  pinnedIds: [...new Set([...Object.values(MILITARY_PINNED_IDS), "mil-a7"])],
   naturalKey: (data) => String((data as { sourceFile?: unknown } | null)?.sourceFile ?? "").trim().normalize("NFC"),
   formatId: (n) => {
     const id = `mil-a${n}`;

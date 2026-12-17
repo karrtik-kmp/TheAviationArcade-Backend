@@ -103,7 +103,7 @@ stated; no change to public or player routes. `contracts:write` regenerated, nev
   pair; blank file name skipped; `ASSUMPTION:` `XXXXX` is no photo name; shared photo name across codes is an error; "Check Pilot" →
   `check-airman` with a warning; bad code, repeated option (answer among the wrong codes), missing name, `names` keys not the four codes,
   markup in a name, a short row are errors; the **real 11-04 sheet** (copied verbatim to
-  `test/fixtures/runway-identifier-2026-11-04.xlsx`): 120 rows, 0 errors, and the exact counts of "Check Pilot" and skip warnings.
+  `test/fixtures/runway-identifier-2026-11-04.xlsx`, deleted in the 12-17 wave: replaced by the 12-17 layout (docs/plans/snapshot-2026-12-17-import.md)): 120 rows, 0 errors, and the exact counts of "Check Pilot" and skip warnings.
 - Unit `test/airport-names.test.ts`: the pinned file loads; `sourceSnapshot` equals the Unity commit constant; header fields; a few known
   codes (e.g. ABE, LAX); the generator's pure part on a small fake CSV (selection rule, quoted commas, sorted output) and the sha256
   refusal. Build check: the JSON is in `dist/content/airports/`. A missing or corrupt file fails at start.

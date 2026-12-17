@@ -5,47 +5,51 @@ import { isRank } from "../../rules/ranks.js";
 import { rankDisplayName, rankFromDisplayName } from "../../rules/catalog.js";
 
 /**
- * Aircraft Identifier (commercial; module `identifier`) from the client's sheet "Airplane Identifier v1.xlsx" of
- * 2026-09-28: header on sheet row 3 (found by scanning the first rows), then one photo question per row. Extra columns
- * (folder, H/V, Resolution) are ignored; there is no photographer column, so the payload is `{ answer, wrong[3],
- * sourceFile }` and the credit lives on the photo (as for Airport Spotter).
+ * Aircraft Identifier (commercial; module `identifier`) from the client's "Airplane Identifier - Master Questions.xlsx"
+ * (Josh's 2026-12-17 snapshot): header on sheet row 5 from column B (found by scanning the first rows), then one photo question
+ * per row: Rank, Correct Answer, Incorrect Answer 1-5, Category, File Name, ..., Aircraft Family, Body Type, Engine Count. Other
+ * columns (Image Status, Original File Name, Source, Photographer, links) are ignored. The older names stay as aliases
+ * (Level, Wrong Answer N, file) so test fixtures and older admin exports still read.
  *
- * IDS COME FROM THE SHEET (`keyIsId`), exactly as Unity's `Tools/ContentImport/import_client_content.py` makes them: the
- * id is the corrected file's stem (`ai-a11.jpg` -> `ai-a11`), and the k-th KEPT row on the same photo gets `-k` for k >= 2
- * (`ai-a11-2`). They are not a dense sequence (the client's rows 11 and 18 are left out, see below).
+ * The payload is `{ answer, wrong[3..5], sourceFile, family, bodyType, engineCount: int|null, category }`; blank wrong answers are
+ * dropped and the server draws 3 at deal time. A blank family, body type or category is "", a blank engine count is null.
  *
- * CORRECTIONS: only Unity's two logged fix kinds, each a warning "Corrected on import: ..." (client sheets only; an
- * admin export, our own file, is taken as written):
- * - `\bBoing\b` -> `Boeing` in the four answer labels;
- * - a file name `<stem>/<jpg|jpeg|png>` (or `\`) -> `<stem>.<ext lower-case>`.
- * Order per row, as Unity: file fix, label fixes, leave-out check, then `validatePayload`.
+ * IDS ARE THE PLANNER'S: `ai-a<N>`, N = the 1-based count of kept rows in sheet order into an empty module. The natural key is
+ * File Name (folded) + rank, and several rows may share one (`repeatedKeys`): they pair with stored items in order. A staff rank
+ * edit changes the key, so the next client sheet retires that item and creates a new id.
  *
- * LEFT OUT (as Unity's `validation_problem`; ASSUMPTION: the backend reports what Unity reports instead of refusing the
- * whole file, so the two import the same 31 questions): a row with an empty answer cell, the correct answer repeated as
- * a wrong one (case-insensitive), or two equal wrong answers. Each is a warning "Left out: ..." and takes no id. A row
- * Unity keeps but `validatePayload` refuses (e.g. a difference only in inner whitespace) is an error, never dropped.
- * The photo-in-delivery check of Unity's predicate does not exist here: the backend holds no photo folder.
+ * CORRECTIONS (client sheets only; an admin export is taken as written), each a warning "Corrected on import: ...":
+ * `\bBoing\b` -> `Boeing` in the answer labels; a file name `<stem>/<jpg|jpeg|png>` -> `<stem>.<ext lower-case>`.
+ *
+ * LEFT OUT, each a warning "Left out: ..." (a row Unity would also refuse): no photo file, an empty answer, fewer than 3 wrong
+ * answers, a wrong answer that repeats within the row or equals the correct answer (case-insensitive).
  */
 
-/** `ai-a<N>`, optionally `-<k>` for the k-th question on the same photo (k = 2..999). */
-export const IDENTIFIER_ID = /^ai-a([1-9]\d{0,5})(?:-(?:[2-9]|[1-9]\d{1,2}))?$/;
+/** `ai-a<N>`. */
+export const IDENTIFIER_ID = /^ai-a[1-9]\d{0,5}$/;
 
-const REQUIRED_HEADERS = ["level", "correct answer", "wrong answer 1", "wrong answer 2", "wrong answer 3", "file"] as const;
 const HEADER_SCAN_ROWS = 10;
 const IMAGE_FILE = /\.(jpe?g|png)$/i;
 const BOING = /\bBoing\b/;
 const BOING_ALL = /\bBoing\b/g;
 const SLASH_EXTENSION = /^(.+)[/\\](jpe?g|png)$/i;
+const MAX_WRONG = 5;
 
 export const IDENTIFIER_EXPORT_HEADER = [
   "Id",
   "Version",
-  "Level",
+  "Rank",
   "Correct Answer",
-  "Wrong Answer 1",
-  "Wrong Answer 2",
-  "Wrong Answer 3",
-  "file",
+  "Incorrect Answer 1",
+  "Incorrect Answer 2",
+  "Incorrect Answer 3",
+  "Incorrect Answer 4",
+  "Incorrect Answer 5",
+  "File Name",
+  "Aircraft Family",
+  "Body Type",
+  "Engine Count",
+  "Category",
   "Status",
 ] as const;
 
@@ -60,21 +64,44 @@ function normalise(value: string): string {
   return value.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
-/** Python's str.casefold() for the text that occurs here: lower-casing plus the German sharp s. */
-function casefold(value: string): string {
-  return value.toLowerCase().replace(/ß/g, "ss");
+/** Trimmed, NFC, case-insensitive: how `matchPhoto` (and content-holds) compare a file name. */
+const foldFile = (value: string): string => value.normalize("NFC").trim().toLowerCase();
+
+/** The natural key of one question: its photo and its rank ("" without a photo, which the planner refuses). */
+const keyOf = (sourceFile: string, rank: string): string => (foldFile(sourceFile) === "" ? "" : `${foldFile(sourceFile)}\u0000${rank}`);
+
+type Columns = Map<string, number>;
+
+/** Index of the first header present under any of the names, or -1. */
+const columnOf = (columns: Columns, ...names: string[]): number => {
+  for (const name of names) {
+    const index = columns.get(name);
+    if (index !== undefined) return index;
+  }
+  return -1;
+};
+
+const wrongNames = (n: number): string[] => [`incorrect answer ${n}`, `wrong answer ${n}`];
+
+function hasRequired(columns: Columns): boolean {
+  return (
+    columnOf(columns, "rank", "level") >= 0 &&
+    columnOf(columns, "correct answer") >= 0 &&
+    [1, 2, 3].every((n) => columnOf(columns, ...wrongNames(n)) >= 0) &&
+    columnOf(columns, "file name", "file") >= 0
+  );
 }
 
-function findHeader(rows: SheetRow[]): { rowIndex: number; columns: Map<string, number> } {
+function findHeader(rows: SheetRow[]): { rowIndex: number; columns: Columns } {
   for (let rowIndex = 0; rowIndex < Math.min(rows.length, HEADER_SCAN_ROWS); rowIndex++) {
-    const columns = new Map<string, number>();
+    const columns: Columns = new Map();
     (rows[rowIndex] ?? []).forEach((cell, column) => {
       const name = normalise(text(cell));
       if (name && !columns.has(name)) columns.set(name, column);
     });
-    if (REQUIRED_HEADERS.every((name) => columns.has(name))) return { rowIndex, columns };
+    if (hasRequired(columns)) return { rowIndex, columns };
   }
-  throw new SpreadsheetError("Could not find the header row (Level, Correct Answer, Wrong Answer 1-3, file) in the first 10 rows.");
+  throw new SpreadsheetError("Could not find the header row (Rank, Correct Answer, Incorrect Answer 1-3, File Name) in the first 10 rows.");
 }
 
 function parseVersion(raw: Cell | undefined): number | undefined | "invalid" {
@@ -84,18 +111,19 @@ function parseVersion(raw: Cell | undefined): number | undefined | "invalid" {
   return Number(value);
 }
 
-const PAYLOAD_KEYS = ["answer", "wrong", "sourceFile"] as const;
+const PAYLOAD_KEYS = ["answer", "wrong", "sourceFile", "family", "bodyType", "engineCount", "category"] as const;
 
 /**
- * The Identifier payload rules, shared by the sheet parser and the staff edit endpoint: `{ answer, wrong[3], sourceFile }`,
- * all strings, no other keys; answer and the three wrong answers present after trimming and all four distinct after
- * normalising (trim, collapse whitespace, lower-case). `sourceFile` may be blank here: an import only warns.
+ * The Identifier payload rules, shared by the sheet parser and the staff edit endpoint: `{ answer, wrong[3..5], sourceFile,
+ * family, bodyType, engineCount, category }`, no other keys; the answer and every wrong answer present after trimming and all
+ * distinct after normalising (trim, collapse whitespace, lower-case). `sourceFile` may be blank here: an import only warns.
+ * A missing family, body type, engine count or category (a legacy stored item) reads as "" / null, so it stays valid.
  */
 function validatePayload(input: unknown): PayloadCheck {
   const problems: string[] = [];
-  const empty = { answer: "", wrong: ["", "", ""], sourceFile: "" };
+  const empty = { answer: "", wrong: ["", "", ""], sourceFile: "", family: "", bodyType: "", engineCount: null, category: "" };
   if (input === null || typeof input !== "object" || Array.isArray(input)) {
-    return { data: empty, problems: ["The payload must be an object { answer, wrong, sourceFile }."] };
+    return { data: empty, problems: ["The payload must be an object { answer, wrong, sourceFile, family, bodyType, engineCount, category }."] };
   }
   const record = input as Record<string, unknown>;
   const extra = Object.keys(record).filter((key) => !(PAYLOAD_KEYS as readonly string[]).includes(key));
@@ -105,61 +133,67 @@ function validatePayload(input: unknown): PayloadCheck {
     problems.push(`${label} must be text.`);
     return "";
   };
+  const optional = (key: string, label: string): string => (record[key] === undefined ? "" : str(record[key], label));
   const answer = str(record["answer"], "Correct Answer");
-  const sourceFile = str(record["sourceFile"], "file");
-  let wrong: string[] = ["", "", ""];
-  if (Array.isArray(record["wrong"]) && record["wrong"].length === 3) {
-    wrong = record["wrong"].map((value, i) => str(value, `Wrong Answer ${i + 1}`));
+  const sourceFile = str(record["sourceFile"], "File Name");
+  const family = optional("family", "Aircraft Family");
+  const bodyType = optional("bodyType", "Body Type");
+  const category = optional("category", "Category");
+  const rawCount = record["engineCount"] ?? null;
+  let engineCount: number | null = null;
+  if (rawCount !== null) {
+    if (typeof rawCount === "number" && Number.isSafeInteger(rawCount) && rawCount >= 0) engineCount = rawCount;
+    else problems.push("Engine Count must be a whole number or blank.");
+  }
+  let wrong: string[] = [];
+  if (Array.isArray(record["wrong"]) && record["wrong"].length >= 3 && record["wrong"].length <= MAX_WRONG) {
+    wrong = record["wrong"].map((value, i) => str(value, `Incorrect Answer ${i + 1}`));
   } else {
-    problems.push("wrong must be exactly three answers.");
+    problems.push("wrong must be 3 to 5 answers.");
   }
   if (answer === "") problems.push("Correct Answer is missing.");
   wrong.forEach((value, i) => {
-    if (value === "") problems.push(`Wrong Answer ${i + 1} is missing.`);
+    if (value === "") problems.push(`Incorrect Answer ${i + 1} is missing.`);
   });
-  if (answer !== "" && wrong.every((value) => value !== "")) {
+  if (answer !== "" && wrong.length > 0 && wrong.every((value) => value !== "")) {
     const options = [answer, ...wrong].map(normalise);
     if (new Set(options).size !== options.length) problems.push("The correct and wrong answers must all be different.");
   }
-  return { data: { answer, wrong, sourceFile }, problems };
+  return { data: { answer, wrong: wrong.length > 0 ? wrong : empty.wrong, sourceFile, family, bodyType, engineCount, category }, problems };
 }
 
-/** Unity's `validation_problem` without the photo check: why the question cannot be dealt, or undefined. */
-function leaveOutReason(answer: string, wrong: readonly string[]): string | undefined {
-  if (!answer || wrong.some((label) => !label)) return "an answer cell is empty";
-  const folded = wrong.map(casefold);
-  if (folded.includes(casefold(answer))) return `the correct answer \`${answer}\` is also listed as a wrong answer`;
+/** Why the question cannot be dealt, or undefined. Same comparison as `validatePayload`, so a kept row never fails it. */
+function leaveOutReason(answer: string, wrong: readonly string[], sourceFile: string): string | undefined {
+  if (sourceFile === "") return "no photo file";
+  if (!answer) return "an answer cell is empty";
+  if (wrong.length < 3) return `only ${wrong.length} wrong answer${wrong.length === 1 ? "" : "s"}, at least 3 are needed`;
+  const folded = wrong.map(normalise);
+  if (folded.includes(normalise(answer))) return `the correct answer \`${answer}\` is also listed as a wrong answer`;
   if (new Set(folded).size < folded.length) return "two wrong answers are the same, so the player would see duplicate choices";
   return undefined;
 }
 
-/** The file name without its last extension, as Python's Path(name).stem. */
-function stemOf(file: string): string {
-  const dot = file.lastIndexOf(".");
-  return dot > 0 ? file.slice(0, dot) : file;
-}
-
 function parse(rows: SheetRow[]): ParsedSheet {
   const { rowIndex: headerIndex, columns } = findHeader(rows);
-  const cell = (row: SheetRow, name: string): string => text(row[columns.get(name) ?? -1]);
+  const at = (row: SheetRow, ...names: string[]): Cell | undefined => row[columnOf(columns, ...names)];
+  const cell = (row: SheetRow, ...names: string[]): string => text(at(row, ...names));
   const hasIdColumn = columns.has("id");
   const hasVersionColumn = columns.has("version");
   const parsed: ParsedRow[] = [];
   const issues: ImportIssue[] = [];
-  const usesPerStem = new Map<string, number>();
 
   for (let index = headerIndex + 1; index < rows.length; index++) {
     const row = rows[index] ?? [];
     const sheetRow = index + 1;
-    const level = cell(row, "level");
+    const level = cell(row, "rank", "level");
     let answer = cell(row, "correct answer");
-    let wrong = [cell(row, "wrong answer 1"), cell(row, "wrong answer 2"), cell(row, "wrong answer 3")];
-    let sourceFile = cell(row, "file");
+    let wrong = Array.from({ length: MAX_WRONG }, (_, i) => cell(row, ...wrongNames(i + 1))).filter((value) => value !== "");
+    let sourceFile = cell(row, "file name", "file");
     const explicitId = hasIdColumn ? cell(row, "id") : "";
 
-    // Unity skips a row with neither an answer nor a file; one with a Level or other cells only is worth a mention.
+    // A row with neither an answer nor a file is skipped; one with a Rank or other cells only is worth a mention.
     if (answer === "" && sourceFile === "") {
-      if (level !== "" || explicitId !== "" || wrong.some((value) => value !== "")) {
+      if (level !== "" || explicitId !== "" || wrong.length > 0) {
         issues.push({
           row: sheetRow,
           ...(explicitId ? { id: explicitId } : {}),
@@ -186,16 +220,15 @@ function parse(rows: SheetRow[]): ParsedSheet {
         return label.replace(BOING_ALL, "Boeing");
       };
       answer = fixLabel(answer, "Correct Answer");
-      wrong = wrong.map((label, i) => fixLabel(label, `Wrong Answer ${i + 1}`));
-      // 3. Unity's leave-out check, before any validation
-      const reason = leaveOutReason(answer, wrong);
+      wrong = wrong.map((label, i) => fixLabel(label, `Incorrect Answer ${i + 1}`));
+      // 3. the leave-out check, before any validation
+      const reason = leaveOutReason(answer, wrong, sourceFile);
       if (reason !== undefined) {
-        // Unity logs the fixes it made to a row it then leaves out, so they stay visible here too.
         for (const message of warnings) issues.push({ row: sheetRow, level: "warning", message });
         issues.push({
           row: sheetRow,
           level: "warning",
-          message: `Left out: ${reason}. Row ${sheetRow} (\`${stemOf(sourceFile)}\`). Answers: ${answer} / ${wrong.join(" / ")}`,
+          message: `Left out: ${reason}. Row ${sheetRow} (\`${sourceFile}\`). Answers: ${[answer, ...wrong].join(" / ")}`,
         });
         continue;
       }
@@ -203,32 +236,35 @@ function parse(rows: SheetRow[]): ParsedSheet {
 
     const problems: string[] = [];
     const rank = rankFromDisplayName(level);
-    if (!rank) problems.push(level === "" ? "Level is missing." : "Level is not one of Trainee, First Officer, Captain, Check Airman, Chief Pilot.");
-    const check = validatePayload({ answer, wrong, sourceFile });
+    if (!rank) problems.push(level === "" ? "Rank is missing." : "Rank is not one of Trainee, First Officer, Captain, Check Airman, Chief Pilot.");
+
+    const rawCount = cell(row, "engine count");
+    let engineCount: number | null = null;
+    if (rawCount !== "") {
+      if (/^\d{1,3}$/.test(rawCount)) engineCount = Number(rawCount);
+      else problems.push("Engine Count must be a whole number or blank.");
+    }
+    const check = validatePayload({
+      answer,
+      wrong,
+      sourceFile,
+      family: cell(row, "aircraft family"),
+      bodyType: cell(row, "body type"),
+      engineCount,
+      category: cell(row, "category"),
+    });
     problems.push(...check.problems);
 
     let id: string | undefined;
     if (hasIdColumn) {
       id = explicitId;
       if (id === "") problems.push("Id is required when the sheet has an Id column.");
-      else if (!IDENTIFIER_ID.test(id)) problems.push("Id must look like ai-a12 or ai-a12-2.");
-    } else {
-      const stem = stemOf(sourceFile);
-      const uses = (usesPerStem.get(stem) ?? 0) + 1;
-      usesPerStem.set(stem, uses);
-      id = uses === 1 ? stem : `${stem}-${uses}`;
-      if (!IDENTIFIER_ID.test(id)) {
-        problems.push(
-          sourceFile === ""
-            ? "File name is empty; the file name gives the question its id (ai-a12.jpg)."
-            : `The file name "${sourceFile}" does not give a valid id (ai-a12.jpg, a second question on the photo becomes ai-a12-2).`,
-        );
-      }
+      else if (!IDENTIFIER_ID.test(id)) problems.push("Id must look like ai-a12.");
     }
 
     let version: number | undefined;
     if (hasVersionColumn) {
-      const result = parseVersion(row[columns.get("version") ?? -1]);
+      const result = parseVersion(at(row, "version"));
       if (result === "invalid") problems.push("Version must be a whole number of 1 or more.");
       else version = result;
     }
@@ -238,31 +274,36 @@ function parse(rows: SheetRow[]): ParsedSheet {
       continue;
     }
 
-    for (const message of warnings) issues.push({ row: sheetRow, id, level: "warning", message });
+    for (const message of warnings) issues.push({ row: sheetRow, ...(id ? { id } : {}), level: "warning", message });
     const kept = String(check.data["sourceFile"]);
     if (!IMAGE_FILE.test(kept)) {
-      issues.push({ row: sheetRow, id, level: "warning", message: kept === "" ? "File name is empty." : "File name has no .jpg/.jpeg/.png extension." });
+      issues.push({ row: sheetRow, ...(id ? { id } : {}), level: "warning", message: kept === "" ? "File name is empty." : "File name has no .jpg/.jpeg/.png extension." });
     }
 
-    // keyIsId: the natural key IS the id. A client sheet leaves `id` to the planner; an admin export carries it.
-    parsed.push({ row: sheetRow, id: hasIdColumn ? id : undefined, naturalKey: id, version, rank, data: check.data });
+    parsed.push({ row: sheetRow, id, naturalKey: keyOf(kept, rank), version, rank, data: check.data });
   }
   return { kind: hasIdColumn ? "admin_export" : "client_sheet", rows: parsed, issues };
 }
 
+/** Tolerant of items stored in an older shape (no family, body type, engine count or category). */
 function exportRows(items: readonly StoredItem[]): (string | number)[][] {
   const out: (string | number)[][] = [[...IDENTIFIER_EXPORT_HEADER]];
+  const str = (value: unknown): string => (typeof value === "string" ? value : "");
   for (const item of items) {
-    const data = item.data as { answer: string; wrong: string[]; sourceFile: string };
+    const data = (item.data ?? {}) as Record<string, unknown>;
+    const wrong = Array.isArray(data["wrong"]) ? data["wrong"].map(str) : [];
+    const count = data["engineCount"];
     out.push([
       item.id,
       item.version,
       isRank(item.rank) ? rankDisplayName(item.rank) : item.rank,
-      data.answer,
-      data.wrong[0] ?? "",
-      data.wrong[1] ?? "",
-      data.wrong[2] ?? "",
-      data.sourceFile,
+      str(data["answer"]),
+      ...Array.from({ length: MAX_WRONG }, (_, i) => wrong[i] ?? ""),
+      str(data["sourceFile"]),
+      str(data["family"]),
+      str(data["bodyType"]),
+      typeof count === "number" ? count : "",
+      str(data["category"]),
       item.status,
     ]);
   }
@@ -273,17 +314,12 @@ export const aircraftIdentifierMapping: ContentModuleMapping = {
   module: "identifier",
   parse,
   validatePayload,
-  keyIsId: true,
-  // Display only (the planner matches by id): the photo the question is on.
-  naturalKey: (data) => String((data as { sourceFile?: unknown } | null)?.sourceFile ?? "").trim().normalize("NFC"),
+  repeatedKeys: true,
+  naturalKey: (data, rank) => keyOf(String((data as { sourceFile?: unknown } | null)?.sourceFile ?? ""), rank),
   formatId: (n) => {
     const id = `ai-a${n}`;
     return Number.isSafeInteger(n) && IDENTIFIER_ID.test(id) ? id : undefined;
   },
-  // ai-a11 and ai-a11-2 both give 11: the number is the photo's, the suffix is the k-th question on it.
-  idNumber: (id) => {
-    const match = IDENTIFIER_ID.exec(id);
-    return match ? Number(match[1]) : undefined;
-  },
+  idNumber: (id) => (IDENTIFIER_ID.test(id) ? Number(id.slice("ai-a".length)) : undefined),
   exportRows,
 };

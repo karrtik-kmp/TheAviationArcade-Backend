@@ -32,8 +32,12 @@ export type DealItem = {
   readonly rank: Rank;
   readonly photoKey: string;
   readonly answer: string;
-  readonly wrong: readonly [string, string, string];
+  /** 3 to 5 wrong answers; the dealer shuffles all of them and takes the first 3. */
+  readonly wrong: readonly string[];
 };
+
+export const MIN_WRONG_ANSWERS = 3;
+export const MAX_WRONG_ANSWERS = 5;
 
 /** One dealt Flight: the item and its four labelled options (slots A-D). */
 export type DealtFlight = {
@@ -45,8 +49,8 @@ export type DealtFlight = {
 };
 
 /**
- * Which rule each Module is dealt by. A Module with no entry is NOT dealt by the server: Tail has no rank, and ATC,
- * Call Sign and Code Search generate boards. ASSUMPTION: `dealTrip` and `tripCoverage` throw `DealNotSupportedError`
+ * Which rule each Module is dealt by. A Module with no entry is NOT dealt by the server: Tail has ranks now but its
+ * dealing policy is a later decision, and ATC, Call Sign and Code Search generate boards. ASSUMPTION: `dealTrip` and `tripCoverage` throw `DealNotSupportedError`
  * for them rather than guess a rule.
  */
 export const DEAL_POLICY: Partial<Readonly<Record<ModuleId, DealPolicy>>> = {
@@ -272,7 +276,9 @@ export function dealablePool(pool: readonly DealItem[]): DealItem[] {
 function dealDeck(policy: DealPolicy, pool: readonly DealItem[], rank: Rank, seed: string): { flights: DealtFlight[]; constraintHeld: boolean } {
   const random = new DeckRandom(fnv1a(seed));
   for (const item of pool) {
-    if (item.wrong.length !== 3) throw new Error(`Item "${item.id}" must have exactly 3 wrong answers.`);
+    if (item.wrong.length < MIN_WRONG_ANSWERS || item.wrong.length > MAX_WRONG_ANSWERS) {
+      throw new Error(`Item "${item.id}" must have ${MIN_WRONG_ANSWERS} to ${MAX_WRONG_ANSWERS} wrong answers.`);
+    }
   }
   const { deck, constraintHeld } = pick(pool, rank, random, PICK_CONFIG[policy]);
 
@@ -282,7 +288,7 @@ function dealDeck(policy: DealPolicy, pool: readonly DealItem[], rank: Rank, see
   const seen = new Set<string>();
   const flights = deck.map((item, i): DealtFlight => {
     const distractors = [...item.wrong];
-    random.shuffle(distractors);
+    random.shuffle(distractors); // all N, then the first 3 are used
     const answer = answerSlots[i] as 0 | 1 | 2 | 3;
     const choices: string[] = [];
     for (let slot = 0, next = 0; slot < SLOTS; slot++) choices.push(slot === answer ? item.answer : (distractors[next++] as string));
@@ -295,9 +301,9 @@ function dealDeck(policy: DealPolicy, pool: readonly DealItem[], rank: Rank, see
 
 /**
  * The Trip for a policy: pick (see `pick`), the final shuffle, `answerSlots[i] = i % 4` shuffled, then per Flight the
- * three wrong answers shuffled and the answer put in its slot. RNG consumption order: the two pick shuffles, the final
+ * wrong answers (3 to 5) shuffled, the first three kept, and the answer put in its slot. RNG consumption order: the two pick shuffles, the final
  * shuffle, the answer slots, then one distractor shuffle per Flight; the last three run over the 10 Flights. The pool is
- * dealt as given (a blank photo key behaves as in Unity; see `dealablePool`). Throws unless every item has exactly three
+ * dealt as given (a blank photo key behaves as in Unity; see `dealablePool`). Throws unless every item has 3 to 5
  * wrong answers. A Trip is always 10 Flights (questions repeat when the own rank and below hold fewer than 10 different
  * ones); an empty own-and-lower pool deals no Flights.
  */

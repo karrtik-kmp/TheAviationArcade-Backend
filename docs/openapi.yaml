@@ -1,10 +1,35 @@
 openapi: 3.1.0
 info:
   title: Airplane Games backend API
-  version: 0.66.0
+  version: 0.67.0
   description: |
     Contract for the Unity client. The code is the source of truth; `test/openapi.e2e.test.ts` fails when
     this file and the code drift (routes, error codes, enums, sample responses).
+
+    **Changelog 0.67.0 (Josh's 2026-12-17 client snapshot: new import layouts, Tail Identifier, 3 of 3-5 wrong answers; migration 0053; docs/plans/snapshot-2026-12-17-import.md).**
+    - **Client layouts (header names; the old names stay as aliases, so older admin exports and fixtures still read; an old Runway layout answers 400 "header not found").**
+      Identifier, Military, Airport Spotter and Tail: header row found in the first 10 rows, from column B (title rows above). Identifier and Military: `Rank`, `Correct Answer`,
+      `Incorrect Answer 1-5`, `File Name` (Military also `Original File Name`, `Photographer`; Identifier also `Aircraft Family`, `Body Type`, `Engine Count`, `Category`).
+      Airport Spotter: `Rank`, `Correct Airport Code`, `Incorrect Airport Code 1-3`, `File Name` (the name columns are not read; names stay the OurAirports pin's).
+      Tail: `Rank`, `Correct Answer`, `Incorrect Answer 1-3`, `File Name`, `Photographer`. Runway: header on row 1, `Rank`, `Correct Answer Airport Code/Name`, `Wrong Answer #1-#4 Airport Code/Name`, `File Name`.
+      A client sheet never has an `Id` header; our own export always does (that is how the two are told apart). Rows without a photo are skipped with a warning.
+    - **Payloads (`ContentItem.data`).** Identifier `{ answer, wrong[3..5], sourceFile, family, bodyType, engineCount: integer|null, category }` (blank wrong answers dropped; `engineCount`: a number (or numeric text) is read as an integer, a blank as `null`, anything else is a row error; fewer than 3 or a repeat leaves the row out with a warning);
+      Military `{ answer, wrong[3..5], sourceFile, photographer }`; Runway `{ answer, wrong[4], sourceFile, names }` (`names` keyed by the five codes, `state` and `size` are gone);
+      Airport Spotter unchanged; Tail Identifier new `{ answer, wrong[3], sourceFile, photographer }`. Items stored in an older shape stay readable and can still change rank. A legacy Runway item stored with 3 wrong answers exports a blank `Wrong 4`, and re-importing that export is refused until the item is re-imported from the client sheet.
+    - **Export columns** (`exportContent`): Identifier `Id, Version, Rank, Correct Answer, Incorrect Answer 1-5, File Name, Aircraft Family, Body Type, Engine Count, Category, Status`; Military the same up to `File Name`, then `Photographer, Status`;
+      Airport Spotter `Id, Version, LEVEL, Correct Airport, Wrong Airport 1-3, File name, Status`; Tail `Id, Version, Rank, Correct Answer, Incorrect Answer 1-3, File Name, Photographer, Status`;
+      Runway `Id, Version, Airport Name, Code, File name, Wrong 1-4, Wrong Name 1-4, Level, Status`. Blank cells are dropped and order is kept on re-import. `Media Id` is appended as before.
+    - **Tail Identifier** (`tail-identifier`): import, export, items, edit, retire, restore and media link now answer 200 (they were 404). Ids `ti-a<N>`, key = File Name. It is still not dealt (no deal policy, `trip-coverage` stays 404).
+    - **The dealer draws 3 of 3-5 wrong answers.** A deal item may carry 3 to 5 distinct wrong answers; the server shuffles all of them and takes the first 3, so every Flight still has 4 options and a replay returns the same options.
+      `dealer.v2` keeps its name: a consumer must accept N > 3 (a `wide-wrong` pool is added to the fixture; existing cases are byte-identical).
+    - **Client-sheet planner.** Rows that share a natural key pair with stored items of that key in order (sheet order against id number): Identifier (key File Name + rank) and Airport Spotter (File Name + rank + correct code);
+      surplus rows create, surplus stored items retire. Identifier ids are `ai-a<N>` in sheet order into an empty module (no `-k` suffix). Military ids are pinned: a row whose Original File Name is in the 11-24 table keeps its `mil-a<N>`
+      (`mil-a1..a33`, `mil-a7` retired; the C-17 is `mil-a5`), new rows take `mil-a34` upward; a number is never reused. The Identifier key includes the rank, so a staff rank edit makes the next client sheet retire that item and create a new id.
+      A match that changes `answer` raises a warning (the Card key stays frozen).
+    - **Military ids are reserved:** `mil-a1`…`mil-a33` (including the retired `mil-a7`) are never handed to a new row, even if a later sheet drops the pinned rows or its Original File Name column (a 12-17 sheet without pinned rows answers a warning).
+    - **Held rows (U-3):** Airport Spotter row 267 (TXL) imports, but the hold that keeps it out of play is read only by the dev demo seed; after the import, staff retire that item by hand.
+    - **A whole-item save** (`PATCH` with `data`) whose `data` equals the stored data is no longer re-validated, so items in an older shape can still change rank.
+    - **New audit action `content_purge_module`** (`AuditEvent.action`): the operator command `content:purge-module` (dry run by default, `--confirm`) permanently deletes the items of one module that nothing references; one audit row lists the ids.
 
     **Changelog 0.66.0 (NFR-07: a photographer's photos on account deletion; migration 0052; docs/plans/account-deletion-photographer-data.md, Plan B).**
     - **`DELETE /v1/me`** now also erases the caller's private photo-submission data (full name, Instagram handle and display consent,
@@ -3434,7 +3459,7 @@ paths:
         Admin only. The body is the raw `.xlsx` (Content-Type
         `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, at most 5 MB; also bounded when
         unpacked). The first worksheet is read. Only modules with a mapping can be imported (today
-        `aircraft-identifier-military`, `airport-spotter`, `identifier`, `code-search`, `atc-match`, `call-sign-match` and `runway-identifier`); any other module is 404 `not_found`.
+        `aircraft-identifier-military`, `airport-spotter`, `identifier`, `tail-identifier`, `code-search`, `atc-match`, `call-sign-match` and `runway-identifier`); any other module is 404 `not_found`.
 
         `atc-match` and `call-sign-match` (the client's matching masters; one item = one 5-pair round; at most 7,000 rows): ids come from the sheet. The `Level Rank`
         must agree with `Level`; the id prefix is checked at import only, so a later rank edit may leave an id whose prefix names another rank.
@@ -3446,39 +3471,35 @@ paths:
         target placements, no code appearing twice) and against its rank's rung (grid side, target count, city clues, directions); a row
         that fails is a row error.
 
-        `identifier` (commercial Aircraft Identifier; sheet "Airplane Identifier v1.xlsx", columns Level, Correct Answer,
-        Wrong Answer 1-3, file; other columns are ignored, there is no photographer column): payload
-        `{ answer, wrong[3], sourceFile }`. **Ids come from the sheet**, not from a sequence: the id is the corrected `file`
-        value's stem (`ai-a11.jpg` is `ai-a11`) and the k-th kept row on the same photo is `ai-a11-<k>` (k from 2); a client
-        sheet is matched to stored items by this id, and a new row is created under it (a stem that is not `ai-a<N>` is a row
-        error). A client sheet reproduces Unity's import: only its two fixes are applied (`Boing` becomes `Boeing` in the answer
-        labels; a file name `ai-a23/jpg` becomes `ai-a23.jpg`), each reported as a `warnings` entry starting `Corrected on import:`;
-        and the rows Unity leaves out (an empty answer cell, the correct answer repeated as a wrong one, or two equal wrong
-        answers, ignoring case) are skipped, each reported as a warning starting `Left out:`, and take no id. A row kept but
-        refused by the payload rules is a row error. Because later `-k` ids follow the kept rows in sheet order, fixing an
-        earlier left-out row on a shared photo renumbers them: the next import shows that as updates and retirements to confirm.
-        An admin export (with an `Id` column) is taken as written and may add any id of the right shape.
+        `identifier` (commercial Aircraft Identifier; client sheet "Airplane Identifier - Master Questions", header `Rank, Correct Answer, Incorrect Answer 1-5, Category, File Name, ...,
+        Aircraft Family, Body Type, Engine Count`; the old names `Level`, `Wrong Answer N`, `file` are aliases; other columns are ignored): payload
+        `{ answer, wrong[3..5], sourceFile, family, bodyType, engineCount, category }` (blank wrong answers dropped; blank text is `""`, `engineCount`: a number (or numeric text) is read as an integer, a blank as `null`, anything else is a row error).
+        **Ids are the planner's**: `ai-a<N>`, N = the 1-based count of kept rows in sheet order into an empty module; later sheets match by File Name + rank, and rows sharing both pair with stored
+        items in order (one photo may serve several questions). A client sheet applies two fixes (`Boing` becomes `Boeing` in the answer labels; a file name `<stem>/jpg` becomes `<stem>.jpg`), each a
+        `warnings` entry starting `Corrected on import:`; rows Unity leaves out (no photo, an empty answer, fewer than 3 wrong answers, a wrong answer repeated or equal to the correct one, ignoring case)
+        are skipped with a warning starting `Left out:` and take no id. A staff rank edit changes the key, so the next client sheet retires that item and creates a new id. An admin export (with an `Id`
+        column) is taken as written and may add any id of the right shape.
 
-        `airport-spotter` (sheet "Airport Spotter v1.xlsx", columns LEVEL, Correct Airport, Wrong Airport 1-3, File
-        name): items are `apt-a<N>` in sheet order, natural key = the `File name` value, payload
-        `{ answer, wrong[3], sourceFile }` (3-letter IATA codes, upper-cased, all four distinct; no airport names and
-        no photographer are stored). A client sheet import applies a fixed table of seven named corrections
-        (rows 9, 17, 21, 24, 32, 40, 44 of the v1 sheet; user ruling 2026-11-03) and reports each as a `warnings`
-        entry naming the original and corrected value; a correction fires only while the row still holds that
-        original value. Anything else wrong is a row error. The sheet as delivered embeds photos (13 MB) and is
-        over the upload cap: re-save it without the pictures first.
+        `tail-identifier` (client sheet "Tail Identifier - Master Questions", header `Rank, Correct Answer, Incorrect Answer 1-3, File Name, ..., Photographer`): payload
+        `{ answer, wrong[3], sourceFile, photographer }`, ids `ti-a<N>` in sheet order, key = File Name. Rows without a photo are skipped with a warning. Not dealt to players yet.
+
+        `airport-spotter` (client sheet "Airport Spotter - Master Questions", header `Rank, Correct Airport Code, Correct Airport Name, Incorrect Airport Code 1-3, Incorrect Airport Name 1-3, File Name`;
+        the old names `LEVEL`, `Correct Airport`, `Wrong Airport N` are aliases): items are `apt-a<N>` in sheet order, payload `{ answer, wrong[3], sourceFile }` (3-letter IATA codes, upper-cased,
+        all four distinct; the name columns are not read and no photographer is stored). The key is File Name + rank + correct code; rows sharing it pair with stored items in order (rows 110 and 111 of
+        the 12-17 sheet share a photo). A row without a photo, or one that repeats an airport code, is left out with a warning; a code missing from the OurAirports pin (TXL) imports with a warning.
+        The 2026-11-03 correction table is gone: the 12-17 sheet is the only client layout.
+
+        `aircraft-identifier-military`: header `Rank, Correct Answer, Incorrect Answer 1-5, File Name, ..., Original File Name, Photographer` (the 11-24 layout `Level, Wrong Answer 1-3, file` still
+        reads). Payload `{ answer, wrong[3..5], sourceFile, photographer }`. Ids are pinned: a row whose Original File Name is in the 11-24 table keeps its `mil-a<N>`; other rows take the next free
+        number (`mil-a34` upward in an empty module).
 
         Two kinds of file. A **client sheet** has no `Id` column (the client's own spreadsheet) and is
-        authoritative: each row is matched to a stored item by its natural key (Military: the trimmed `file`
-        value, exact match); unmatched rows are created with the next free id (`mil-a<highest + 1>`, in sheet
-        order; into an empty module that is row order, and for Military Unity's row number, below); a matched row whose rank or data
+        authoritative: each row is matched to a stored item by its natural key (the trimmed File Name, exact match;
+        Identifier and Airport Spotter add the rank, see above); unmatched rows are created with the next free id (highest + 1, in sheet
+        order, a number is never reused; a Military row with a pinned id takes it); a matched row whose rank or data
         differ is updated (version + 1, source `client_sheet`); stored items the file no longer lists are
         retired (status `retired`, version + 1); a retired item listed again comes back as `approved`. A missing or
-        repeated `file` value is a row error, into an empty module too (never guessed), with one exception: a
-        Military client-sheet row with answers but no `file` is left out with a `warning` naming its Unity number
-        (no `id`). Into an empty module Military rows are created as `mil-a<P>`, Unity's row number (P = the sheet row
-        counted from the first non-blank row under the header; blank, placeholder and left-out rows use up a number),
-        so a left-out row's number stays unused. An **admin
+        repeated file name is a row error, into an empty module too (never guessed; Identifier and Airport Spotter allow a repeated key, see above). An **admin
         export** has an `Id` column (our export, edited): the id is the identity; without a `Version` a new
         id is created, identical content is unchanged and different content is a conflict; with a `Version`
         the id must exist at exactly that version, then it is updated (version + 1, source `admin`) or
@@ -3506,15 +3527,14 @@ paths:
         **Runway Identifier** (`runway-identifier`, built 0.62.0, T56, rulings 2026-12-15).
 
         **Layout.** Two kinds of file. The **admin export** is recognised by its FIRST row: cell A exactly `Id` and a `Version` or `Airport Name` cell; its named columns are
-        `Id, Version, Airport Name, Code, State, Size, File name, Wrong 1, Wrong 2, Wrong 3, Wrong Name 1, Wrong Name 2, Wrong Name 3, Level, Status`. Any other sheet is the
-        **client layout, read by position with no header row**: A airport name, B airport code, C state, D size ("Smaller Regional", "Secondary (Medium Hub)", "Major (Large Hub)"),
-        E photo file name, F-H wrong codes 1-3, I-K wrong names 1-3, L level. A first row with no 3-letter code in B and the word "code" or "level" in any cell is taken as a header
-        and skipped with a warning. A sheet with no row of at least 12 cells is a file error (400); a shorter row is padded with blanks and fails the payload checks as a row error.
+        `Id, Version, Airport Name, Code, File name, Wrong 1, Wrong 2, Wrong 3, Wrong 4, Wrong Name 1, Wrong Name 2, Wrong Name 3, Wrong Name 4, Level, Status`. The **client layout** (0.67.0,
+        "Runway_Identifier_Satellite_Master") has its header on row 1, read by name: `Rank`, `Correct Answer Airport Code`, `Correct Answer Airport Name`, `Wrong Answer #1-#4 Airport Code` and
+        `Airport Name` (interleaved), `File Name`. The old positional layout answers 400 "header not found".
 
-        **Item.** Ids `rwy-a<N>` in sheet order (assigned like `apt-a<N>`); natural key = the airport code (column B, trimmed, upper-cased). Payload
-        `{ answer, wrong[3], sourceFile, names, state, size }`: `answer` and `wrong` are 3-letter codes A-Z, upper-cased, all four distinct; `names` maps each of exactly those four codes to a
-        name of 1 to 200 characters (plain text, one line, no markup or control characters); `state` is 0 to 40 and `size` 0 to 60 characters of text, kept as written (client content, no enum);
-        `sourceFile` is stored as written with no extension check (the sheets give names without one; the media link joins on the name). Runway `data` is client content and not staff-editable, as
+        **Item.** Ids `rwy-a<N>` in sheet order (assigned like `apt-a<N>`); natural key = the airport code (trimmed, upper-cased). Payload
+        `{ answer, wrong[4], sourceFile, names }`: `answer` and `wrong` are 3-letter codes A-Z, upper-cased, all five distinct; `names` maps each of exactly those five codes to a
+        name of 1 to 200 characters (plain text, one line, no markup or control characters; order `[answer, ...wrong]`); `state` and `size` no longer exist (an older item keeps them until it is re-imported).
+        `sourceFile` is stored as written with no extension check (the media link joins on the name). Runway `data` is client content and not staff-editable, as
         for the other client modules: a `PATCH` whose `data` differs from the stored payload is 422 `client_answer_not_editable` (rank, retire, restore and the media link work).
 
         **Rulings.** (1) Rows with the same code and equal trimmed cells collapse into the first with a warning on each later row ("same as row N, collapsed"); rows with the same code that
@@ -3523,8 +3543,8 @@ paths:
         (3) Two kept rows with different codes and the same `sourceFile` are row errors. (4) Level "Check Pilot" maps to Check Airman with a warning on each such kept row (a skipped row carries only its skip warning); any other unknown level
         is a row error. (5) ASSUMPTION: a trimmed file name made only of the letter X (any case, such as `XXXXX`) is the sheets' placeholder and counts as no photo name.
 
-        **Not covered.** `POST /v1/admin/content/runway-identifier/trip-coverage` stays 404 `not_found` (no deal policy; Q-U11). Runway items are not dealt to players. The delivered 11-04 sheet
-        gives 421 rows and 120 items, with 301 skip warnings and 26 "Check Pilot" warnings. No migration.
+        **Not covered.** `POST /v1/admin/content/runway-identifier/trip-coverage` stays 404 `not_found` (no deal policy; Q-U11). Runway items are not dealt to players. The 12-17 sheet
+        gives 500 kept rows. ASSUMPTION: code and name are drawn as a pair once Runway is dealt.
       parameters:
         - $ref: "#/components/parameters/ContentModule"
         - name: dryRun
@@ -3959,8 +3979,9 @@ paths:
       operationId: exportContent
       summary: Export content as a spreadsheet
       description: |
-        Admin only. An `.xlsx` with columns `Id, Version, Level, Correct Answer, Wrong Answer 1, Wrong Answer 2,
-        Wrong Answer 3, file, Photographer, Status, Media Id` (Airport Spotter has its own answer columns; Identifier has no Photographer column; Level in the client wording), natural id order, retired
+        Admin only. An `.xlsx` whose columns follow the module (0.67.0; the client's wording: Rank, Incorrect Answer N, File Name): Identifier `Id, Version, Rank, Correct Answer, Incorrect Answer 1-5, File Name, Aircraft Family,
+        Body Type, Engine Count, Category, Status`; Military `Id, Version, Rank, Correct Answer, Incorrect Answer 1-5, File Name, Photographer, Status`; Tail the same with `Incorrect Answer 1-3`;
+        Airport Spotter `Id, Version, LEVEL, Correct Airport, Wrong Airport 1-3, File name, Status`; Runway `Id, Version, Airport Name, Code, File name, Wrong 1-4, Wrong Name 1-4, Level, Status`; each followed by `Media Id`. Natural id order, retired
         items included (`Status` is `approved` or `retired`). Edit it and import it again: the `Version`
         column makes the import an edit of exactly that version. The `Status` and `Media Id` columns (the last is the
         linked image, `med-<n>`, or blank) are informational and are ignored on import; an export never retires anything.
@@ -8284,7 +8305,7 @@ components:
       name: module
       in: path
       required: true
-      description: "A module ID. Only modules with an import mapping are served (today `aircraft-identifier-military`, `airport-spotter`, `identifier`, `code-search`, `atc-match`, `call-sign-match` and `runway-identifier`, see `importContent`); others are 404."
+      description: "A module ID. Only modules with an import mapping are served (today `aircraft-identifier-military`, `airport-spotter`, `identifier`, `tail-identifier`, `code-search`, `atc-match`, `call-sign-match` and `runway-identifier`, see `importContent`); others are 404."
       schema: { $ref: "#/components/schemas/ModuleId" }
 
     ReleaseNumber:
@@ -9215,7 +9236,7 @@ components:
         action:
           type: string
           description: One of the audit actions; the list is pinned to `ADMIN_AUDIT_ACTIONS` by a test.
-          enum: [content_import, content_publish, content_edit, content_retire, content_restore, role_request, role_approve, role_reject, role_grant, role_revoke, role_block, role_unblock, role_email_edit, media_upload, media_version, media_edit, media_publish, media_withdraw, content_media_link, media_rights, media_import, store_product_create, store_product_edit, store_product_retire, store_product_restore, editorial_create, editorial_save, content_prepare, release_create, release_activate, release_restore, media_review, role_self_activate, refresh_reuse, marketplace_import, marketplace_edit, rank_grant, pass_grant, store_refund, forum_action, account_media_erasure]
+          enum: [content_import, content_publish, content_edit, content_retire, content_restore, role_request, role_approve, role_reject, role_grant, role_revoke, role_block, role_unblock, role_email_edit, media_upload, media_version, media_edit, media_publish, media_withdraw, content_media_link, media_rights, media_import, store_product_create, store_product_edit, store_product_retire, store_product_restore, editorial_create, editorial_save, content_prepare, release_create, release_activate, release_restore, media_review, role_self_activate, refresh_reuse, marketplace_import, marketplace_edit, rank_grant, pass_grant, store_refund, forum_action, account_media_erasure, content_purge_module]
         actor: { type: string, description: "The stored actor string as-is: `firebase:<project>:<uid>`, `operator:<os user>`, `system:signup`, `system:self-serve-0031` or `system:admin-refresh` (the Admin's refresh store, action `refresh_reuse`, entity = the principal, detail `{ familyId }`), `system:media_erasure` (0.66.0, the held-photo sweep). Never an email or a name." }
         detail:
           type: object
@@ -9423,7 +9444,7 @@ components:
         version: { type: integer, minimum: 1, description: Bumped by every edit. }
         data:
           type: object
-          description: Module payload. Military Aircraft Identifier is `{ answer, wrong[3], sourceFile, photographer }`; Airport Spotter is `{ answer, wrong[3], sourceFile }` (IATA codes); Identifier is `{ answer, wrong[3], sourceFile }` (free text, four distinct answers). Runway Identifier is `{ answer, wrong[3], sourceFile, names, state, size }` (IATA codes; `names` maps each of the four codes to the client's airport name).
+          description: Module payload. Military Aircraft Identifier is `{ answer, wrong[3..5], sourceFile, photographer }`; Airport Spotter is `{ answer, wrong[3], sourceFile }` (IATA codes); Identifier is `{ answer, wrong[3..5], sourceFile, family, bodyType, engineCount, category }` (free text, distinct answers; `engineCount` an integer or null); Tail Identifier is `{ answer, wrong[3], sourceFile, photographer }`. Runway Identifier is `{ answer, wrong[4], sourceFile, names }` (IATA codes; `names` maps each of the five codes to the client's airport name).
         updatedAt: { type: string, format: date-time }
     PrepStage:
       type: string
@@ -9610,7 +9631,7 @@ components:
         rank: { $ref: "#/components/schemas/Rank" }
         data:
           type: object
-          description: The whole module payload, accepted only when equal to the stored one (any change is 422 `client_answer_not_editable`). Military is `{ answer, wrong[3], sourceFile, photographer }`; Airport Spotter and Identifier are `{ answer, wrong[3], sourceFile }`; Code Search is `{ letters, targets }`; Runway Identifier is `{ answer, wrong[3], sourceFile, names, state, size }`.
+          description: The whole module payload, accepted only when equal to the stored one (any change is 422 `client_answer_not_editable`; an equal one is not re-validated). Military is `{ answer, wrong[3..5], sourceFile, photographer }`; Airport Spotter is `{ answer, wrong[3], sourceFile }`; Identifier is `{ answer, wrong[3..5], sourceFile, family, bodyType, engineCount, category }`; Tail is `{ answer, wrong[3], sourceFile, photographer }`; Code Search is `{ letters, targets }`; Runway Identifier is `{ answer, wrong[4], sourceFile, names }`.
     ContentItemVersionRequest:
       type: object
       additionalProperties: false

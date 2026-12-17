@@ -6,13 +6,15 @@ import type { Rank } from "../../rules/ranks.js";
 import { rankDisplayName, rankFromDisplayName } from "../../rules/catalog.js";
 
 /**
- * Runway Identifier (T56, docs/plans/runway-importer-airport-names.md). The client's US sheets have NO header row; the columns are
- * by position: A airport name, B code, C state, D size, E photo file name, F-H wrong codes, I-K wrong names, L level. Our own admin
- * export is recognised by its first row (cell A exactly "Id" plus a "Version" or "Airport Name" cell) and read by column name.
+ * Runway Identifier (T56; Josh's 2026-12-17 "Runway_Identifier_Satellite_Master.xlsx"). The client sheet has a header on row 1, read
+ * by name: Rank | Correct Answer Airport Code | Correct Answer Airport Name | Wrong Answer #1..#4 Airport Code / Airport Name
+ * (interleaved) | File Name. Our own admin export (first cell "Id" plus a "Version" cell) is read by its own column names.
  *
- * Payload `{ answer, wrong[3], sourceFile, names, state, size }`; the natural key is the answer's airport code; ids `rwy-a<N>`.
+ * Payload `{ answer, wrong[4], sourceFile, names }` (names keyed by code: the answer and the four wrong ones); the natural key is the
+ * answer's airport code; ids `rwy-a<N>` (the planner assigns them, the file name is not the key).
  * Rulings 2026-12-15: exact duplicate rows collapse, differing duplicates are all errors, photo-less rows are skipped,
  * "Check Pilot" is Check Airman (warned). ASSUMPTION: a file name made only of X is the sheets' placeholder (no photo name).
+ * ASSUMPTION: code and name are drawn as a pair once Runway is dealt (the answer's name always travels with its code).
  */
 
 export const RUNWAY_IDENTIFIER_ID = /^rwy-a[1-9]\d{0,5}$/;
@@ -22,24 +24,23 @@ export const RUNWAY_EXPORT_HEADER = [
   "Version",
   "Airport Name",
   "Code",
-  "State",
-  "Size",
   "File name",
   "Wrong 1",
   "Wrong 2",
   "Wrong 3",
+  "Wrong 4",
   "Wrong Name 1",
   "Wrong Name 2",
   "Wrong Name 3",
+  "Wrong Name 4",
   "Level",
   "Status",
 ] as const;
 
 const IATA = /^[A-Z]{3}$/;
-const CLIENT_COLUMNS = 12;
+const WRONG = 4;
+const nums = [1, 2, 3, 4] as const;
 const NAME_MAX = 200;
-const STATE_MAX = 40;
-const SIZE_MAX = 60;
 const PLACEHOLDER_FILE = /^X+$/i;
 // Same plain-text rule as the Marketplace import (src/marketplace/bookshop-import.ts): no markup, no control characters.
 const MARKUP = /<\s*[a-z/!?]/i;
@@ -63,14 +64,14 @@ function parseVersion(raw: Cell | undefined): number | undefined | "invalid" {
   return Number(value);
 }
 
-const PAYLOAD_KEYS = ["answer", "wrong", "sourceFile", "names", "state", "size"] as const;
+const PAYLOAD_KEYS = ["answer", "wrong", "sourceFile", "names"] as const;
 
 /** The ONE payload validator (sheet parser and staff edit route). See the file comment for the shape. */
 function validatePayload(input: unknown): PayloadCheck {
   const problems: string[] = [];
-  const empty = { answer: "", wrong: ["", "", ""], sourceFile: "", names: {}, state: "", size: "" };
+  const empty = { answer: "", wrong: ["", "", "", ""], sourceFile: "", names: {} };
   if (input === null || typeof input !== "object" || Array.isArray(input)) {
-    return { data: empty, problems: ["The payload must be an object { answer, wrong, sourceFile, names, state, size }."] };
+    return { data: empty, problems: ["The payload must be an object { answer, wrong, sourceFile, names }."] };
   }
   const record = input as Record<string, unknown>;
   const extra = Object.keys(record).filter((key) => !(PAYLOAD_KEYS as readonly string[]).includes(key));
@@ -86,35 +87,27 @@ function validatePayload(input: unknown): PayloadCheck {
     else if (!IATA.test(upper)) problems.push(`${label} must be a 3-letter airport code (got "${upper.slice(0, 20)}").`);
     return upper;
   };
-  const limited = (value: unknown, label: string, max: number): string => {
-    const out = str(value, label);
-    if (out.length > max) problems.push(`${label} is longer than ${max} characters.`);
-    return out;
-  };
 
   const answer = code(record["answer"], "Code");
   const sourceFile = str(record["sourceFile"], "File name");
   if (sourceFile === "") problems.push("File name is missing.");
   else if (sourceFile.length > NAME_MAX) problems.push(`File name is longer than ${NAME_MAX} characters.`);
   else if (MARKUP.test(sourceFile) || CONTROL.test(sourceFile) || /[\n\t]/.test(sourceFile)) problems.push("File name must be one line of plain text.");
-  let wrong: string[] = ["", "", ""];
-  if (Array.isArray(record["wrong"]) && record["wrong"].length === 3) {
+  let wrong: string[] = ["", "", "", ""];
+  if (Array.isArray(record["wrong"]) && record["wrong"].length === WRONG) {
     wrong = record["wrong"].map((value, i) => code(value, `Wrong code ${i + 1}`));
   } else {
-    problems.push("wrong must be exactly three airport codes.");
+    problems.push("wrong must be exactly four airport codes.");
   }
   const options = [answer, ...wrong];
   const codesOk = options.every((value) => IATA.test(value));
   const distinct = new Set(options).size === options.length;
   if (codesOk && !distinct) problems.push("The correct and wrong airports must all be different.");
 
-  const state = limited(record["state"], "State", STATE_MAX);
-  const size = limited(record["size"], "Size", SIZE_MAX);
-
   const names: Record<string, string> = {};
   const rawNames = record["names"];
   if (rawNames === null || typeof rawNames !== "object" || Array.isArray(rawNames)) {
-    problems.push("names must be an object mapping each of the four codes to its airport name.");
+    problems.push("names must be an object mapping each of the five codes to its airport name.");
   } else {
     const entries = Object.entries(rawNames as Record<string, unknown>);
     for (const [key, value] of entries) {
@@ -129,10 +122,10 @@ function validatePayload(input: unknown): PayloadCheck {
     }
     if (codesOk && distinct) {
       const keys = Object.keys(names).sort();
-      if (entries.length !== 4 || keys.join() !== [...options].sort().join()) problems.push("names must have exactly the four codes (the correct and the three wrong ones).");
+      if (entries.length !== WRONG + 1 || keys.join() !== [...options].sort().join()) problems.push("names must have exactly the five codes (the correct and the four wrong ones).");
     }
   }
-  return { data: { answer, wrong, sourceFile, names, state, size }, problems };
+  return { data: { answer, wrong, sourceFile, names }, problems };
 }
 
 /** One sheet row, by field, before checks. */
@@ -142,13 +135,11 @@ type Entry = {
   version: Cell | undefined;
   name: string;
   code: string;
-  state: string;
-  size: string;
   file: string;
   wrong: string[];
   wrongNames: string[];
   level: string;
-  /** All 12 trimmed client cells, compared for the exact-duplicate rule. */
+  /** All trimmed cells, compared for the exact-duplicate rule. */
   cells: string[];
 };
 
@@ -157,51 +148,62 @@ function isAdminExport(first: SheetRow | undefined): boolean {
   return first.some((cell) => ["version", "airport name"].includes(normalise(text(cell))));
 }
 
-function clientEntries(rows: SheetRow[], issues: ImportIssue[]): Entry[] {
-  if (!rows.some((row) => row.length >= CLIENT_COLUMNS)) {
-    throw new SpreadsheetError("Could not read the Runway Identifier sheet: no row has the 12 columns (A airport name ... L level).");
-  }
-  let start = 0;
-  const first = rows[0] ?? [];
-  // Column L must say "level" too: a real first row with a typo'd code stays a row and reports its error.
-  if (!IATA.test(text(first[1]).toUpperCase()) && /level/i.test(text(first[11])) && first.some((cell, i) => i !== 11 && /code/i.test(text(cell)))) {
-    issues.push({ row: 1, level: "warning", message: "The first row looks like a header (no airport code in column B); skipped." });
-    start = 1;
-  }
-  const out: Entry[] = [];
-  for (let index = start; index < rows.length; index++) {
-    const raw = rows[index] ?? [];
-    const c = Array.from({ length: CLIENT_COLUMNS }, (_, i) => text(raw[i]));
-    if (c.every((cell) => cell === "")) continue;
-    out.push({ row: index + 1, id: "", version: undefined, name: c[0] ?? "", code: c[1] ?? "", state: c[2] ?? "", size: c[3] ?? "", file: c[4] ?? "", wrong: c.slice(5, 8), wrongNames: c.slice(8, 11), level: c[11] ?? "", cells: c });
-  }
-  return out;
-}
-
-function exportEntries(rows: SheetRow[]): Entry[] {
+/** Column index by normalised header; the first of the aliases that is present wins. */
+function columnReader(rows: SheetRow[], what: string, required: readonly (readonly string[])[]): (raw: SheetRow, names: readonly string[]) => string {
   const columns = new Map<string, number>();
   (rows[0] ?? []).forEach((cell, column) => {
     const name = normalise(text(cell));
     if (name && !columns.has(name)) columns.set(name, column);
   });
-  const missing = RUNWAY_EXPORT_HEADER.filter((name) => name !== "Status" && !columns.has(normalise(name)));
-  if (missing.length > 0) throw new SpreadsheetError(`The export is missing column(s): ${missing.join(", ")}.`);
+  const missing = required.filter((aliases) => !aliases.some((alias) => columns.has(normalise(alias)))).map((aliases) => aliases[0]);
+  if (missing.length > 0) throw new SpreadsheetError(`Could not read the ${what}: missing column(s) ${missing.join(", ")}.`);
+  return (raw, names) => {
+    const found = names.find((name) => columns.has(normalise(name)));
+    return found === undefined ? "" : text(raw[columns.get(normalise(found)) as number]);
+  };
+}
+
+const LEVEL = ["Level", "Rank"] as const;
+
+function clientEntries(rows: SheetRow[]): Entry[] {
+  const wrongCode = (n: number) => `Wrong Answer #${n} Airport Code`;
+  const wrongName = (n: number) => `Wrong Answer #${n} Airport Name`;
+  const read = columnReader(rows, "Runway Identifier sheet (header on row 1)", [
+    ["Rank"], ["Correct Answer Airport Code"], ["Correct Answer Airport Name"], ["File Name"],
+    ...nums.flatMap((n) => [[wrongCode(n)], [wrongName(n)]]),
+  ]);
   const out: Entry[] = [];
   for (let index = 1; index < rows.length; index++) {
     const raw = rows[index] ?? [];
-    const cell = (name: string): string => text(raw[columns.get(normalise(name)) ?? -1]);
+    if (raw.every((cell) => text(cell) === "")) continue;
+    const wrong = nums.map((n) => read(raw, [wrongCode(n)]));
+    const wrongNames = nums.map((n) => read(raw, [wrongName(n)]));
+    const name = read(raw, ["Correct Answer Airport Name"]);
+    const code = read(raw, ["Correct Answer Airport Code"]);
+    const file = read(raw, ["File Name"]);
+    const level = read(raw, ["Rank"]);
+    out.push({ row: index + 1, id: "", version: undefined, name, code, file, wrong, wrongNames, level, cells: [level, code, name, file, ...wrong, ...wrongNames] });
+  }
+  return out;
+}
+
+function exportEntries(rows: SheetRow[]): Entry[] {
+  const versionColumn = (rows[0] ?? []).findIndex((cell) => normalise(text(cell)) === "version");
+  const read = columnReader(rows, "export", [...RUNWAY_EXPORT_HEADER.filter((n) => n !== "Status" && n !== "Level").map((n): readonly string[] => [n]), LEVEL]);
+  const out: Entry[] = [];
+  for (let index = 1; index < rows.length; index++) {
+    const raw = rows[index] ?? [];
+    const cell = (name: string): string => read(raw, [name]);
     const entry: Entry = {
       row: index + 1,
       id: cell("Id"),
-      version: raw[columns.get("version") ?? -1],
+      version: raw[versionColumn],
       name: cell("Airport Name"),
       code: cell("Code"),
-      state: cell("State"),
-      size: cell("Size"),
       file: cell("File name"),
-      wrong: [cell("Wrong 1"), cell("Wrong 2"), cell("Wrong 3")],
-      wrongNames: [cell("Wrong Name 1"), cell("Wrong Name 2"), cell("Wrong Name 3")],
-      level: cell("Level"),
+      wrong: nums.map((n) => cell(`Wrong ${n}`)),
+      wrongNames: nums.map((n) => cell(`Wrong Name ${n}`)),
+      level: read(raw, LEVEL),
       cells: [],
     };
     if (entry.id === "" && entry.code === "" && entry.file === "" && entry.level === "") continue;
@@ -213,7 +215,7 @@ function exportEntries(rows: SheetRow[]): Entry[] {
 function parse(rows: SheetRow[]): ParsedSheet {
   const admin = isAdminExport(rows[0]);
   const issues: ImportIssue[] = [];
-  let entries = admin ? exportEntries(rows) : clientEntries(rows, issues);
+  let entries = admin ? exportEntries(rows) : clientEntries(rows);
   const at = (e: Entry) => ({ row: e.row, ...(e.id ? { id: e.id } : {}) });
   const failed = new Set<number>();
   const error = (e: Entry, message: string) => {
@@ -259,7 +261,7 @@ function parse(rows: SheetRow[]): ParsedSheet {
     const wrong = e.wrong.map((value) => value.toUpperCase());
     const names: Record<string, string> = { [answer]: e.name };
     wrong.forEach((value, i) => (names[value] = e.wrongNames[i] ?? ""));
-    const check = validatePayload({ answer: e.code, wrong: e.wrong, sourceFile: e.file, names, state: e.state, size: e.size });
+    const check = validatePayload({ answer: e.code, wrong: e.wrong, sourceFile: e.file, names });
     problems.push(...check.problems);
     let id: string | undefined;
     if (admin) {
@@ -303,18 +305,18 @@ function parse(rows: SheetRow[]): ParsedSheet {
 function exportRows(items: readonly StoredItem[]): (string | number)[][] {
   const out: (string | number)[][] = [[...RUNWAY_EXPORT_HEADER]];
   for (const item of items) {
-    const data = item.data as { answer: string; wrong: string[]; sourceFile: string; names: Record<string, string>; state: string; size: string };
-    const wrong = [0, 1, 2].map((i) => data.wrong[i] ?? "");
+    // Old stored shapes (wrong[3], state, size) export too: missing wrong answers are blank, state and size are not exported.
+    const data = item.data as { answer: string; wrong?: string[]; sourceFile: string; names?: Record<string, string> };
+    const names = data.names ?? {};
+    const wrong = nums.map((_, i) => data.wrong?.[i] ?? "");
     out.push([
       item.id,
       item.version,
-      data.names[data.answer] ?? "",
+      names[data.answer] ?? "",
       data.answer,
-      data.state,
-      data.size,
       data.sourceFile,
       ...wrong,
-      ...wrong.map((code) => data.names[code] ?? ""),
+      ...wrong.map((code) => names[code] ?? ""),
       isRank(item.rank) ? rankDisplayName(item.rank) : item.rank,
       item.status,
     ]);

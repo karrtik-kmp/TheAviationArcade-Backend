@@ -28,16 +28,17 @@ export type ParsedRow = {
   rank: Rank;
   /** The module payload stored in content_items.data. */
   data: Record<string, unknown>;
-  /** Military client sheet only: Unity's id number P for this row (sheet row minus the row above the first question). */
-  position?: number;
+  /**
+   * Client sheet only: the id this row must have (Military: the id its file already had). An unmatched row takes the stored item of
+   * that id or is created under it; a key match whose id differs is a row error. Never with `keyIsId`. An admin export ignores it.
+   */
+  pinnedId?: string;
 };
 
 export type ParsedSheet = {
   kind: SheetKind;
   rows: ParsedRow[];
   issues: ImportIssue[];
-  /** Military client sheet only: rows left out for want of a photo file, with the id number each keeps reserved. */
-  leftOut?: { row: number; position: number }[];
 };
 
 export type ItemStatus = "approved" | "retired";
@@ -65,10 +66,12 @@ export interface ContentModuleMapping {
    */
   validatePayload(data: unknown): PayloadCheck;
   /**
-   * Natural key of a stored payload; equals ParsedRow.naturalKey for the same question. With `keyIsId` it is display only:
-   * the planner never calls it, and it differs from ParsedRow.naturalKey (which is then the row's id).
+   * Natural key of a stored payload and its rank; equals ParsedRow.naturalKey for the same question. A module whose key includes
+   * the rank joins the parts with `\u0000` (a staff rank edit then changes the key: the next client sheet retires the item and
+   * creates a new id). Modules whose key ignores the rank just ignore the argument. With `keyIsId` it is display only:
+   * the planner never calls it for matching, and it differs from ParsedRow.naturalKey (which is then the row's id).
    */
-  naturalKey(data: unknown): string;
+  naturalKey(data: unknown, rank: Rank): string;
   /**
    * The module's ids come from the sheet, not from a sequence. The parser puts each client-sheet row's id in
    * `ParsedRow.naturalKey` (unique, non-blank); the planner matches a stored item by its id (not by its payload) and a created
@@ -78,11 +81,15 @@ export interface ContentModuleMapping {
    */
   readonly keyIsId?: true;
   /**
-   * Military only (never with `keyIsId`; the planner refuses both). Into an EMPTY module a client sheet's rows are created under
-   * formatId(`ParsedRow.position`), Unity's number for the row, so a left-out row leaves its number unused (mil-a7 in the 11-24
-   * sheet). With stored items, planning is the usual natural-key matching and `position` is ignored.
+   * Opt-in: several client-sheet rows may share one natural key (one photo, several questions). Rows of a key are paired with the
+   * stored items of that key in order (sheet order against id number); surplus rows create, surplus stored items retire.
+   * Unset = a repeated key is a row error.
+   * shortcut: if the client deletes the first of two same-key rows, the second row updates the first's item; upgrade if staff
+   * edits start to depend on the id.
    */
-  readonly positionalIds?: true;
+  readonly repeatedKeys?: true;
+  /** Every id this module reserves through `ParsedRow.pinnedId`, so new ids are always numbered above them. */
+  readonly pinnedIds?: readonly string[];
   /**
    * Optional rank-aware check of one stored item (Code Search: the id prefix names the rank, and the board fits the rung's
    * grid). Returns the problems, empty when fine. The sheet parser runs the same rules itself; `ContentItemEditService.edit`

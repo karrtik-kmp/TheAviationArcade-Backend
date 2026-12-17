@@ -22,10 +22,12 @@ import { RANKS, type Rank } from "./ranks.js";
  *                   `BOS` distractor in row 21 is Unity's), NOT approved client content.
  *  - synthetic: `thin-trainee`, `duplicate-answers`, `duplicate-photos`, `too-small`, `short-pool`, `airport-strict-repeat`,
  *    `airport-precedence`, `all-higher`, `empty-pool`, and `airport-step-relax` (dealt under `capped-per-airport` only). Invented only to exercise dealer rules (never content a player sees).
- * Never edit the frozen pools by hand: re-freeze when the client delivers new rows.
+ *  - `wide-wrong`   synthetic, items with 3, 4 and 5 wrong answers, dealt under all three policies.
+ * `military-v2` and `identifier-v1` are frozen historical fixtures: after the 12-17 import they no longer match Unity's bundle.
+ * Never edit the frozen pools by hand.
  */
 
-function row(id: string, rank: Rank, photoKey: string, answer: string, wrong: readonly [string, string, string]): DealItem {
+function row(id: string, rank: Rank, photoKey: string, answer: string, wrong: readonly string[]): DealItem {
   return { id, rank, photoKey, answer, wrong };
 }
 
@@ -258,6 +260,19 @@ const AIRPORT_STEP_RELAX: readonly DealItem[] = [
 /** Only Chief Pilot rows: every rank below Chief Pilot has nothing at its rank or lower and deals 0 Flights. 3 rows. */
 const ALL_HIGHER: readonly DealItem[] = [1, 2, 3].map((n) => synth(`ah-${n}`, "chief-pilot", `All Higher Aircraft ${n}`));
 
+/**
+ * 4 and 5 wrong answers (the 12-17 Identifier and Military rows): the deal shuffles all N and keeps the first 3. Twelve
+ * rows over the lower ranks so a Trip at each rank draws from mixed widths (4, 5 and 3). 12 rows.
+ */
+const WIDE_WRONG: readonly DealItem[] = (["trainee", "trainee", "trainee", "first-officer", "first-officer", "first-officer", "captain", "captain", "captain", "check-airman", "check-airman", "chief-pilot"] as const).map(
+  (rank, i) => {
+    const n = i + 1;
+    const wrongCount = 3 + (i % 3); // 3, 4, 5, 3, 4, 5, ...
+    const answer = `Wide Wrong Aircraft ${n}`;
+    return row(`ww-${n}`, rank, `ww-${n}-photo`, answer, Array.from({ length: wrongCount }, (_, w) => `${answer} (wrong ${w + 1})`));
+  },
+);
+
 /** The named pools, in the order they are published. */
 export const DEALER_POOLS: Readonly<Record<string, readonly DealItem[]>> = {
   "military-v2": MILITARY_V2,
@@ -273,6 +288,7 @@ export const DEALER_POOLS: Readonly<Record<string, readonly DealItem[]>> = {
   "airport-step-relax": AIRPORT_STEP_RELAX,
   "all-higher": ALL_HIGHER,
   "empty-pool": [],
+  "wide-wrong": WIDE_WRONG,
 };
 
 export const DEALER_FORMAT = "dealer.v2";
@@ -349,6 +365,8 @@ export function dealerCases(): DealerCase[] {
   for (const pool of AIRPORT_ONLY_POOLS) {
     for (const seed of SEEDS) cases.push(makeCase(pool, "capped-per-airport", "trainee", seed));
   }
+  // Wide wrong-answer pool: every policy at every rank, one seed. Appended last so the earlier cases keep their place.
+  for (const policy of POLICIES) for (const rank of RANKS) cases.push(makeCase("wide-wrong", policy, rank, "trip-1"));
   return cases;
 }
 

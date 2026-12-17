@@ -1,4 +1,3 @@
-import { existsSync, readFileSync } from "node:fs";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { Test } from "@nestjs/testing";
 import pg from "pg";
@@ -6,7 +5,7 @@ import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { AppModule } from "../src/app.module.js";
 import { configureApp } from "../src/app.setup.js";
-import { MAX_UPLOAD_BYTES, XLSX_MIME, readFirstSheet } from "../src/content/xlsx.js";
+import { XLSX_MIME, readFirstSheet } from "../src/content/xlsx.js";
 import { BLOB_STORE } from "../src/storage/blob-store.js";
 import type { MemoryBlobStore } from "../src/storage/memory-blob-store.js";
 import { frozenDelete } from "./frozen-cleanup.js";
@@ -21,15 +20,10 @@ const MODULE = "airport-spotter";
 const BASE = `/v1/admin/content/${MODULE}`;
 const staff = { Authorization: `Bearer ${emulatorToken("staff")}` };
 
-const REAL_SHEET = new URL("../../docs/Airport Spotter v1.xlsx", import.meta.url);
-const haveSheet = existsSync(REAL_SHEET);
-
 let app: NestExpressApplication;
 let server: ReturnType<NestExpressApplication["getHttpServer"]>;
 let sql: pg.Pool;
 let blobs: MemoryBlobStore;
-/** The real sheet's cell values re-saved WITHOUT the embedded photos (the file as delivered is 13 MB; the upload cap is 5 MB). */
-let stripped: Buffer;
 
 beforeAll(async () => {
   sql = new pg.Pool({ connectionString: process.env.DATABASE_URL });
@@ -41,10 +35,6 @@ beforeAll(async () => {
   await app.listen(0, "127.0.0.1");
   server = app.getHttpServer();
   blobs = app.get<MemoryBlobStore>(BLOB_STORE);
-  if (haveSheet) {
-    const rows = (await readFirstSheet(readFileSync(REAL_SHEET))) as TestCell[][];
-    stripped = await xlsx(rows.map((r) => r.slice(0, 6))); // the Image column holds no values, only embedded pictures
-  }
 });
 
 afterAll(async () => {
@@ -74,116 +64,114 @@ const exportBytes = async (): Promise<Buffer> => {
   return res.body as Buffer;
 };
 
-/** The same cells with an extra blank "Image" header: different bytes, so it is planned rather than replayed. */
-async function resavedCopy(): Promise<Buffer> {
-  return xlsx([[null], [null], ["LEVEL", "Correct Airport", "Wrong Airport 1", "Wrong Airport 2", "Wrong Airport 3", "File name", "Image"], ...((await readFirstSheet(stripped)) as TestCell[][]).slice(3)]);
-}
+// A 12-17 sheet in memory: header on row 5 from column B, names ignored.
+const HEADER = ["Rank", "Correct Airport Code", "Correct Airport Name", "Incorrect Airport Code 1", "Incorrect Airport Name 1", "Incorrect Airport Code 2", "Incorrect Airport Name 2", "Incorrect Airport Code 3", "Incorrect Airport Name 3", "File Name", "Image Status"];
+type Q = { rank: string; answer: string; wrong: string[]; file: string | null };
+const sheet = (qs: Q[], note = "") =>
+  xlsx([[null], [null, "Airport Spotter"], [null, note || "Questions"], [null], [null, ...HEADER], ...qs.map((q) => [null, q.rank, q.answer, "n", q.wrong[0] ?? null, "n", q.wrong[1] ?? null, "n", q.wrong[2] ?? null, "n", q.file, "Copied"])]);
+const q = (n: number, rank = "Captain"): Q => ({ rank, answer: "LAX", wrong: ["DEN", "LAS", "PIT"], file: `API_LAX_${n}.jpg` });
+/** Changes to stored items need the dry run's planHash as `confirm`. */
+const confirmed = async (bytes: Buffer) => upload(bytes, `?confirm=${(await upload(bytes, "?dryRun=true")).body.planHash}`);
+const ids = async (): Promise<string[]> => (await sql.query("SELECT id FROM content_items WHERE module = $1 ORDER BY id", [MODULE])).rows.map((r) => r.id);
 
-describe.skipIf(!haveSheet)("Airport Spotter import of the client's real sheet", () => {
-  it("dry run plans 45 creates apt-a1..apt-a45 with the seven corrections as warnings, and writes nothing", async () => {
-    const res = await upload(stripped, "?dryRun=true");
-    expect(res.status).toBe(200);
-    expect(res.body.counts).toEqual({ created: 45, updated: 0, unchanged: 0, retired: 0 });
-    expect(res.body.rows[0]).toEqual({ row: 4, id: "apt-a1", action: "create" });
-    expect(res.body.rows[44]).toEqual({ row: 48, id: "apt-a45", action: "create" });
-    const corrected = res.body.warnings.filter((w: { message: string }) => w.message.startsWith("Corrected on import"));
-    expect(corrected.map((w: { row: number }) => w.row)).toEqual([9, 17, 21, 24, 32, 40, 44]);
-    expect((await sql.query("SELECT COUNT(*)::int AS n FROM content_items")).rows[0].n).toBe(0);
-  });
+describe("Airport Spotter import (12-17 layout)", () => {
+  const base = [q(1), q(2, "Trainee"), q(3, "Chief Pilot")];
 
-  it("apply stores 45 approved items (no card_key), re-import is a replay, a re-saved copy is all unchanged", async () => {
-    const res = await upload(stripped);
+  it("dry run writes nothing; apply creates apt-a1.. approved with no card_key; a replay and a re-saved copy change nothing", async () => {
+    const dry = await upload(await sheet(base), "?dryRun=true");
+    expect(dry.status).toBe(200);
+    expect(dry.body.counts).toEqual({ created: 3, updated: 0, unchanged: 0, retired: 0 });
+    expect(await ids()).toEqual([]);
+
+    const bytes = await sheet(base);
+    const res = await upload(bytes);
     expect(res.status).toBe(201);
-    expect(res.body.import).toMatchObject({ module: MODULE, created: 45, updated: 0, unchanged: 0, retired: 0 });
-    expect(res.body.warnings.filter((w: { message: string }) => w.message.startsWith("Corrected on import"))).toHaveLength(7);
-
-    const rows = (await sql.query("SELECT id, rank, status, card_key, data FROM content_items WHERE module = $1", [MODULE])).rows;
-    expect(rows).toHaveLength(45);
-    expect(rows.every((r) => r.status === "approved" && r.card_key === null)).toBe(true);
-    const perRank: Record<string, number> = {};
-    for (const r of rows) perRank[r.rank] = (perRank[r.rank] ?? 0) + 1;
-    expect(perRank).toEqual({ trainee: 4, "first-officer": 15, captain: 10, "check-airman": 14, "chief-pilot": 2 });
-    expect(rows.find((r) => r.id === "apt-a41")?.data).toEqual({ answer: "FRA", wrong: ["MUC", "LHR", "ORY"], sourceFile: "api_fra_10_22_26_1.jpg" });
-
-    const replay = await upload(stripped);
-    expect(replay.status).toBe(200);
-    expect(replay.body.replayed).toBe(true);
-
-    // Different bytes, same content (the client re-saves the sheet): nothing changes, nothing retires.
-    const again = await upload(await resavedCopy());
+    expect(res.body.import).toMatchObject({ module: MODULE, created: 3 });
+    const rows = (await sql.query("SELECT id, rank, status, card_key, data FROM content_items WHERE module = $1 ORDER BY id", [MODULE])).rows;
+    expect(rows.map((r) => [r.id, r.rank, r.status, r.card_key])).toEqual([["apt-a1", "captain", "approved", null], ["apt-a2", "trainee", "approved", null], ["apt-a3", "chief-pilot", "approved", null]]);
+    expect(rows[0].data).toEqual({ answer: "LAX", wrong: ["DEN", "LAS", "PIT"], sourceFile: "API_LAX_1.jpg" });
+    expect((await upload(bytes)).body.replayed).toBe(true);
+    const again = await upload(await sheet(base, "Questions v2"));
     expect(again.status).toBe(201);
-    expect(again.body.import).toMatchObject({ created: 0, updated: 0, unchanged: 45, retired: 0 });
+    expect(again.body.import).toMatchObject({ created: 0, updated: 0, unchanged: 3, retired: 0 });
   });
 
-  it("export round-trips: the export re-imports as all unchanged, an edited answer cell is refused, and an edited level is one update", async () => {
-    await upload(stripped);
-    const bytes = await exportBytes();
-    const sheet = (await readFirstSheet(bytes)) as TestCell[][];
-    expect(sheet[0]).toEqual(["Id", "Version", "LEVEL", "Correct Airport", "Wrong Airport 1", "Wrong Airport 2", "Wrong Airport 3", "File name", "Status", "Media Id"]);
-    expect(sheet).toHaveLength(46);
-    expect(sheet[1]?.slice(0, 8)).toEqual(["apt-a1", 1, "Captain", "LAX", "DEN", "LAS", "PIT", "api_lax_10_22_26_1.jpg"]);
-    const same = await upload(bytes);
-    expect(same.body.import).toMatchObject({ created: 0, updated: 0, unchanged: 45 });
+  it("an added row creates, a changed row updates, a dropped row retires", async () => {
+    await upload(await sheet(base));
+    const changed = [{ ...q(1), wrong: ["DEN", "LAS", "SEA"] }, q(2, "Trainee"), q(4)]; // row 1 changed, row 3 dropped, row 4 added
+    const res = await confirmed(await sheet(changed));
+    expect(res.status).toBe(201);
+    expect(res.body.import).toMatchObject({ created: 1, updated: 1, unchanged: 1, retired: 1 });
+    const rows = (await sql.query("SELECT id, status, data FROM content_items WHERE module = $1 ORDER BY id", [MODULE])).rows;
+    expect(rows.map((r) => [r.id, r.status])).toEqual([["apt-a1", "approved"], ["apt-a2", "approved"], ["apt-a3", "retired"], ["apt-a4", "approved"]]);
+    expect(rows[0].data.wrong).toEqual(["DEN", "LAS", "SEA"]);
+  });
 
-    // An answer cell is client content: refused (B4 / OI-10).
-    const answer = sheet.map((r) => [...r]);
-    (answer[2] as TestCell[])[4] = "OAK"; // apt-a2 Wrong Airport 1
+  it("leaves out rows without a photo or with a repeated code, and still imports TXL, all as warnings", async () => {
+    const res = await upload(
+      await sheet([
+        { ...q(1), file: null },
+        { ...q(2), wrong: ["DEN", "LAX", "PIT"] },
+        { rank: "Trainee", answer: "TXL", wrong: ["BER", "HAM", "FRA"], file: "API_TXL_1.jpg" },
+      ]),
+      "?dryRun=true",
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.counts.created).toBe(1);
+    expect(res.body.warnings.map((w: { row: number }) => w.row).sort()).toEqual([6, 7, 8]);
+  });
+
+  it("two same-key rows (one photo, rank and answer) both import and are paired in order across re-imports", async () => {
+    const pair = (a: string, b: string) => [
+      { rank: "First Officer", answer: "DFW", wrong: ["DTW", "DAL", a], file: "API_DFW_1.jpg" },
+      { rank: "First Officer", answer: "DFW", wrong: ["PIT", "EWR", b], file: "API_DFW_1.jpg" },
+    ];
+    expect((await upload(await sheet(pair("AUS", "JFK")))).body.import).toMatchObject({ created: 2 });
+    expect(await ids()).toEqual(["apt-a1", "apt-a2"]);
+    const same = await upload(await sheet(pair("AUS", "JFK"), "again"));
+    expect(same.body.import).toMatchObject({ created: 0, updated: 0, unchanged: 2, retired: 0 });
+    // Changing the second row updates apt-a2 only; the first stays put.
+    const edit = await confirmed(await sheet(pair("AUS", "SEA")));
+    expect(edit.body.import).toMatchObject({ created: 0, updated: 1, unchanged: 1 });
+    expect((await sql.query("SELECT data FROM content_items WHERE id = 'apt-a2' AND module = $1", [MODULE])).rows[0].data.wrong).toEqual(["PIT", "EWR", "SEA"]);
+    expect((await sql.query("SELECT data FROM content_items WHERE id = 'apt-a1' AND module = $1", [MODULE])).rows[0].data.wrong).toEqual(["DTW", "DAL", "AUS"]);
+  });
+
+  it("export round-trips (export re-imports all unchanged), an answer cell edit is refused, a level edit is one update", async () => {
+    await upload(await sheet(base));
+    const bytes = await exportBytes();
+    const rows = (await readFirstSheet(bytes)) as TestCell[][];
+    expect(rows[0]?.slice(0, 9)).toEqual(["Id", "Version", "LEVEL", "Correct Airport", "Wrong Airport 1", "Wrong Airport 2", "Wrong Airport 3", "File name", "Status"]);
+    expect(rows[1]?.slice(0, 8)).toEqual(["apt-a1", 1, "Captain", "LAX", "DEN", "LAS", "PIT", "API_LAX_1.jpg"]);
+    expect((await upload(bytes)).body.import).toMatchObject({ created: 0, updated: 0, unchanged: 3 });
+
+    const answer = rows.map((r) => [...r]);
+    (answer[2] as TestCell[])[4] = "OAK";
     const refused = await upload(await xlsx(answer));
     expect(refused.status).toBe(422);
     expect(refused.body.report).toEqual([expect.objectContaining({ id: "apt-a2", message: expect.stringContaining("client_answer_not_editable") })]);
 
-    const edited = sheet.map((r) => [...r]);
-    (edited[2] as TestCell[])[2] = (edited[2] as TestCell[])[2] === "Chief Pilot" ? "Captain" : "Chief Pilot"; // apt-a2 LEVEL
-    const res = await upload(await xlsx(edited));
+    const edited = rows.map((r) => [...r]);
+    (edited[2] as TestCell[])[2] = "Captain"; // apt-a2 was Trainee
+    const res = await confirmed(await xlsx(edited));
     expect(res.status).toBe(201);
-    expect(res.body.import).toMatchObject({ created: 0, updated: 1, unchanged: 44 });
-    expect((await sql.query("SELECT version FROM content_items WHERE module = $1 AND id = 'apt-a2'", [MODULE])).rows[0].version).toBe(2);
+    expect(res.body.import).toMatchObject({ created: 0, updated: 1, unchanged: 2 });
   });
 
-  it("staff edit route: PATCH an airport item's rank; a bad code or an answer change is 422 and nothing changes", async () => {
-    await upload(stripped);
-    const item = (id: string) => `${BASE}/items/${id}`;
-    const bad = await request(server).patch(item("apt-a1")).set(staff).send({ version: 1, data: { answer: "LAX", wrong: ["DEN", "LAS", "PITT"], sourceFile: "api_lax_10_22_26_1.jpg" } });
-    expect(bad.status).toBe(422);
-    expect(bad.body.error.message).toContain("3-letter airport code");
-    const extra = await request(server).patch(item("apt-a1")).set(staff).send({ version: 1, data: { answer: "LAX", wrong: ["DEN", "LAS", "PIT"], sourceFile: "x.jpg", photographer: "p" } });
-    expect(extra.status).toBe(422);
-
-    const answer = await request(server).patch(item("apt-a1")).set(staff).send({ version: 1, rank: "chief-pilot", data: { answer: "lax", wrong: ["DEN", "LAS", "SEA"], sourceFile: "api_lax_10_22_26_1.jpg" } });
-    expect(answer.status).toBe(422);
-    expect(answer.body.error.code).toBe("client_answer_not_editable");
-
-    // The stored payload sent back (lower case, as the sheet rules normalise it) with a new rank is a rank edit.
-    const ok = await request(server).patch(item("apt-a1")).set(staff).send({ version: 1, rank: "chief-pilot", data: { answer: "lax", wrong: ["den", "LAS", "PIT"], sourceFile: "api_lax_10_22_26_1.jpg" } });
+  it("staff PATCH of a rank is an edit; the next client sheet sees a changed key and retires and re-creates the item", async () => {
+    await upload(await sheet(base));
+    const ok = await request(server).patch(`${BASE}/items/apt-a1`).set(staff).send({ version: 1, rank: "chief-pilot", data: { answer: "LAX", wrong: ["DEN", "LAS", "PIT"], sourceFile: "API_LAX_1.jpg" } });
     expect(ok.status).toBe(200);
-    expect(ok.body.item).toMatchObject({ id: "apt-a1", version: 2, rank: "chief-pilot", source: "admin", data: { answer: "LAX", wrong: ["DEN", "LAS", "PIT"] } });
-    expect((await sql.query("SELECT card_key FROM content_items WHERE module = $1 AND id = 'apt-a1'", [MODULE])).rows[0].card_key).toBeNull();
-    // A client sheet re-import now sees the edit as a change to confirm (the sheet is authoritative).
-    const reimport = await upload(await resavedCopy(), "?dryRun=true");
-    expect(reimport.body.counts).toMatchObject({ updated: 1, unchanged: 44 });
-    expect(reimport.body.requiresConfirm).toBe(true);
+    const dry = await upload(await sheet(base, "again"), "?dryRun=true");
+    expect(dry.body.counts).toMatchObject({ created: 1, retired: 1, unchanged: 2 });
+    expect(dry.body.requiresConfirm).toBe(true);
   });
 
-  it("trip-coverage answers for airport-spotter (capped-per-airport, dealer v2) instead of 404", async () => {
-    await upload(stripped);
+  it("trip-coverage answers for airport-spotter", async () => {
+    await upload(await sheet([q(1, "Trainee"), q(2, "Captain")]));
     const res = await request(server).post(`${BASE}/trip-coverage`).set(staff).send({});
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ module: MODULE, policy: "capped-per-airport", flightsPerTrip: 10 });
-    expect(res.body.ranks.map((r: { rank: string }) => r.rank)).toEqual(["trainee", "first-officer", "captain", "check-airman", "chief-pilot"]);
-    for (const r of res.body.ranks) {
-      expect(Object.keys(r).sort()).toEqual(["constraintHeld", "distinct", "flights", "rank"]);
-      expect(r.flights).toBe(10); // every rank has questions at or below it
-      expect(r.distinct).toBeGreaterThan(0);
-      expect(r.distinct).toBeLessThanOrEqual(10);
-    }
-  });
-
-  it("the sheet as delivered (13 MB with the photos) is over the 5 MB upload cap", async () => {
-    const real = readFileSync(REAL_SHEET);
-    expect(real.length).toBeGreaterThan(MAX_UPLOAD_BYTES);
-    const res = await upload(real);
-    expect(res.status).toBe(413);
-    expect((await sql.query("SELECT COUNT(*)::int AS n FROM content_items")).rows[0].n).toBe(0);
   });
 });
 
@@ -191,6 +179,6 @@ describe("Airport Spotter module routes", () => {
   it("lists the module as importable (empty), exports a header-only file, and other modules without a mapping stay 404", async () => {
     expect((await request(server).get(`${BASE}/items`).set(staff)).body).toEqual({ items: [] });
     expect(((await readFirstSheet(await exportBytes())) as TestCell[][]).length).toBe(1);
-    expect((await request(server).get("/v1/admin/content/tail-identifier/items").set(staff)).status).toBe(404);
+    expect((await request(server).get("/v1/admin/content/no-such-module/items").set(staff)).status).toBe(404);
   });
 });

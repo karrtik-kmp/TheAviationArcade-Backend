@@ -79,8 +79,11 @@ export const CLIENT_CONTENT_ONLY =
 
 export type PlanOptions = {
   kind: SheetKind;
-  mapping: Pick<ContentModuleMapping, "naturalKey" | "formatId" | "idNumber" | "keyIsId" | "positionalIds" | "keyLabel">;
+  mapping: Pick<ContentModuleMapping, "naturalKey" | "formatId" | "idNumber" | "keyIsId" | "repeatedKeys" | "pinnedIds" | "keyLabel">;
 };
+
+const byIdNumber = (idNumber: (id: string) => number | undefined) => (a: { id: string }, b: { id: string }) =>
+  (idNumber(a.id) ?? 0) - (idNumber(b.id) ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /**
  * Decide what each parsed row does against the stored items. Pure, so the import runs it twice: once for
@@ -94,11 +97,18 @@ export type PlanOptions = {
  * - A blank or repeated natural key is a row error, into an empty module too (user, 2026-10-28), so later
  *   sheets can always match by it: we never guess a match.
  *
- * A module with `positionalIds` (Military) creates into an EMPTY module under formatId(row.position) (Unity's row-based number);
- * otherwise it is the same.
+ * The natural key is `mapping.naturalKey(data, rank)`; a module with `repeatedKeys` lets several rows share one key and pairs them
+ * with the stored items of that key in order (sheet order against id number; surplus rows create, surplus stored items retire).
  *
- * A module with `keyIsId` (Identifier) is the same, except the "natural key" is the id itself: the parser derives it from the
- * sheet, a stored item matches by its id, and an unmatched row is created under that id (no sequence).
+ * A row with `pinnedId` (Military) is planned in passes: (a) every row is matched by natural key; (b) the id sequence starts above
+ * every stored id (retired too) and every pin the module reserves; (c) only an unmatched row uses its pin: it updates the stored
+ * item of that id (a retired one comes back) or is created under it. Two rows with one pin, a pin whose item another row matched,
+ * an invalid pin, and a key match whose id differs from the pin are row errors.
+ *
+ * A match (by key or pin) that changes `answer` raises a warning: the Card key stays frozen.
+ *
+ * A module with `keyIsId` is the same, except the "natural key" is the id itself: the parser derives it from the
+ * sheet, a stored item matches by its id, and an unmatched row is created under that id (no sequence). It takes no pins.
  *
  * Admin export (Id column: our export, edited): the Id is the identity.
  * - No Version: create if the id is new; unchanged if identical; otherwise a conflict.
@@ -114,8 +124,9 @@ export function planImport(parsed: readonly ParsedRow[], existing: ReadonlyMap<s
   const keyLabel = mapping.keyLabel ?? "File name";
   // keyIsId modules: the stored item's key is its id (ParsedRow.naturalKey is the id the sheet gives the row).
   const keyIsId = mapping.keyIsId === true;
-  if (keyIsId && mapping.positionalIds === true) throw new Error("A content module mapping cannot set both keyIsId and positionalIds.");
-  const storedKey = (stored: { id: string; data: unknown }) => (keyIsId ? stored.id : mapping.naturalKey(stored.data));
+  const repeatedKeys = mapping.repeatedKeys === true;
+  if (keyIsId && parsed.some((r) => r.pinnedId !== undefined)) throw new Error("A content module mapping with keyIsId cannot take rows with a pinnedId.");
+  const storedKey = (stored: { id: string; rank: Rank; data: unknown }) => (keyIsId ? stored.id : mapping.naturalKey(stored.data, stored.rank));
 
   const sameContent = (stored: ExistingItem, item: ParsedRow) =>
     stored.rank === item.rank && canonicalJson(stored.data) === canonicalJson(item.data);
@@ -188,18 +199,18 @@ export function planImport(parsed: readonly ParsedRow[], existing: ReadonlyMap<s
     }
 
     // Natural keys stay unique and non-blank module-wide, so later client sheets can always match by them.
-    for (const r of rows) if (r.action !== "unchanged") keys.set(r.id, keyIsId ? r.id : mapping.naturalKey(r.data));
+    for (const r of rows) if (r.action !== "unchanged") keys.set(r.id, keyIsId ? r.id : mapping.naturalKey(r.data, r.rank));
     const owners = new Map<string, string[]>();
     for (const [id, key] of keys) owners.set(key, [...(owners.get(key) ?? []), id]);
     for (const r of rows) {
       if (r.action === "unchanged") continue;
       // With keyIsId the id is the key and unique by construction, but the file name must still not be blank.
-      const key = keyIsId ? mapping.naturalKey(r.data) : (keys.get(r.id) ?? "");
+      const key = keyIsId ? mapping.naturalKey(r.data, r.rank) : (keys.get(r.id) ?? "");
       if (key === "") {
         issues.push({ row: r.row, id: r.id, level: "error", message: `${keyLabel} is empty; every question needs a unique ${keyLabel.toLowerCase()}.` });
         continue;
       }
-      if (keyIsId) continue;
+      if (keyIsId || repeatedKeys) continue;
       const others = (owners.get(key) ?? []).filter((other) => other !== r.id);
       if (others.length > 0) {
         issues.push({
@@ -218,11 +229,19 @@ export function planImport(parsed: readonly ParsedRow[], existing: ReadonlyMap<s
       byKey.set(key, [...(byKey.get(key) ?? []), stored]);
       maxNumber = Math.max(maxNumber, mapping.idNumber(stored.id) ?? 0);
     }
-    const matching = existing.size > 0; // an empty module has nothing to match: ids are row order
-    const seenKeys = new Map<string, number>();
+    const byId = byIdNumber(mapping.idNumber);
+    // Within one key, approved items pair first (a retired one only when the sheet has more rows), then by id number.
+    for (const list of byKey.values()) list.sort((a, b) => Number(a.status === "retired") - Number(b.status === "retired") || byId(a, b));
+    // Pass (b): a number is never reused, so every stored id (retired too) and every pin counts, before any new id is handed out.
+    for (const id of [...(mapping.pinnedIds ?? []), ...parsed.flatMap((r) => (r.pinnedId === undefined ? [] : [r.pinnedId]))]) {
+      maxNumber = Math.max(maxNumber, mapping.idNumber(id) ?? 0);
+    }
+    const seenKeys = new Map<string, { first: number; count: number }>();
+    const seenPins = new Map<string, number>();
     const matched = new Set<string>();
 
-    for (const item of parsed) {
+    // Pass (a): match every row by natural key. undefined = no match yet; null = the row has an error and is dropped.
+    const matchByKey = (item: ParsedRow): ExistingItem | undefined | null => {
       const key = item.naturalKey;
       // Always required, even into an empty module (user, 2026-10-28): later sheets match by file name,
       // so every stored question must have a unique, non-blank one from the start.
@@ -232,50 +251,101 @@ export function planImport(parsed: readonly ParsedRow[], existing: ReadonlyMap<s
           level: "error",
           message: `${keyLabel} is empty; every row needs a unique ${keyLabel.toLowerCase()} so later sheets can match it to this question.`,
         });
-        continue;
+        return null;
       }
-      const first = seenKeys.get(key);
-      if (first !== undefined) {
+      if (item.pinnedId !== undefined) {
+        const firstPin = seenPins.get(item.pinnedId);
+        if (firstPin !== undefined) {
+          issues.push({ row: item.row, level: "error", message: `Id "${item.pinnedId}" is already pinned by row ${firstPin}; two rows cannot share one id.` });
+          return null;
+        }
+        seenPins.set(item.pinnedId, item.row);
+      }
+      const seen = seenKeys.get(key);
+      if (seen !== undefined && !repeatedKeys) {
         issues.push({
           row: item.row,
           level: "error",
-          message: `${keyLabel} "${key}" is repeated (first used on row ${first}); it must be unique to match rows to existing questions.`,
+          message: `${keyLabel} "${key}" is repeated (first used on row ${seen.first}); it must be unique to match rows to existing questions.`,
         });
-        continue;
+        return null;
       }
-      seenKeys.set(key, item.row);
+      const index = seen?.count ?? 0;
+      seenKeys.set(key, { first: seen?.first ?? item.row, count: index + 1 });
 
-      const candidates = matching ? (byKey.get(key) ?? []) : [];
-      if (candidates.length > 1) {
+      const candidates = byKey.get(key) ?? [];
+      if (candidates.length > 1 && !repeatedKeys) {
         issues.push({
           row: item.row,
           level: "error",
           message: `${keyLabel} "${key}" matches ${candidates.length} stored questions (${candidates.map((c) => c.id).join(", ")}); cannot tell which this row is.`,
         });
-        continue;
+        return null;
       }
-      const stored = candidates[0];
+      const stored = candidates[index];
+      if (stored && item.pinnedId !== undefined && item.pinnedId !== stored.id) {
+        issues.push({
+          row: item.row,
+          id: stored.id,
+          level: "error",
+          message: `${keyLabel} "${key}" is stored as ${stored.id}, but this row is pinned to ${item.pinnedId}.`,
+        });
+        return null;
+      }
+      if (stored) matched.add(stored.id);
+      return stored;
+    };
+    const matches = parsed.map(matchByKey);
+
+    // Pass (c): unmatched rows use their pin, else take the next free id.
+    parsed.forEach((item, i) => {
+      let stored = matches[i];
+      if (stored === null) return;
       if (!stored) {
         if (keyIsId) {
-          if (mapping.idNumber(key) === undefined) {
-            issues.push({ row: item.row, level: "error", message: `"${key}" is not a valid id for this module.` });
-            continue;
+          if (mapping.idNumber(item.naturalKey) === undefined) {
+            issues.push({ row: item.row, level: "error", message: `"${item.naturalKey}" is not a valid id for this module.` });
+            return;
           }
-          rows.push({ row: item.row, id: key, rank: item.rank, data: item.data, action: "create" });
-          continue;
+          rows.push({ row: item.row, id: item.naturalKey, rank: item.rank, data: item.data, action: "create" });
+          return;
         }
-        // positionalIds into an empty module: the id is Unity's number for the row, not the next free one.
-        const positional = !matching && mapping.positionalIds === true && item.position !== undefined;
-        const id = mapping.formatId(positional ? (item.position as number) : maxNumber + 1);
-        if (id === undefined) {
-          issues.push({ row: item.row, level: "error", message: "Too many questions: there is no id left for this row." });
-          continue;
+        const pin = item.pinnedId;
+        if (pin !== undefined) {
+          if (mapping.idNumber(pin) === undefined) {
+            issues.push({ row: item.row, level: "error", message: `Pinned id "${pin}" is not a valid id for this module.` });
+            return;
+          }
+          if (matched.has(pin)) {
+            issues.push({ row: item.row, id: pin, level: "error", message: `Pinned id "${pin}" already belongs to another row of this file.` });
+            return;
+          }
+          stored = existing.get(pin);
+          if (stored) matched.add(pin);
+          else {
+            rows.push({ row: item.row, id: pin, rank: item.rank, data: item.data, action: "create" });
+            return;
+          }
+        } else {
+          const id = mapping.formatId(maxNumber + 1);
+          if (id === undefined) {
+            issues.push({ row: item.row, level: "error", message: "Too many questions: there is no id left for this row." });
+            return;
+          }
+          maxNumber += 1;
+          rows.push({ row: item.row, id, rank: item.rank, data: item.data, action: "create" });
+          return;
         }
-        if (!positional) maxNumber += 1;
-        rows.push({ row: item.row, id, rank: item.rank, data: item.data, action: "create" });
-        continue;
       }
-      matched.add(stored.id);
+      const storedAnswer = asObject(stored.data).answer;
+      if (storedAnswer !== item.data.answer) {
+        issues.push({
+          row: item.row,
+          id: stored.id,
+          level: "warning",
+          message: `The answer of ${stored.id} changes ("${String(storedAnswer)}" to "${String(item.data.answer)}"); its Card key stays as it was.`,
+        });
+      }
       const base = { row: item.row, id: stored.id, rank: item.rank, data: item.data, expectedVersion: stored.version };
       const reactivate = stored.status === "retired";
       if (sameContent(stored, item) && !reactivate) {
@@ -285,14 +355,14 @@ export function planImport(parsed: readonly ParsedRow[], existing: ReadonlyMap<s
         if (reactivate) diff.push({ field: "status", from: "retired", to: "approved" });
         rows.push({ ...base, action: "update", diff, ...(reactivate ? { reactivate: true } : {}) });
       }
-    }
+    });
 
     for (const stored of existing.values()) {
       if (stored.status === "approved" && !matched.has(stored.id)) {
         retirements.push({ id: stored.id, naturalKey: storedKey(stored), expectedVersion: stored.version });
       }
     }
-    retirements.sort((a, b) => (mapping.idNumber(a.id) ?? 0) - (mapping.idNumber(b.id) ?? 0) || (a.id < b.id ? -1 : 1));
+    retirements.sort(byId);
   }
 
   const count = (action: PlannedRow["action"]) => rows.filter((r) => r.action === action).length;

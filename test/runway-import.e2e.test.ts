@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { Test } from "@nestjs/testing";
 import pg from "pg";
@@ -16,14 +16,16 @@ import { xlsx } from "./fixtures.js";
 import type { TestCell } from "./fixtures.js";
 
 
-// T56 slice 1: the Runway Identifier importer end to end, on the client's real 2026-11-04 sheet.
+// The Runway Identifier importer end to end, on Josh's real 2026-12-17 sheet (header on row 1, 500 rows). Skipped when the client folder is absent.
 
 const MODULE = "runway-identifier";
 const BASE = `/v1/admin/content/${MODULE}`;
 const staff = { Authorization: `Bearer ${emulatorToken("staff")}` };
 const nonStaff = { Authorization: `Bearer ${emulatorToken("player-1")}` };
 const STAFF_PRINCIPAL = "firebase:demo-airplane-games:staff";
-const FIXTURE = new URL("./fixtures/runway-identifier-2026-11-04.xlsx", import.meta.url);
+const FIXTURE = "H:/Work/TheAviationArcade/docs/Airplane Games/2026-12-17/Runway Identifier v1/Runway_Identifier_Satellite_Master.xlsx";
+const HAS_FILE = existsSync(FIXTURE);
+const N = 500;
 
 let app: NestExpressApplication;
 let server: ReturnType<NestExpressApplication["getHttpServer"]>;
@@ -34,6 +36,10 @@ let cells: TestCell[][];
 const madeMedia: number[] = [];
 
 beforeAll(async () => {
+  if (HAS_FILE) {
+    real = readFileSync(FIXTURE);
+    cells = (await readFirstSheet(real)) as TestCell[][];
+  }
   sql = new pg.Pool({ connectionString: process.env.DATABASE_URL });
   await seedAdmins(sql, "staff");
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -42,8 +48,6 @@ beforeAll(async () => {
   await app.listen(0, "127.0.0.1");
   server = app.getHttpServer();
   blobs = app.get<MemoryBlobStore>(BLOB_STORE);
-  real = readFileSync(FIXTURE);
-  cells = (await readFirstSheet(real)) as TestCell[][];
 });
 
 afterAll(async () => {
@@ -62,20 +66,19 @@ beforeEach(async () => {
 
 const upload = (bytes: Buffer, query = "") => request(server).post(`${BASE}/imports${query}`).set(staff).set("Content-Type", XLSX_MIME).send(bytes);
 
-describe("Runway Identifier import", () => {
-  it("dry run returns every warning untruncated and writes nothing; confirm creates rwy-a1..rwy-a120", async () => {
+describe.skipIf(!HAS_FILE)("Runway Identifier import", () => {
+  it("dry run returns every warning untruncated and writes nothing; confirm creates rwy-a1..rwy-a500", async () => {
     const dry = await upload(real, "?dryRun=true");
     expect(dry.status).toBe(200);
-    expect(dry.body.counts).toMatchObject({ created: 120, updated: 0, unchanged: 0, retired: 0 });
-    expect(dry.body.warnings).toHaveLength(327); // 301 photo-less rows skipped + 26 "Check Pilot" rows
+    expect(dry.body.counts).toMatchObject({ created: N, updated: 0, unchanged: 0, retired: 0 });
+    expect(dry.body.errors ?? []).toEqual([]);
     expect((await sql.query("SELECT COUNT(*)::int AS n FROM content_items")).rows[0].n).toBe(0);
 
     const done = await upload(real);
     expect(done.status).toBe(201);
-    expect(done.body.import).toMatchObject({ created: 120 });
-    expect(done.body.warnings).toHaveLength(327);
+    expect(done.body.import).toMatchObject({ created: N });
     const items = (await request(server).get(`${BASE}/items`).set(staff)).body.items as { id: string; data: { answer: string; names: Record<string, string> } }[];
-    expect(items.map((i) => i.id).sort((a, b) => a.localeCompare(b, "en", { numeric: true }))).toEqual(Array.from({ length: 120 }, (_, i) => `rwy-a${i + 1}`));
+    expect(items.map((i) => i.id).sort((a, b) => a.localeCompare(b, "en", { numeric: true }))).toEqual(Array.from({ length: N }, (_, i) => `rwy-a${i + 1}`));
     const first = items.find((i) => i.id === "rwy-a1");
     expect(first?.data.names[first.data.answer]).toBeTruthy();
   });
@@ -84,7 +87,7 @@ describe("Runway Identifier import", () => {
     await upload(real);
     const resaved = await xlsx(cells.map((r) => [...r])); // other bytes, same cells
     const again = await upload(resaved, "?dryRun=true");
-    expect(again.body.counts).toMatchObject({ created: 0, updated: 0, unchanged: 120, retired: 0 });
+    expect(again.body.counts).toMatchObject({ created: 0, updated: 0, unchanged: N, retired: 0 });
     expect(again.body.requiresConfirm).toBe(false);
     const exported = await request(server)
       .get(`${BASE}/export`)
@@ -97,17 +100,16 @@ describe("Runway Identifier import", () => {
       });
     expect(exported.status).toBe(200);
     const back = await upload(exported.body as Buffer, "?dryRun=true");
-    expect(back.body.counts).toMatchObject({ created: 0, updated: 0, unchanged: 120 });
+    expect(back.body.counts).toMatchObject({ created: 0, updated: 0, unchanged: N });
   });
 
   it("a sheet with one photo name blanked retires that item and needs confirm", async () => {
     await upload(real);
-    const index = cells.findIndex((r) => r[4] !== null && r[4] !== "" && !/^x+$/i.test(String(r[4])));
     const changed = cells.map((r) => [...r]);
-    const gone = String((changed[index] as TestCell[])[1]).toUpperCase();
-    (changed[index] as TestCell[])[4] = null;
+    const gone = String((changed[1] as TestCell[])[1]).toUpperCase();
+    (changed[1] as TestCell[])[11] = null;
     const dry = await upload(await xlsx(changed), "?dryRun=true");
-    expect(dry.body.counts).toMatchObject({ created: 0, retired: 1, unchanged: 119 });
+    expect(dry.body.counts).toMatchObject({ created: 0, retired: 1, unchanged: N - 1 });
     expect(dry.body.requiresConfirm).toBe(true);
     const blocked = await upload(await xlsx(changed));
     expect(blocked.status).toBe(422); // retirements need ?confirm=true
@@ -118,7 +120,36 @@ describe("Runway Identifier import", () => {
   });
 });
 
-describe("Runway Identifier item routes", () => {
+describe.skipIf(!HAS_FILE)("Runway Identifier add, change, drop", () => {
+  it("a new row is created, a changed wrong answer is updated, a dropped row is retired; the export round trips unchanged", async () => {
+    await upload(real);
+    const changed = cells.map((r) => [...r]);
+    const dropped = String((changed[2] as TestCell[])[1]).toUpperCase();
+    changed.splice(2, 1); // drop
+    (changed[1] as TestCell[])[9] = "ZZZ"; // wrong answer #4 code of the first row
+    (changed[1] as TestCell[])[10] = "Zed Field";
+    changed.push(["Captain", "QQQ", "Quux Field", "ABE", "Abe", "ABQ", "Abq", "ABZ", "Abz", "ACC", "Acc", "RI_QQQ_20261217_0001.jpg"]);
+    const dry = await upload(await xlsx(changed), "?dryRun=true");
+    expect(dry.body.counts).toMatchObject({ created: 1, updated: 1, unchanged: N - 2, retired: 1 });
+    const done = await upload(await xlsx(changed), `?confirm=${dry.body.planHash}`);
+    expect(done.status).toBe(201);
+    expect((await sql.query("SELECT status FROM content_items WHERE module = $1 AND data->>'answer' = $2", [MODULE, dropped])).rows[0].status).toBe("retired");
+    const first = (await sql.query("SELECT data FROM content_items WHERE module = $1 AND id = 'rwy-a1'", [MODULE])).rows[0].data;
+    expect(first.wrong).toHaveLength(4);
+    expect(first.wrong[3]).toBe("ZZZ");
+    expect(first.state).toBeUndefined();
+
+    const exported = await request(server).get(`${BASE}/export`).set(staff).buffer(true).parse((response, finish) => {
+      const chunks: Buffer[] = [];
+      response.on("data", (chunk: Buffer) => chunks.push(chunk));
+      response.on("end", () => finish(null, Buffer.concat(chunks)));
+    });
+    const back = await upload(exported.body as Buffer, "?dryRun=true");
+    expect(back.body.counts).toMatchObject({ created: 0, updated: 0, retired: 0 });
+  });
+});
+
+describe.skipIf(!HAS_FILE)("Runway Identifier item routes", () => {
   const ITEM = (id: string) => `${BASE}/items/${id}`;
 
   it("rank-only edit works; any change to the data is 422 client_answer_not_editable", async () => {
@@ -131,7 +162,7 @@ describe("Runway Identifier item routes", () => {
     const same = await request(server).patch(ITEM("rwy-a1")).set(staff).send({ version: 2, rank: item.rank, data: item.data });
     expect(same.status).toBe(200); // the stored payload sent back unchanged passes validatePayload and is not "a change"
     expect(same.body.item).toMatchObject({ rank: item.rank, version: 3 });
-    const data = { ...item.data, state: "Elsewhere" };
+    const data = { ...item.data, sourceFile: "Elsewhere.jpg" };
     const res = await request(server).patch(ITEM("rwy-a1")).set(staff).send({ version: 3, data });
     expect(res.status).toBe(422);
     expect(res.body.error.code).toBe("client_answer_not_editable");

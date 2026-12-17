@@ -49,7 +49,7 @@ it). The expected decks are whatever `dealTripWithPolicy` deals, never hand-writ
   "flightsPerTrip": 10, "maxFlightsAtOwnRank": 6, "maxFlightsPerAirport": 2,
   "modulePolicy": { "<moduleId>": "capped" | "capped-distinct-answer" | "capped-per-airport" },   // only Modules the server deals
   "policyKey":    { "capped": null, "capped-distinct-answer": "dealAnswerKey", "capped-per-airport": "answer" },
-  "pools":    { "<pool>": [{ "id", "rank", "photoKey", "answer", "wrong": [3] }] },   // array order = dealer input order
+  "pools":    { "<pool>": [{ "id", "rank", "photoKey", "answer", "wrong": [3..5] }] },   // array order = dealer input order
   "cases":    [{ "name", "pool", "policy", "rank", "seed",
                  "expect": { "deck": [{ "itemId", "choices": [4], "correctIndex", "repeat" }] } }],
   "coverage": [{ "pool", "policy", "perRank": { "<rank>": { "flights", "distinct", "constraintHeld" } } }] }
@@ -92,8 +92,9 @@ One picker, configured by `{ key?, limit }` from the policy:
    the deck, ascending; then pick order), a stable sort, snapshotted once per pass while the counts are updated as items are
    appended. Append each item whose key count (repeats included) is below the limit, at most once per pass. A pass that
    appends nothing raises the limit. With no key (`capped`) every item is appended each pass, in that same order.
-5. **Shuffle the 10** (the final shuffle), then `answerSlots[i] = i % 4` shuffled, then per Flight the three wrong answers
-   shuffled with the answer put in its slot. Then set `repeat` on the second and later occurrence of an `itemId` in deck
+5. **Shuffle the 10** (the final shuffle), then `answerSlots[i] = i % 4` shuffled, then per Flight **shuffle all N wrong answers
+   (3 to 5) and take the first 3**, with the answer put in its slot. N = 3 is the same shuffle as before; for N > 3 the
+   shuffle draws more RNG. Then set `repeat` on the second and later occurrence of an `itemId` in deck
    order.
 
 Consequences:
@@ -104,15 +105,19 @@ Consequences:
 
 ### Fields
 
+- **Changelog (12-17 import, still `dealer.v2`):** `wrong` is 3 to 5 entries, and the new pool `wide-wrong` (items with 4 and
+  5 wrong answers, dealt under all three policies) pins it. Every earlier pool and case is unchanged. **A v2 consumer must
+  accept N > 3.** `military-v2` and `identifier-v1` are frozen historical fixtures: they stop matching Unity's bundle once
+  the 12-17 snapshot is imported, and are never re-frozen.
 - `pools[*]` items are already in dealer input order; deal them in that order. `rank` is the kebab id, `photoKey` the
   photo identity (Unity `ClientQuestion.PhotoId`). Pools: `military-v2` (the 32 photographed rows of the client's
   canonical 11-24 sheet, in sheet order, `mil-a7` out; Unity's `military_questions.json` must match once re-imported), `identifier-v1` (the 31 commercial rows in `identifier_questions.json`),
   `airport-v1` (the 45 rows of Unity's `Arcade/airport_questions.json`, Unity ids; `photoKey` = `photoId`, `answer` =
   `correctOptionId`, `wrong` = `optionIds` minus the correct code in `optionIds` order; a parity fixture from Unity's
   `demoOnly` pack, not approved content), and nine synthetic ones (`thin-trainee`, `duplicate-answers`, `duplicate-photos`,
-  `too-small`, `short-pool`, `airport-strict-repeat`, `airport-precedence`, `all-higher`, `empty-pool`) plus `airport-step-relax` (LAX x5, DFW x5, ORD x2; pins the one-step relaxation).
+  `too-small`, `short-pool`, `airport-strict-repeat`, `airport-precedence`, `all-higher`, `empty-pool`) plus `airport-step-relax` (LAX x5, DFW x5, ORD x2; pins the one-step relaxation) and `wide-wrong` (items with 4 and 5 wrong answers).
 - `cases[*]`: each real pool under its own policy at every rank, plus the synthetic pools under all three policies, plus
-  `airport-step-relax` under `capped-per-airport` at Trainee for three seeds.
+  `airport-step-relax` under `capped-per-airport` at Trainee for three seeds, plus `wide-wrong` under all three policies at every rank (seed `trip-1`).
   `choices` are the four options in slots A-D. A deck is 10 Flights, or `[]` for an empty own-and-lower pool.
 - `coverage`: for the three real pools under their own policy, per rank (`tripCoverage`, fixed seed `trip-coverage`).
   `flights` is 10, or 0 for an empty own-and-lower pool; `distinct` is the number of different questions in the Trip (below

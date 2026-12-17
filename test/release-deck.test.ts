@@ -19,7 +19,7 @@ function row(n: number, rank: Rank, answer = `Answer ${n}`): ReleaseItemRow {
 }
 const pool = (count: number, rank: Rank): ReleaseItemRow[] => Array.from({ length: count }, (_, i) => row(i + 1, rank));
 const asItems = (rows: ReleaseItemRow[]): DealItem[] =>
-  rows.map((r) => ({ id: r.itemId, rank: r.rank as Rank, photoKey: r.photoSha256, answer: (r.deal as { answer: string }).answer, wrong: (r.deal as { wrong: [string, string, string] }).wrong }));
+  rows.map((r) => ({ id: r.itemId, rank: r.rank as Rank, photoKey: r.photoSha256, answer: (r.deal as { answer: string }).answer, wrong: (r.deal as { wrong: string[] }).wrong }));
 
 describe("dealReleaseDeck", () => {
   const rows = [...pool(8, "trainee"), ...pool(20, "first-officer").map((r, i) => ({ ...r, itemId: `FIXTURE-F${i}`, position: 100 + i, photoSha256: `f${i}`.padStart(64, "0") }))];
@@ -61,6 +61,24 @@ describe("dealReleaseDeck", () => {
     const deck = dealReleaseDeck(pool(7, "trainee"), "trainee", "trip-1", "capped-distinct-answer");
     expect(deck).toHaveLength(10);
     expect(new Set(deck.map((f) => f.itemId)).size).toBe(7);
+  });
+
+  it("replays a frozen 5-wrong deal to the same choices (N > 3: shuffle all 5, keep 3)", () => {
+    const wide = pool(3, "trainee").map((r) => ({ ...r, deal: { answer: (r.deal as { answer: string }).answer, wrong: ["a", "b", "c", "d", "e"].map((w) => `W${r.position}${w}`) } }));
+    const deck = dealReleaseDeck(wide, "trainee", "frozen-5-wrong", "capped-distinct-answer");
+    expect(deck).toHaveLength(10);
+    for (const f of deck) {
+      const wrongs = f.options.filter((_, i) => i !== f.correctIndex).map((o) => o.label);
+      expect(new Set(wrongs).size).toBe(3);
+    }
+    expect(deck.slice(0, 4).map((f) => `${f.itemId} ${f.correctIndex} ${f.options.map((o) => o.label).join("|")}`)).toMatchInlineSnapshot(`
+      [
+        "FIXTURE-1 1 W1e|Answer 1|W1d|W1b",
+        "FIXTURE-3 2 W3e|W3a|Answer 3|W3b",
+        "FIXTURE-3 3 W3b|W3a|W3e|Answer 3",
+        "FIXTURE-2 2 W2c|W2d|Answer 2|W2a",
+      ]
+    `);
   });
 
   it("returns an empty deck as is when nothing at or below the rank exists", () => {

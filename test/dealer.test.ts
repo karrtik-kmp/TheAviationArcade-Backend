@@ -80,11 +80,13 @@ let sheetLeftOut: string[] = [];
 beforeAll(async () => {
   if (!haveSheet) return;
   const parsed = militaryMapping.parse(await readFirstSheet(readFileSync(CLIENT_FILE)));
-  sheetLeftOut = (parsed.leftOut ?? []).map((l) => `mil-a${l.position}`);
-  // Ids by sheet position, as Unity numbers them (the parser leaves out the blank-file B-1B row and keeps its number).
+  // The parser leaves out the blank-file B-1B row (sheet row 10); Unity's number for a row is its sheet row - 3, which MILITARY_PINNED_IDS
+  // carries for every other file name, so each parsed row's pin must be exactly that number.
+  sheetLeftOut = parsed.issues.filter((i) => i.message.startsWith("Left out")).map((i) => `mil-a${i.row - 3}`);
   sheetPool = parsed.rows.map((row) => {
     const data = row.data as { answer: string; wrong: [string, string, string]; sourceFile: string };
-    return { id: `mil-a${row.position}`, rank: row.rank, photoKey: data.sourceFile, answer: data.answer, wrong: data.wrong };
+    expect(row.pinnedId).toBe(`mil-a${row.row - 3}`);
+    return { id: row.pinnedId as string, rank: row.rank, photoKey: data.sourceFile, answer: data.answer, wrong: data.wrong };
   });
   sheetAnswers = sheetPool.map((p) => p.answer);
 });
@@ -781,14 +783,36 @@ describe("RNG seed 0 and item shape", () => {
     expect(new DeckRandom(1).nextUInt()).toBe(270369); // plain seed, no substitution
   });
 
-  it("throws unless every item has exactly three wrong answers", () => {
+  it("throws unless every item has 3 to 5 wrong answers", () => {
     const bad = { ...item("bad", "trainee", "Bad"), wrong: ["a", "b"] } as unknown as DealItem;
-    expect(() => dealTrip(COMMERCIAL, [bad], "trainee", "x")).toThrow(/exactly 3 wrong/);
-    expect(() => dealTrip(MILITARY, [bad], "trainee", "x")).toThrow(/exactly 3 wrong/);
-    expect(() => dealTrip(AIRPORT, [bad], "trainee", "x")).toThrow(/exactly 3 wrong/);
-    const four = { ...item("four", "trainee", "Four"), wrong: ["a", "b", "c", "d"] } as unknown as DealItem;
-    expect(() => dealTrip(MILITARY, [four], "trainee", "x")).toThrow(/exactly 3 wrong/);
+    expect(() => dealTrip(COMMERCIAL, [bad], "trainee", "x")).toThrow(/3 to 5 wrong/);
+    expect(() => dealTrip(MILITARY, [bad], "trainee", "x")).toThrow(/3 to 5 wrong/);
+    expect(() => dealTrip(AIRPORT, [bad], "trainee", "x")).toThrow(/3 to 5 wrong/);
+    const six = { ...item("six", "trainee", "Six"), wrong: ["a", "b", "c", "d", "e", "f"] } as unknown as DealItem;
+    expect(() => dealTrip(MILITARY, [six], "trainee", "x")).toThrow(/3 to 5 wrong/);
   });
+
+  it("deals 4 and 5 wrong-answer items: four choices, each wrong one from the item, every wrong answer reachable", () => {
+    const pool = DEALER_POOLS["wide-wrong"] as DealItem[];
+    expect(new Set(pool.map((p) => p.wrong.length))).toEqual(new Set([3, 4, 5]));
+    const byId = new Map(pool.map((p) => [p.id, p]));
+    const shown = new Map<string, Set<string>>();
+    for (let n = 0; n < 60; n++) {
+      for (const f of dealTrip(COMMERCIAL, pool, "chief-pilot", `wide-${n}`)) {
+        const source = byId.get(f.itemId)!;
+        expect(new Set(f.choices).size).toBe(4);
+        expect(f.choices[f.correctIndex]).toBe(source.answer);
+        const wrongs = f.choices.filter((_, i) => i !== f.correctIndex);
+        for (const w of wrongs) expect(source.wrong).toContain(w);
+        const seen = shown.get(f.itemId) ?? new Set<string>();
+        wrongs.forEach((w) => seen.add(w));
+        shown.set(f.itemId, seen);
+      }
+    }
+    // Over many seeds a 5-wrong item shows all five (the first 3 of a shuffle of all N, not the first 3 stored).
+    for (const p of pool.filter((x) => x.wrong.length === 5)) expect(shown.get(p.id)?.size, p.id).toBe(5);
+  });
+
 });
 
 describe("dealAnswerKey portability", () => {
@@ -904,7 +928,8 @@ describe("contracts/dealer.v2.json cases (B4): self-consistency", () => {
       expect(new Set(pool.map((p) => p.id)).size, `${name} ids`).toBe(pool.length);
       for (const p of pool) {
         expect(p.photoKey.trim(), `${name} ${p.id} photoKey`).not.toBe("");
-        expect(p.wrong.length).toBe(3);
+        expect(p.wrong.length).toBeGreaterThanOrEqual(3);
+        expect(p.wrong.length).toBeLessThanOrEqual(5);
         for (const text of [p.answer, ...p.wrong]) expect(dealAnswerKeyIsPortable(text), `${name} ${p.id} ${text}`).toBe(true);
       }
       expect(dealablePool(pool).length, name).toBe(pool.length);

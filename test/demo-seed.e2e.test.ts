@@ -10,6 +10,8 @@ import { loadConfig } from "../src/config/config.module.js";
 import type { AppConfig } from "../src/config/config.module.js";
 import { RoleStore } from "../src/accounts/role-store.js";
 import { ContentItemEditService } from "../src/content/content-item-edit.service.js";
+import { CONTENT_HOLDS } from "../src/content/content-holds.js";
+import type { ContentHold } from "../src/content/content-holds.js";
 import { contentMappingFor } from "../src/content/content-modules.js";
 import { acquireRunLock, exitCodeOf, loadSeedInputs, runDemoSeed, unseenPrincipals } from "../src/content/demo-seed.js";
 import type { SeedInputs, SeedReport } from "../src/content/demo-seed.js";
@@ -101,7 +103,7 @@ async function put(dir: string, files: Record<string, Buffer>): Promise<void> {
 
 /**
  * Military: five rows (a name with no extension, a different letter case, a file nobody photographed, a row with no photographer) and
- * five photo files (one used by no question). Identifier: ai-a1 and ai-a1-2 share a photo, ai-a2, and a left-out row whose photo is
+ * five photo files (one used by no question). Identifier: ai-a1 and ai-a2 share a photo, ai-a3, and a left-out row whose photo is
  * still a file. Plane of the Day: two entries.
  */
 async function syntheticFolders(): Promise<{ docs: string; delivery: string }> {
@@ -229,8 +231,8 @@ describe("dry run", () => {
       `${MIL} mil-a3`,
       `${MIL} mil-a5`,
       `${AI} ai-a1`,
-      `${AI} ai-a1-2`,
       `${AI} ai-a2`,
+      `${AI} ai-a3`,
     ]);
     expect(lines(report, "entry", "waiting")).toHaveLength(2);
   });
@@ -261,10 +263,10 @@ describe("apply on synthetic folders", () => {
     expect(roles.map((r) => r.state)).toEqual(["active", "active", "active"]);
     expect(await count("admin_audit", "WHERE action = 'role_grant' AND target = ANY($1)", [[P_NEW, P_PENDING]])).toBe(2);
 
-    // Content: 5 Military, 3 Identifier (ai-a1-2 is the second question on the first photo; the left-out row takes no id).
+    // Content: 5 Military, 3 Identifier (ai-a1 and ai-a2 are the two ranks on the first photo; planner ids, the left-out row takes none).
     expect(await count("content_items", "WHERE module = $1", [MIL])).toBe(5);
     const aiIds = (await sql.query("SELECT id FROM content_items WHERE module = $1 ORDER BY id", [AI])).rows.map((r) => r.id);
-    expect(aiIds).toEqual(["ai-a1", "ai-a1-2", "ai-a2"]);
+    expect(aiIds).toEqual(["ai-a1", "ai-a2", "ai-a3"]);
     expect(await count("content_imports")).toBe(2);
     expect(hasNote(report, `${AI} row 7`, "Left out")).toBe(true);
 
@@ -311,7 +313,7 @@ describe("apply on synthetic folders", () => {
     expect(links[`${MIL}/mil-a3`]).toBe(await mediaIdOfFile("mil/MA_test_3.jpg"));
     expect(links[`${MIL}/mil-a5`]).toBe(await mediaIdOfFile("mil/MA_test_5.jpg"));
     expect(links[`${AI}/ai-a1`]).toBe(await mediaIdOfFile("ai/ai-a1.jpg"));
-    expect(links[`${AI}/ai-a1-2`]).toBe(links[`${AI}/ai-a1`]);
+    expect(links[`${AI}/ai-a2`]).toBe(links[`${AI}/ai-a1`]);
     expect(await count("admin_audit", "WHERE action = 'content_media_link' AND actor = 'operator:tester'")).toBe(7);
 
     // Plane of the Day: nothing yet, the photos are drafts.
@@ -595,9 +597,12 @@ describe("review fixes", () => {
   });
 });
 
-describe("content holds (mil-a7: the B-1B row whose photo is a C-17)", () => {
+describe("content holds (the mechanism, on a synthetic hold: the shipped list is empty for Military since the 12-17 import retires mil-a7)", () => {
   const HELD = `${MIL} mil-a7`;
-  const HELD_FILE = "MA_B1b_102326_1.jpg";
+  const HELD_FILE = "MA_held_7_C17.jpg";
+  const SYNTHETIC: ContentHold = { module: MIL, id: "mil-a7", sourceFile: HELD_FILE, reason: "the photo shows a C-17 (synthetic test hold)" };
+  beforeAll(() => void (CONTENT_HOLDS as ContentHold[]).push(SYNTHETIC));
+  afterAll(() => void (CONTENT_HOLDS as ContentHold[]).splice((CONTENT_HOLDS as ContentHold[]).indexOf(SYNTHETIC), 1));
   const contentLine = (report: SeedReport) => {
     const found = report.lines.find((l) => l.subject === HELD && l.section === "content");
     if (!found) throw new Error(`no content line for ${HELD}`);
@@ -853,18 +858,17 @@ describe.skipIf(!haveReal)("the client's real files", () => {
     expect(await count("media_imports", "WHERE source_system = 'demo-seed' AND source_id LIKE 'potd/%'")).toBe(5);
     expect(await count("media_items", "WHERE owner = $1 AND state <> 'unverified'", [OWNER])).toBe(0);
 
-    // Military: mil-a5 (the C-17) has no photo and mil-a7 (the B-1B row whose photo is a C-17) is held: retired and unlinked, its file
-    // still uploaded (30 photos, 30 of 31 rows had one). So 29 are linked. Identifier: 31 linked; ai-a11 and ai-a11-2 share one photo.
-    expect(await count("content_items", "WHERE module = $1 AND media_id IS NOT NULL", [MIL])).toBe(29);
-    expect((await sql.query("SELECT media_id FROM content_items WHERE module = $1 AND id = 'mil-a5'", [MIL])).rows[0].media_id).toBeNull();
-    expect((await sql.query("SELECT status, media_id FROM content_items WHERE module = $1 AND id = 'mil-a7'", [MIL])).rows[0]).toEqual({ status: "retired", media_id: null });
-    expect(await count("admin_audit", "WHERE action = 'content_retire' AND target = $1 AND detail->>'id' = 'mil-a7' AND actor = 'operator:tester'", [MIL])).toBe(1);
-    expect(hasNote(report, "mil/MA_B1b_102326_1.jpg", "no question")).toBe(true);
+    // Military: this 10-26 sheet's B-1B row names the file the 11-24 sheet gives the C-17, so it is pinned to mil-a5 and linked; the
+    // C-17 row (no photo) is the first unpinned row and takes mil-a34 (mil-a1..a33 are reserved). 30 photos, 30 of 31 rows have one: 30 linked. No hold applies.
+    expect(await count("content_items", "WHERE module = $1 AND media_id IS NOT NULL", [MIL])).toBe(30);
+    expect((await sql.query("SELECT media_id FROM content_items WHERE module = $1 AND id = 'mil-a5'", [MIL])).rows[0].media_id).not.toBeNull();
+    expect((await sql.query("SELECT answer FROM (SELECT data->>'answer' AS answer, media_id FROM content_items WHERE module = $1 AND id = 'mil-a34') t WHERE media_id IS NULL", [MIL])).rows[0].answer).toBe("Boeing C-17 Globemaster III");
+    expect(await count("content_items", "WHERE module = $1 AND status = 'retired'", [MIL])).toBe(0);
     expect(await count("content_items", "WHERE module = $1 AND media_id IS NOT NULL", [AI])).toBe(31);
-    const shared = (await sql.query("SELECT id, media_id FROM content_items WHERE module = $1 AND id IN ('ai-a11', 'ai-a11-2')", [AI])).rows;
-    expect(shared).toHaveLength(2);
-    expect(shared[0].media_id).toBe(shared[1].media_id);
-    expect(hasNote(report, `${MIL} mil-a5`, "no photo for")).toBe(true);
+    // One photo serves two questions (the same file at two ranks).
+    const shared = (await sql.query("SELECT media_id FROM content_items WHERE module = $1 GROUP BY media_id HAVING count(*) = 2", [AI])).rows;
+    expect(shared.length).toBeGreaterThan(0); // 2 photos in the 10-26 sheet carry two ranks
+    expect(hasNote(report, `${MIL} mil-a34`, "no photo for")).toBe(true);
     expect(hasNote(report, "ai/ai-a8.jpg", "no question (row left out)")).toBe(true);
     expect(hasNote(report, "ai/ai-a14.jpg", "no question (row left out)")).toBe(true);
     expect(report.lines.filter((l) => l.section === "photo" && l.status === "note" && l.subject.startsWith(`${MIL} `) && !/no photo for/.test(l.detail ?? "")).length).toBe(3); // the three non-exact matches

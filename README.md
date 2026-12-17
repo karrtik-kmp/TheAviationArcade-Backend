@@ -229,9 +229,9 @@ consume it in later slices). Admin routes need the `admin` role: an ACTIVE row f
 `account_roles` table and a Firebase-verified token email ([ADR-0002](docs/adr/ADR-0002-role-based-access.md)). Roles are
 read on every request, so a revoke takes effect on the next call; no environment list (the retired `STAFF_EMAILS`), email,
 header or body field can grant one. The first admin comes from `npm run roles:grant` (see "First admin"). Admin routes sit behind the normal auth and rate-limit guards and
-are exempt from the app's client version gate. Today only `aircraft-identifier-military` has a mapping (the
-client's `Military Airplane Identifier v1.xlsx`: 31 rows → `mil-a1`…`mil-a31`, imported as `approved`); any other
-module is 404. Importing is all-or-nothing (any row error → 422, nothing written) and a retry is safe: identical
+are exempt from the app's client version gate. Modules with a mapping: `aircraft-identifier-military`, `identifier`, `airport-spotter`, `tail-identifier`, `runway-identifier`
+(Josh's 2026-12-17 "Master Questions" sheets, plan [snapshot-2026-12-17-import](docs/plans/snapshot-2026-12-17-import.md); imported as `approved`),
+plus `code-search`, `atc-match` and `call-sign-match`; any other module is 404. Importing is all-or-nothing (any row error → 422, nothing written) and a retry is safe: identical
 bytes replay while that upload is still the module's latest import (a dry run says `replay: true`); bytes of an older
 import are planned again like any file. One import per module at a time (409 `import_in_progress`, retry after 2 s).
 The token and the admin role are checked before the upload body is read (the request is rate limited first, per principal, so refusals count). Sheets are limited to 5,000 rows and 50
@@ -323,6 +323,22 @@ and reading back its blob. Settings are checked by the server's config loader as
 imported, would import, already imported (a re-run is safe) or refused with the reason. Exit codes: 0 all fine, 1 unexpected
 failure, 2 refused by arguments, settings or manifest, 3 entries refused and none imported, 4 partial success. Audit actor
 `operator:<os user>`. Never run `--yes` against the real store without the user's sign-off.
+
+### Purging the legacy Aircraft Identifier items (one time)
+
+Operator command for the 12-17 snapshot import (plan [snapshot-2026-12-17-import](docs/plans/snapshot-2026-12-17-import.md), S8): permanently
+deletes every `identifier` content item so ids restart at `ai-a1`. There is no HTTP route; `--module aircraft-identifier` is the only value.
+
+```
+npm run content:purge-module -- --module aircraft-identifier             # dry run: prints the count and ids, changes nothing
+npm run content:purge-module -- --module aircraft-identifier --confirm   # deletes and writes one admin_audit row
+```
+
+It runs under the module lock and refuses, changing nothing, while a release item, a Round (`aircraft_key`) or a dealt Trip deck still names
+one of the items (no foreign key points at `content_items`, so it checks by id). Linked media rows stay. The target database is printed first.
+Exit codes: 0 done, dry run or nothing to purge, 1 unexpected failure, 2 refused by arguments or settings, 3 refused because items are
+referenced. Audit action `content_purge_module`, actor `operator:<os user>`, detail `{ module, count, ids }` (migration 0053). Never run
+it against a hosted database without the user's sign-off.
 
 ### Importing the Marketplace Bookshop sheet
 

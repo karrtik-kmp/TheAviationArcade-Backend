@@ -14,6 +14,8 @@ export default defineConfig({
       "test/blob-store.test.ts",
       "test/xlsx.test.ts",
       "test/military-mapping.test.ts",
+      "test/tail-identifier-mapping.test.ts",
+      "test/snapshot-2026-12-17.test.ts",
       "test/airport-spotter-mapping.test.ts",
       "test/aircraft-identifier-mapping.test.ts",
       "test/catalog.test.ts",

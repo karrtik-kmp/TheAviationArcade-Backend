@@ -2349,7 +2349,153 @@
         ]
       }
     ],
-    "empty-pool": []
+    "empty-pool": [],
+    "wide-wrong": [
+      {
+        "id": "ww-1",
+        "rank": "trainee",
+        "photoKey": "ww-1-photo",
+        "answer": "Wide Wrong Aircraft 1",
+        "wrong": [
+          "Wide Wrong Aircraft 1 (wrong 1)",
+          "Wide Wrong Aircraft 1 (wrong 2)",
+          "Wide Wrong Aircraft 1 (wrong 3)"
+        ]
+      },
+      {
+        "id": "ww-2",
+        "rank": "trainee",
+        "photoKey": "ww-2-photo",
+        "answer": "Wide Wrong Aircraft 2",
+        "wrong": [
+          "Wide Wrong Aircraft 2 (wrong 1)",
+          "Wide Wrong Aircraft 2 (wrong 2)",
+          "Wide Wrong Aircraft 2 (wrong 3)",
+          "Wide Wrong Aircraft 2 (wrong 4)"
+        ]
+      },
+      {
+        "id": "ww-3",
+        "rank": "trainee",
+        "photoKey": "ww-3-photo",
+        "answer": "Wide Wrong Aircraft 3",
+        "wrong": [
+          "Wide Wrong Aircraft 3 (wrong 1)",
+          "Wide Wrong Aircraft 3 (wrong 2)",
+          "Wide Wrong Aircraft 3 (wrong 3)",
+          "Wide Wrong Aircraft 3 (wrong 4)",
+          "Wide Wrong Aircraft 3 (wrong 5)"
+        ]
+      },
+      {
+        "id": "ww-4",
+        "rank": "first-officer",
+        "photoKey": "ww-4-photo",
+        "answer": "Wide Wrong Aircraft 4",
+        "wrong": [
+          "Wide Wrong Aircraft 4 (wrong 1)",
+          "Wide Wrong Aircraft 4 (wrong 2)",
+          "Wide Wrong Aircraft 4 (wrong 3)"
+        ]
+      },
+      {
+        "id": "ww-5",
+        "rank": "first-officer",
+        "photoKey": "ww-5-photo",
+        "answer": "Wide Wrong Aircraft 5",
+        "wrong": [
+          "Wide Wrong Aircraft 5 (wrong 1)",
+          "Wide Wrong Aircraft 5 (wrong 2)",
+          "Wide Wrong Aircraft 5 (wrong 3)",
+          "Wide Wrong Aircraft 5 (wrong 4)"
+        ]
+      },
+      {
+        "id": "ww-6",
+        "rank": "first-officer",
+        "photoKey": "ww-6-photo",
+        "answer": "Wide Wrong Aircraft 6",
+        "wrong": [
+          "Wide Wrong Aircraft 6 (wrong 1)",
+          "Wide Wrong Aircraft 6 (wrong 2)",
+          "Wide Wrong Aircraft 6 (wrong 3)",
+          "Wide Wrong Aircraft 6 (wrong 4)",
+          "Wide Wrong Aircraft 6 (wrong 5)"
+        ]
+      },
+      {
+        "id": "ww-7",
+        "rank": "captain",
+        "photoKey": "ww-7-photo",
+        "answer": "Wide Wrong Aircraft 7",
+        "wrong": [
+          "Wide Wrong Aircraft 7 (wrong 1)",
+          "Wide Wrong Aircraft 7 (wrong 2)",
+          "Wide Wrong Aircraft 7 (wrong 3)"
+        ]
+      },
+      {
+        "id": "ww-8",
+        "rank": "captain",
+        "photoKey": "ww-8-photo",
+        "answer": "Wide Wrong Aircraft 8",
+        "wrong": [
+          "Wide Wrong Aircraft 8 (wrong 1)",
+          "Wide Wrong Aircraft 8 (wrong 2)",
+          "Wide Wrong Aircraft 8 (wrong 3)",
+          "Wide Wrong Aircraft 8 (wrong 4)"
+        ]
+      },
+      {
+        "id": "ww-9",
+        "rank": "captain",
+        "photoKey": "ww-9-photo",
+        "answer": "Wide Wrong Aircraft 9",
+        "wrong": [
+          "Wide Wrong Aircraft 9 (wrong 1)",
+          "Wide Wrong Aircraft 9 (wrong 2)",
+          "Wide Wrong Aircraft 9 (wrong 3)",
+          "Wide Wrong Aircraft 9 (wrong 4)",
+          "Wide Wrong Aircraft 9 (wrong 5)"
+        ]
+      },
+      {
+        "id": "ww-10",
+        "rank": "check-airman",
+        "photoKey": "ww-10-photo",
+        "answer": "Wide Wrong Aircraft 10",
+        "wrong": [
+          "Wide Wrong Aircraft 10 (wrong 1)",
+          "Wide Wrong Aircraft 10 (wrong 2)",
+          "Wide Wrong Aircraft 10 (wrong 3)"
+        ]
+      },
+      {
+        "id": "ww-11",
+        "rank": "check-airman",
+        "photoKey": "ww-11-photo",
+        "answer": "Wide Wrong Aircraft 11",
+        "wrong": [
+          "Wide Wrong Aircraft 11 (wrong 1)",
+          "Wide Wrong Aircraft 11 (wrong 2)",
+          "Wide Wrong Aircraft 11 (wrong 3)",
+          "Wide Wrong Aircraft 11 (wrong 4)"
+        ]
+      },
+      {
+        "id": "ww-12",
+        "rank": "chief-pilot",
+        "photoKey": "ww-12-photo",
+        "answer": "Wide Wrong Aircraft 12",
+        "wrong": [
+          "Wide Wrong Aircraft 12 (wrong 1)",
+          "Wide Wrong Aircraft 12 (wrong 2)",
+          "Wide Wrong Aircraft 12 (wrong 3)",
+          "Wide Wrong Aircraft 12 (wrong 4)",
+          "Wide Wrong Aircraft 12 (wrong 5)"
+        ]
+      }
+    ]
   },
   "cases": [
     {
@@ -22219,6 +22365,1821 @@
               "DFW"
             ],
             "correctIndex": 3,
+            "repeat": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "wide-wrong/capped/trainee/trip-1",
+      "pool": "wide-wrong",
+      "policy": "capped",
+      "rank": "trainee",
+      "seed": "trip-1",
+      "expect": {
+        "deck": [
+          {
+            "itemId": "ww-3",
+            "choices": [
+              "Wide Wrong Aircraft 3 (wrong 2)",
+              "Wide Wrong Aircraft 3 (wrong 3)",
+              "Wide Wrong Aircraft 3 (wrong 5)",
+              "Wide Wrong Aircraft 3"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-3",
+            "choices": [
+              "Wide Wrong Aircraft 3 (wrong 5)",
+              "Wide Wrong Aircraft 3",
+              "Wide Wrong Aircraft 3 (wrong 4)",
+              "Wide Wrong Aircraft 3 (wrong 3)"
+            ],
+            "correctIndex": 1,
+            "repeat": true
+          },
+          {
+            "itemId": "ww-2",
+            "choices": [
+              "Wide Wrong Aircraft 2 (wrong 1)",
+              "Wide Wrong Aircraft 2",
+              "Wide Wrong Aircraft 2 (wrong 3)",
+              "Wide Wrong Aircraft 2 (wrong 2)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-2",
+            "choices": [
+              "Wide Wrong Aircraft 2 (wrong 2)",
+              "Wide Wrong Aircraft 2 (wrong 1)",
+              "Wide Wrong Aircraft 2 (wrong 3)",
+              "Wide Wrong Aircraft 2"
+            ],
+            "correctIndex": 3,
+            "repeat": true
+          },
+          {
+            "itemId": "ww-1",
+            "choices": [
+              "Wide Wrong Aircraft 1",
+              "Wide Wrong Aircraft 1 (wrong 2)",
+              "Wide Wrong Aircraft 1 (wrong 3)",
+              "Wide Wrong Aircraft 1 (wrong 1)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-1",
+            "choices": [
+              "Wide Wrong Aircraft 1 (wrong 1)",
+              "Wide Wrong Aircraft 1 (wrong 3)",
+              "Wide Wrong Aircraft 1",
+              "Wide Wrong Aircraft 1 (wrong 2)"
+            ],
+            "correctIndex": 2,
+            "repeat": true
+          },
+          {
+            "itemId": "ww-2",
+            "choices": [
+              "Wide Wrong Aircraft 2 (wrong 4)",
+              "Wide Wrong Aircraft 2 (wrong 2)",
+              "Wide Wrong Aircraft 2",
+              "Wide Wrong Aircraft 2 (wrong 1)"
+            ],
+            "correctIndex": 2,
+            "repeat": true
+          },
+          {
+            "itemId": "ww-3",
+            "choices": [
+              "Wide Wrong Aircraft 3",
+              "Wide Wrong Aircraft 3 (wrong 4)",
+              "Wide Wrong Aircraft 3 (wrong 2)",
+              "Wide Wrong Aircraft 3 (wrong 3)"
+            ],
+            "correctIndex": 0,
+            "repeat": true
+          },
+          {
+            "itemId": "ww-1",
+            "choices": [
+              "Wide Wrong Aircraft 1 (wrong 1)",
+              "Wide Wrong Aircraft 1",
+              "Wide Wrong Aircraft 1 (wrong 2)",
+              "Wide Wrong Aircraft 1 (wrong 3)"
+            ],
+            "correctIndex": 1,
+            "repeat": true
+          },
+          {
+            "itemId": "ww-3",
+            "choices": [
+              "Wide Wrong Aircraft 3",
+              "Wide Wrong Aircraft 3 (wrong 1)",
+              "Wide Wrong Aircraft 3 (wrong 2)",
+              "Wide Wrong Aircraft 3 (wrong 3)"
+            ],
+            "correctIndex": 0,
+            "repeat": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "wide-wrong/capped/first-officer/trip-1",
+      "pool": "wide-wrong",
+      "policy": "capped",
+      "rank": "first-officer",
+      "seed": "trip-1",
+      "expect": {
+        "deck": [
+          {
+            "itemId": "ww-5",
+            "choices": [
+              "Wide Wrong Aircraft 5 (wrong 4)",
+              "Wide Wrong Aircraft 5 (wrong 3)",
+              "Wide Wrong Aircraft 5",
+              "Wide Wrong Aircraft 5 (wrong 1)"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-3",
+            "choices": [
+              "Wide Wrong Aircraft 3 (wrong 3)",
+              "Wide Wrong Aircraft 3 (wrong 5)",
+              "Wide Wrong Aircraft 3 (wrong 1)",
+              "Wide Wrong Aircraft 3"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-5",
+            "choices": [
+              "Wide Wrong Aircraft 5 (wrong 3)",
+              "Wide Wrong Aircraft 5 (wrong 2)",
+              "Wide Wrong Aircraft 5",
+              "Wide Wrong Aircraft 5 (wrong 4)"
+            ],
+            "correctIndex": 2,
+            "repeat": true
+          },
+          {
+            "itemId": "ww-1",
+            "choices": [
+              "Wide Wrong Aircraft 1",
+              "Wide Wrong Aircraft 1 (wrong 2)",
+              "Wide Wrong Aircraft 1 (wrong 1)",
+              "Wide Wrong Aircraft 1 (wrong 3)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-2",
+            "choices": [
+              "Wide Wrong Aircraft 2 (wrong 2)",
+              "Wide Wrong Aircraft 2 (wrong 3)",
+              "Wide Wrong Aircraft 2 (wrong 1)",
+              "Wide Wrong Aircraft 2"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-4",
+            "choices": [
+              "Wide Wrong Aircraft 4 (wrong 3)",
+              "Wide Wrong Aircraft 4",
+              "Wide Wrong Aircraft 4 (wrong 1)",
+              "Wide Wrong Aircraft 4 (wrong 2)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-2",
+            "choices": [
+              "Wide Wrong Aircraft 2 (wrong 2)",
+              "Wide Wrong Aircraft 2",
+              "Wide Wrong Aircraft 2 (wrong 4)",
+              "Wide Wrong Aircraft 2 (wrong 1)"
+            ],
+            "correctIndex": 1,
+            "repeat": true
+          },
+          {
+            "itemId": "ww-4",
+            "choices": [
+              "Wide Wrong Aircraft 4",
+              "Wide Wrong Aircraft 4 (wrong 1)",
+              "Wide Wrong Aircraft 4 (wrong 3)",
+              "Wide Wrong Aircraft 4 (wrong 2)"
+            ],
+            "correctIndex": 0,
+            "repeat": true
+          },
+          {
+            "itemId": "ww-6",
+            "choices": [
+              "Wide Wrong Aircraft 6 (wrong 1)",
+              "Wide Wrong Aircraft 6",
+              "Wide Wrong Aircraft 6 (wrong 5)",
+              "Wide Wrong Aircraft 6 (wrong 2)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-6",
+            "choices": [
+              "Wide Wrong Aircraft 6",
+              "Wide Wrong Aircraft 6 (wrong 5)",
+              "Wide Wrong Aircraft 6 (wrong 3)",
+              "Wide Wrong Aircraft 6 (wrong 1)"
+            ],
+            "correctIndex": 0,
+            "repeat": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "wide-wrong/capped/captain/trip-1",
+      "pool": "wide-wrong",
+      "policy": "capped",
+      "rank": "captain",
+      "seed": "trip-1",
+      "expect": {
+        "deck": [
+          {
+            "itemId": "ww-4",
+            "choices": [
+              "Wide Wrong Aircraft 4",
+              "Wide Wrong Aircraft 4 (wrong 1)",
+              "Wide Wrong Aircraft 4 (wrong 3)",
+              "Wide Wrong Aircraft 4 (wrong 2)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-2",
+            "choices": [
+              "Wide Wrong Aircraft 2 (wrong 2)",
+              "Wide Wrong Aircraft 2 (wrong 3)",
+              "Wide Wrong Aircraft 2",
+              "Wide Wrong Aircraft 2 (wrong 1)"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-5",
+            "choices": [
+              "Wide Wrong Aircraft 5",
+              "Wide Wrong Aircraft 5 (wrong 1)",
+              "Wide Wrong Aircraft 5 (wrong 3)",
+              "Wide Wrong Aircraft 5 (wrong 2)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-9",
+            "choices": [
+              "Wide Wrong Aircraft 9 (wrong 2)",
+              "Wide Wrong Aircraft 9",
+              "Wide Wrong Aircraft 9 (wrong 3)",
+              "Wide Wrong Aircraft 9 (wrong 5)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-6",
+            "choices": [
+              "Wide Wrong Aircraft 6",
+              "Wide Wrong Aircraft 6 (wrong 4)",
+              "Wide Wrong Aircraft 6 (wrong 2)",
+              "Wide Wrong Aircraft 6 (wrong 5)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-3",
+            "choices": [
+              "Wide Wrong Aircraft 3 (wrong 4)",
+              "Wide Wrong Aircraft 3",
+              "Wide Wrong Aircraft 3 (wrong 2)",
+              "Wide Wrong Aircraft 3 (wrong 3)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-8",
+            "choices": [
+              "Wide Wrong Aircraft 8 (wrong 1)",
+              "Wide Wrong Aircraft 8 (wrong 4)",
+              "Wide Wrong Aircraft 8 (wrong 2)",
+              "Wide Wrong Aircraft 8"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-9",
+            "choices": [
+              "Wide Wrong Aircraft 9 (wrong 5)",
+              "Wide Wrong Aircraft 9 (wrong 3)",
+              "Wide Wrong Aircraft 9",
+              "Wide Wrong Aircraft 9 (wrong 1)"
+            ],
+            "correctIndex": 2,
+            "repeat": true
+          },
+          {
+            "itemId": "ww-1",
+            "choices": [
+              "Wide Wrong Aircraft 1 (wrong 1)",
+              "Wide Wrong Aircraft 1 (wrong 2)",
+              "Wide Wrong Aircraft 1 (wrong 3)",
+              "Wide Wrong Aircraft 1"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-7",
+            "choices": [
+              "Wide Wrong Aircraft 7 (wrong 1)",
+              "Wide Wrong Aircraft 7",
+              "Wide Wrong Aircraft 7 (wrong 3)",
+              "Wide Wrong Aircraft 7 (wrong 2)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "wide-wrong/capped/check-airman/trip-1",
+      "pool": "wide-wrong",
+      "policy": "capped",
+      "rank": "check-airman",
+      "seed": "trip-1",
+      "expect": {
+        "deck": [
+          {
+            "itemId": "ww-11",
+            "choices": [
+              "Wide Wrong Aircraft 11 (wrong 2)",
+              "Wide Wrong Aircraft 11",
+              "Wide Wrong Aircraft 11 (wrong 3)",
+              "Wide Wrong Aircraft 11 (wrong 1)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-5",
+            "choices": [
+              "Wide Wrong Aircraft 5 (wrong 1)",
+              "Wide Wrong Aircraft 5 (wrong 3)",
+              "Wide Wrong Aircraft 5",
+              "Wide Wrong Aircraft 5 (wrong 2)"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-2",
+            "choices": [
+              "Wide Wrong Aircraft 2 (wrong 2)",
+              "Wide Wrong Aircraft 2 (wrong 4)",
+              "Wide Wrong Aircraft 2 (wrong 1)",
+              "Wide Wrong Aircraft 2"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-3",
+            "choices": [
+              "Wide Wrong Aircraft 3 (wrong 2)",
+              "Wide Wrong Aircraft 3",
+              "Wide Wrong Aircraft 3 (wrong 1)",
+              "Wide Wrong Aircraft 3 (wrong 5)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-1",
+            "choices": [
+              "Wide Wrong Aircraft 1",
+              "Wide Wrong Aircraft 1 (wrong 2)",
+              "Wide Wrong Aircraft 1 (wrong 3)",
+              "Wide Wrong Aircraft 1 (wrong 1)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-4",
+            "choices": [
+              "Wide Wrong Aircraft 4 (wrong 1)",
+              "Wide Wrong Aircraft 4 (wrong 3)",
+              "Wide Wrong Aircraft 4 (wrong 2)",
+              "Wide Wrong Aircraft 4"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-10",
+            "choices": [
+              "Wide Wrong Aircraft 10",
+              "Wide Wrong Aircraft 10 (wrong 3)",
+              "Wide Wrong Aircraft 10 (wrong 1)",
+              "Wide Wrong Aircraft 10 (wrong 2)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-8",
+            "choices": [
+              "Wide Wrong Aircraft 8 (wrong 1)",
+              "Wide Wrong Aircraft 8",
+              "Wide Wrong Aircraft 8 (wrong 3)",
+              "Wide Wrong Aircraft 8 (wrong 4)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-6",
+            "choices": [
+              "Wide Wrong Aircraft 6 (wrong 1)",
+              "Wide Wrong Aircraft 6 (wrong 3)",
+              "Wide Wrong Aircraft 6",
+              "Wide Wrong Aircraft 6 (wrong 4)"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-9",
+            "choices": [
+              "Wide Wrong Aircraft 9",
+              "Wide Wrong Aircraft 9 (wrong 4)",
+              "Wide Wrong Aircraft 9 (wrong 2)",
+              "Wide Wrong Aircraft 9 (wrong 1)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "wide-wrong/capped/chief-pilot/trip-1",
+      "pool": "wide-wrong",
+      "policy": "capped",
+      "rank": "chief-pilot",
+      "seed": "trip-1",
+      "expect": {
+        "deck": [
+          {
+            "itemId": "ww-6",
+            "choices": [
+              "Wide Wrong Aircraft 6 (wrong 3)",
+              "Wide Wrong Aircraft 6 (wrong 2)",
+              "Wide Wrong Aircraft 6 (wrong 4)",
+              "Wide Wrong Aircraft 6"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-12",
+            "choices": [
+              "Wide Wrong Aircraft 12 (wrong 5)",
+              "Wide Wrong Aircraft 12 (wrong 4)",
+              "Wide Wrong Aircraft 12 (wrong 1)",
+              "Wide Wrong Aircraft 12"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-1",
+            "choices": [
+              "Wide Wrong Aircraft 1",
+              "Wide Wrong Aircraft 1 (wrong 1)",
+              "Wide Wrong Aircraft 1 (wrong 3)",
+              "Wide Wrong Aircraft 1 (wrong 2)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-7",
+            "choices": [
+              "Wide Wrong Aircraft 7 (wrong 2)",
+              "Wide Wrong Aircraft 7 (wrong 1)",
+              "Wide Wrong Aircraft 7",
+              "Wide Wrong Aircraft 7 (wrong 3)"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-5",
+            "choices": [
+              "Wide Wrong Aircraft 5 (wrong 3)",
+              "Wide Wrong Aircraft 5",
+              "Wide Wrong Aircraft 5 (wrong 1)",
+              "Wide Wrong Aircraft 5 (wrong 2)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-3",
+            "choices": [
+              "Wide Wrong Aircraft 3",
+              "Wide Wrong Aircraft 3 (wrong 1)",
+              "Wide Wrong Aircraft 3 (wrong 2)",
+              "Wide Wrong Aircraft 3 (wrong 3)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-4",
+            "choices": [
+              "Wide Wrong Aircraft 4 (wrong 1)",
+              "Wide Wrong Aircraft 4",
+              "Wide Wrong Aircraft 4 (wrong 3)",
+              "Wide Wrong Aircraft 4 (wrong 2)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-8",
+            "choices": [
+              "Wide Wrong Aircraft 8",
+              "Wide Wrong Aircraft 8 (wrong 4)",
+              "Wide Wrong Aircraft 8 (wrong 3)",
+              "Wide Wrong Aircraft 8 (wrong 1)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-9",
+            "choices": [
+              "Wide Wrong Aircraft 9 (wrong 1)",
+              "Wide Wrong Aircraft 9 (wrong 5)",
+              "Wide Wrong Aircraft 9",
+              "Wide Wrong Aircraft 9 (wrong 4)"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-10",
+            "choices": [
+              "Wide Wrong Aircraft 10 (wrong 1)",
+              "Wide Wrong Aircraft 10",
+              "Wide Wrong Aircraft 10 (wrong 2)",
+              "Wide Wrong Aircraft 10 (wrong 3)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "wide-wrong/capped-distinct-answer/trainee/trip-1",
+      "pool": "wide-wrong",
+      "policy": "capped-distinct-answer",
+      "rank": "trainee",
+      "seed": "trip-1",
+      "expect": {
+        "deck": [
+          {
+            "itemId": "ww-3",
+            "choices": [
+              "Wide Wrong Aircraft 3 (wrong 2)",
+              "Wide Wrong Aircraft 3 (wrong 3)",
+              "Wide Wrong Aircraft 3 (wrong 5)",
+              "Wide Wrong Aircraft 3"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-3",
+            "choices": [
+              "Wide Wrong Aircraft 3 (wrong 5)",
+              "Wide Wrong Aircraft 3",
+              "Wide Wrong Aircraft 3 (wrong 4)",
+              "Wide Wrong Aircraft 3 (wrong 3)"
+            ],
+            "correctIndex": 1,
+            "repeat": true
+          },
+          {
+            "itemId": "ww-2",
+            "choices": [
+              "Wide Wrong Aircraft 2 (wrong 1)",
+              "Wide Wrong Aircraft 2",
+              "Wide Wrong Aircraft 2 (wrong 3)",
+              "Wide Wrong Aircraft 2 (wrong 2)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-2",
+            "choices": [
+              "Wide Wrong Aircraft 2 (wrong 2)",
+              "Wide Wrong Aircraft 2 (wrong 1)",
+              "Wide Wrong Aircraft 2 (wrong 3)",
+              "Wide Wrong Aircraft 2"
+            ],
+            "correctIndex": 3,
+            "repeat": true
+          },
+          {
+            "itemId": "ww-1",
+            "choices": [
+              "Wide Wrong Aircraft 1",
+              "Wide Wrong Aircraft 1 (wrong 2)",
+              "Wide Wrong Aircraft 1 (wrong 3)",
+              "Wide Wrong Aircraft 1 (wrong 1)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-1",
+            "choices": [
+              "Wide Wrong Aircraft 1 (wrong 1)",
+              "Wide Wrong Aircraft 1 (wrong 3)",
+              "Wide Wrong Aircraft 1",
+              "Wide Wrong Aircraft 1 (wrong 2)"
+            ],
+            "correctIndex": 2,
+            "repeat": true
+          },
+          {
+            "itemId": "ww-2",
+            "choices": [
+              "Wide Wrong Aircraft 2 (wrong 4)",
+              "Wide Wrong Aircraft 2 (wrong 2)",
+              "Wide Wrong Aircraft 2",
+              "Wide Wrong Aircraft 2 (wrong 1)"
+            ],
+            "correctIndex": 2,
+            "repeat": true
+          },
+          {
+            "itemId": "ww-3",
+            "choices": [
+              "Wide Wrong Aircraft 3",
+              "Wide Wrong Aircraft 3 (wrong 4)",
+              "Wide Wrong Aircraft 3 (wrong 2)",
+              "Wide Wrong Aircraft 3 (wrong 3)"
+            ],
+            "correctIndex": 0,
+            "repeat": true
+          },
+          {
+            "itemId": "ww-1",
+            "choices": [
+              "Wide Wrong Aircraft 1 (wrong 1)",
+              "Wide Wrong Aircraft 1",
+              "Wide Wrong Aircraft 1 (wrong 2)",
+              "Wide Wrong Aircraft 1 (wrong 3)"
+            ],
+            "correctIndex": 1,
+            "repeat": true
+          },
+          {
+            "itemId": "ww-3",
+            "choices": [
+              "Wide Wrong Aircraft 3",
+              "Wide Wrong Aircraft 3 (wrong 1)",
+              "Wide Wrong Aircraft 3 (wrong 2)",
+              "Wide Wrong Aircraft 3 (wrong 3)"
+            ],
+            "correctIndex": 0,
+            "repeat": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "wide-wrong/capped-distinct-answer/first-officer/trip-1",
+      "pool": "wide-wrong",
+      "policy": "capped-distinct-answer",
+      "rank": "first-officer",
+      "seed": "trip-1",
+      "expect": {
+        "deck": [
+          {
+            "itemId": "ww-5",
+            "choices": [
+              "Wide Wrong Aircraft 5 (wrong 4)",
+              "Wide Wrong Aircraft 5 (wrong 3)",
+              "Wide Wrong Aircraft 5",
+              "Wide Wrong Aircraft 5 (wrong 1)"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-3",
+            "choices": [
+              "Wide Wrong Aircraft 3 (wrong 3)",
+              "Wide Wrong Aircraft 3 (wrong 5)",
+              "Wide Wrong Aircraft 3 (wrong 1)",
+              "Wide Wrong Aircraft 3"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-5",
+            "choices": [
+              "Wide Wrong Aircraft 5 (wrong 3)",
+              "Wide Wrong Aircraft 5 (wrong 2)",
+              "Wide Wrong Aircraft 5",
+              "Wide Wrong Aircraft 5 (wrong 4)"
+            ],
+            "correctIndex": 2,
+            "repeat": true
+          },
+          {
+            "itemId": "ww-1",
+            "choices": [
+              "Wide Wrong Aircraft 1",
+              "Wide Wrong Aircraft 1 (wrong 2)",
+              "Wide Wrong Aircraft 1 (wrong 1)",
+              "Wide Wrong Aircraft 1 (wrong 3)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-2",
+            "choices": [
+              "Wide Wrong Aircraft 2 (wrong 2)",
+              "Wide Wrong Aircraft 2 (wrong 3)",
+              "Wide Wrong Aircraft 2 (wrong 1)",
+              "Wide Wrong Aircraft 2"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-4",
+            "choices": [
+              "Wide Wrong Aircraft 4 (wrong 3)",
+              "Wide Wrong Aircraft 4",
+              "Wide Wrong Aircraft 4 (wrong 1)",
+              "Wide Wrong Aircraft 4 (wrong 2)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-2",
+            "choices": [
+              "Wide Wrong Aircraft 2 (wrong 2)",
+              "Wide Wrong Aircraft 2",
+              "Wide Wrong Aircraft 2 (wrong 4)",
+              "Wide Wrong Aircraft 2 (wrong 1)"
+            ],
+            "correctIndex": 1,
+            "repeat": true
+          },
+          {
+            "itemId": "ww-4",
+            "choices": [
+              "Wide Wrong Aircraft 4",
+              "Wide Wrong Aircraft 4 (wrong 1)",
+              "Wide Wrong Aircraft 4 (wrong 3)",
+              "Wide Wrong Aircraft 4 (wrong 2)"
+            ],
+            "correctIndex": 0,
+            "repeat": true
+          },
+          {
+            "itemId": "ww-6",
+            "choices": [
+              "Wide Wrong Aircraft 6 (wrong 1)",
+              "Wide Wrong Aircraft 6",
+              "Wide Wrong Aircraft 6 (wrong 5)",
+              "Wide Wrong Aircraft 6 (wrong 2)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-6",
+            "choices": [
+              "Wide Wrong Aircraft 6",
+              "Wide Wrong Aircraft 6 (wrong 5)",
+              "Wide Wrong Aircraft 6 (wrong 3)",
+              "Wide Wrong Aircraft 6 (wrong 1)"
+            ],
+            "correctIndex": 0,
+            "repeat": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "wide-wrong/capped-distinct-answer/captain/trip-1",
+      "pool": "wide-wrong",
+      "policy": "capped-distinct-answer",
+      "rank": "captain",
+      "seed": "trip-1",
+      "expect": {
+        "deck": [
+          {
+            "itemId": "ww-4",
+            "choices": [
+              "Wide Wrong Aircraft 4",
+              "Wide Wrong Aircraft 4 (wrong 1)",
+              "Wide Wrong Aircraft 4 (wrong 3)",
+              "Wide Wrong Aircraft 4 (wrong 2)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-2",
+            "choices": [
+              "Wide Wrong Aircraft 2 (wrong 2)",
+              "Wide Wrong Aircraft 2 (wrong 3)",
+              "Wide Wrong Aircraft 2",
+              "Wide Wrong Aircraft 2 (wrong 1)"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-5",
+            "choices": [
+              "Wide Wrong Aircraft 5",
+              "Wide Wrong Aircraft 5 (wrong 1)",
+              "Wide Wrong Aircraft 5 (wrong 3)",
+              "Wide Wrong Aircraft 5 (wrong 2)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-9",
+            "choices": [
+              "Wide Wrong Aircraft 9 (wrong 2)",
+              "Wide Wrong Aircraft 9",
+              "Wide Wrong Aircraft 9 (wrong 3)",
+              "Wide Wrong Aircraft 9 (wrong 5)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-6",
+            "choices": [
+              "Wide Wrong Aircraft 6",
+              "Wide Wrong Aircraft 6 (wrong 4)",
+              "Wide Wrong Aircraft 6 (wrong 2)",
+              "Wide Wrong Aircraft 6 (wrong 5)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-3",
+            "choices": [
+              "Wide Wrong Aircraft 3 (wrong 4)",
+              "Wide Wrong Aircraft 3",
+              "Wide Wrong Aircraft 3 (wrong 2)",
+              "Wide Wrong Aircraft 3 (wrong 3)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-8",
+            "choices": [
+              "Wide Wrong Aircraft 8 (wrong 1)",
+              "Wide Wrong Aircraft 8 (wrong 4)",
+              "Wide Wrong Aircraft 8 (wrong 2)",
+              "Wide Wrong Aircraft 8"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-9",
+            "choices": [
+              "Wide Wrong Aircraft 9 (wrong 5)",
+              "Wide Wrong Aircraft 9 (wrong 3)",
+              "Wide Wrong Aircraft 9",
+              "Wide Wrong Aircraft 9 (wrong 1)"
+            ],
+            "correctIndex": 2,
+            "repeat": true
+          },
+          {
+            "itemId": "ww-1",
+            "choices": [
+              "Wide Wrong Aircraft 1 (wrong 1)",
+              "Wide Wrong Aircraft 1 (wrong 2)",
+              "Wide Wrong Aircraft 1 (wrong 3)",
+              "Wide Wrong Aircraft 1"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-7",
+            "choices": [
+              "Wide Wrong Aircraft 7 (wrong 1)",
+              "Wide Wrong Aircraft 7",
+              "Wide Wrong Aircraft 7 (wrong 3)",
+              "Wide Wrong Aircraft 7 (wrong 2)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "wide-wrong/capped-distinct-answer/check-airman/trip-1",
+      "pool": "wide-wrong",
+      "policy": "capped-distinct-answer",
+      "rank": "check-airman",
+      "seed": "trip-1",
+      "expect": {
+        "deck": [
+          {
+            "itemId": "ww-11",
+            "choices": [
+              "Wide Wrong Aircraft 11 (wrong 2)",
+              "Wide Wrong Aircraft 11",
+              "Wide Wrong Aircraft 11 (wrong 3)",
+              "Wide Wrong Aircraft 11 (wrong 1)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-5",
+            "choices": [
+              "Wide Wrong Aircraft 5 (wrong 1)",
+              "Wide Wrong Aircraft 5 (wrong 3)",
+              "Wide Wrong Aircraft 5",
+              "Wide Wrong Aircraft 5 (wrong 2)"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-2",
+            "choices": [
+              "Wide Wrong Aircraft 2 (wrong 2)",
+              "Wide Wrong Aircraft 2 (wrong 4)",
+              "Wide Wrong Aircraft 2 (wrong 1)",
+              "Wide Wrong Aircraft 2"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-3",
+            "choices": [
+              "Wide Wrong Aircraft 3 (wrong 2)",
+              "Wide Wrong Aircraft 3",
+              "Wide Wrong Aircraft 3 (wrong 1)",
+              "Wide Wrong Aircraft 3 (wrong 5)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-1",
+            "choices": [
+              "Wide Wrong Aircraft 1",
+              "Wide Wrong Aircraft 1 (wrong 2)",
+              "Wide Wrong Aircraft 1 (wrong 3)",
+              "Wide Wrong Aircraft 1 (wrong 1)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-4",
+            "choices": [
+              "Wide Wrong Aircraft 4 (wrong 1)",
+              "Wide Wrong Aircraft 4 (wrong 3)",
+              "Wide Wrong Aircraft 4 (wrong 2)",
+              "Wide Wrong Aircraft 4"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-10",
+            "choices": [
+              "Wide Wrong Aircraft 10",
+              "Wide Wrong Aircraft 10 (wrong 3)",
+              "Wide Wrong Aircraft 10 (wrong 1)",
+              "Wide Wrong Aircraft 10 (wrong 2)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-8",
+            "choices": [
+              "Wide Wrong Aircraft 8 (wrong 1)",
+              "Wide Wrong Aircraft 8",
+              "Wide Wrong Aircraft 8 (wrong 3)",
+              "Wide Wrong Aircraft 8 (wrong 4)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-6",
+            "choices": [
+              "Wide Wrong Aircraft 6 (wrong 1)",
+              "Wide Wrong Aircraft 6 (wrong 3)",
+              "Wide Wrong Aircraft 6",
+              "Wide Wrong Aircraft 6 (wrong 4)"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-9",
+            "choices": [
+              "Wide Wrong Aircraft 9",
+              "Wide Wrong Aircraft 9 (wrong 4)",
+              "Wide Wrong Aircraft 9 (wrong 2)",
+              "Wide Wrong Aircraft 9 (wrong 1)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "wide-wrong/capped-distinct-answer/chief-pilot/trip-1",
+      "pool": "wide-wrong",
+      "policy": "capped-distinct-answer",
+      "rank": "chief-pilot",
+      "seed": "trip-1",
+      "expect": {
+        "deck": [
+          {
+            "itemId": "ww-6",
+            "choices": [
+              "Wide Wrong Aircraft 6 (wrong 3)",
+              "Wide Wrong Aircraft 6 (wrong 2)",
+              "Wide Wrong Aircraft 6 (wrong 4)",
+              "Wide Wrong Aircraft 6"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-12",
+            "choices": [
+              "Wide Wrong Aircraft 12 (wrong 5)",
+              "Wide Wrong Aircraft 12 (wrong 4)",
+              "Wide Wrong Aircraft 12 (wrong 1)",
+              "Wide Wrong Aircraft 12"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-1",
+            "choices": [
+              "Wide Wrong Aircraft 1",
+              "Wide Wrong Aircraft 1 (wrong 1)",
+              "Wide Wrong Aircraft 1 (wrong 3)",
+              "Wide Wrong Aircraft 1 (wrong 2)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-7",
+            "choices": [
+              "Wide Wrong Aircraft 7 (wrong 2)",
+              "Wide Wrong Aircraft 7 (wrong 1)",
+              "Wide Wrong Aircraft 7",
+              "Wide Wrong Aircraft 7 (wrong 3)"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-5",
+            "choices": [
+              "Wide Wrong Aircraft 5 (wrong 3)",
+              "Wide Wrong Aircraft 5",
+              "Wide Wrong Aircraft 5 (wrong 1)",
+              "Wide Wrong Aircraft 5 (wrong 2)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-3",
+            "choices": [
+              "Wide Wrong Aircraft 3",
+              "Wide Wrong Aircraft 3 (wrong 1)",
+              "Wide Wrong Aircraft 3 (wrong 2)",
+              "Wide Wrong Aircraft 3 (wrong 3)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-4",
+            "choices": [
+              "Wide Wrong Aircraft 4 (wrong 1)",
+              "Wide Wrong Aircraft 4",
+              "Wide Wrong Aircraft 4 (wrong 3)",
+              "Wide Wrong Aircraft 4 (wrong 2)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-8",
+            "choices": [
+              "Wide Wrong Aircraft 8",
+              "Wide Wrong Aircraft 8 (wrong 4)",
+              "Wide Wrong Aircraft 8 (wrong 3)",
+              "Wide Wrong Aircraft 8 (wrong 1)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-9",
+            "choices": [
+              "Wide Wrong Aircraft 9 (wrong 1)",
+              "Wide Wrong Aircraft 9 (wrong 5)",
+              "Wide Wrong Aircraft 9",
+              "Wide Wrong Aircraft 9 (wrong 4)"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-10",
+            "choices": [
+              "Wide Wrong Aircraft 10 (wrong 1)",
+              "Wide Wrong Aircraft 10",
+              "Wide Wrong Aircraft 10 (wrong 2)",
+              "Wide Wrong Aircraft 10 (wrong 3)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "wide-wrong/capped-per-airport/trainee/trip-1",
+      "pool": "wide-wrong",
+      "policy": "capped-per-airport",
+      "rank": "trainee",
+      "seed": "trip-1",
+      "expect": {
+        "deck": [
+          {
+            "itemId": "ww-3",
+            "choices": [
+              "Wide Wrong Aircraft 3 (wrong 2)",
+              "Wide Wrong Aircraft 3 (wrong 3)",
+              "Wide Wrong Aircraft 3 (wrong 5)",
+              "Wide Wrong Aircraft 3"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-3",
+            "choices": [
+              "Wide Wrong Aircraft 3 (wrong 5)",
+              "Wide Wrong Aircraft 3",
+              "Wide Wrong Aircraft 3 (wrong 4)",
+              "Wide Wrong Aircraft 3 (wrong 3)"
+            ],
+            "correctIndex": 1,
+            "repeat": true
+          },
+          {
+            "itemId": "ww-2",
+            "choices": [
+              "Wide Wrong Aircraft 2 (wrong 1)",
+              "Wide Wrong Aircraft 2",
+              "Wide Wrong Aircraft 2 (wrong 3)",
+              "Wide Wrong Aircraft 2 (wrong 2)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-2",
+            "choices": [
+              "Wide Wrong Aircraft 2 (wrong 2)",
+              "Wide Wrong Aircraft 2 (wrong 1)",
+              "Wide Wrong Aircraft 2 (wrong 3)",
+              "Wide Wrong Aircraft 2"
+            ],
+            "correctIndex": 3,
+            "repeat": true
+          },
+          {
+            "itemId": "ww-1",
+            "choices": [
+              "Wide Wrong Aircraft 1",
+              "Wide Wrong Aircraft 1 (wrong 2)",
+              "Wide Wrong Aircraft 1 (wrong 3)",
+              "Wide Wrong Aircraft 1 (wrong 1)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-1",
+            "choices": [
+              "Wide Wrong Aircraft 1 (wrong 1)",
+              "Wide Wrong Aircraft 1 (wrong 3)",
+              "Wide Wrong Aircraft 1",
+              "Wide Wrong Aircraft 1 (wrong 2)"
+            ],
+            "correctIndex": 2,
+            "repeat": true
+          },
+          {
+            "itemId": "ww-2",
+            "choices": [
+              "Wide Wrong Aircraft 2 (wrong 4)",
+              "Wide Wrong Aircraft 2 (wrong 2)",
+              "Wide Wrong Aircraft 2",
+              "Wide Wrong Aircraft 2 (wrong 1)"
+            ],
+            "correctIndex": 2,
+            "repeat": true
+          },
+          {
+            "itemId": "ww-3",
+            "choices": [
+              "Wide Wrong Aircraft 3",
+              "Wide Wrong Aircraft 3 (wrong 4)",
+              "Wide Wrong Aircraft 3 (wrong 2)",
+              "Wide Wrong Aircraft 3 (wrong 3)"
+            ],
+            "correctIndex": 0,
+            "repeat": true
+          },
+          {
+            "itemId": "ww-1",
+            "choices": [
+              "Wide Wrong Aircraft 1 (wrong 1)",
+              "Wide Wrong Aircraft 1",
+              "Wide Wrong Aircraft 1 (wrong 2)",
+              "Wide Wrong Aircraft 1 (wrong 3)"
+            ],
+            "correctIndex": 1,
+            "repeat": true
+          },
+          {
+            "itemId": "ww-3",
+            "choices": [
+              "Wide Wrong Aircraft 3",
+              "Wide Wrong Aircraft 3 (wrong 1)",
+              "Wide Wrong Aircraft 3 (wrong 2)",
+              "Wide Wrong Aircraft 3 (wrong 3)"
+            ],
+            "correctIndex": 0,
+            "repeat": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "wide-wrong/capped-per-airport/first-officer/trip-1",
+      "pool": "wide-wrong",
+      "policy": "capped-per-airport",
+      "rank": "first-officer",
+      "seed": "trip-1",
+      "expect": {
+        "deck": [
+          {
+            "itemId": "ww-5",
+            "choices": [
+              "Wide Wrong Aircraft 5 (wrong 4)",
+              "Wide Wrong Aircraft 5 (wrong 3)",
+              "Wide Wrong Aircraft 5",
+              "Wide Wrong Aircraft 5 (wrong 1)"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-3",
+            "choices": [
+              "Wide Wrong Aircraft 3 (wrong 3)",
+              "Wide Wrong Aircraft 3 (wrong 5)",
+              "Wide Wrong Aircraft 3 (wrong 1)",
+              "Wide Wrong Aircraft 3"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-5",
+            "choices": [
+              "Wide Wrong Aircraft 5 (wrong 3)",
+              "Wide Wrong Aircraft 5 (wrong 2)",
+              "Wide Wrong Aircraft 5",
+              "Wide Wrong Aircraft 5 (wrong 4)"
+            ],
+            "correctIndex": 2,
+            "repeat": true
+          },
+          {
+            "itemId": "ww-1",
+            "choices": [
+              "Wide Wrong Aircraft 1",
+              "Wide Wrong Aircraft 1 (wrong 2)",
+              "Wide Wrong Aircraft 1 (wrong 1)",
+              "Wide Wrong Aircraft 1 (wrong 3)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-2",
+            "choices": [
+              "Wide Wrong Aircraft 2 (wrong 2)",
+              "Wide Wrong Aircraft 2 (wrong 3)",
+              "Wide Wrong Aircraft 2 (wrong 1)",
+              "Wide Wrong Aircraft 2"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-4",
+            "choices": [
+              "Wide Wrong Aircraft 4 (wrong 3)",
+              "Wide Wrong Aircraft 4",
+              "Wide Wrong Aircraft 4 (wrong 1)",
+              "Wide Wrong Aircraft 4 (wrong 2)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-2",
+            "choices": [
+              "Wide Wrong Aircraft 2 (wrong 2)",
+              "Wide Wrong Aircraft 2",
+              "Wide Wrong Aircraft 2 (wrong 4)",
+              "Wide Wrong Aircraft 2 (wrong 1)"
+            ],
+            "correctIndex": 1,
+            "repeat": true
+          },
+          {
+            "itemId": "ww-4",
+            "choices": [
+              "Wide Wrong Aircraft 4",
+              "Wide Wrong Aircraft 4 (wrong 1)",
+              "Wide Wrong Aircraft 4 (wrong 3)",
+              "Wide Wrong Aircraft 4 (wrong 2)"
+            ],
+            "correctIndex": 0,
+            "repeat": true
+          },
+          {
+            "itemId": "ww-6",
+            "choices": [
+              "Wide Wrong Aircraft 6 (wrong 1)",
+              "Wide Wrong Aircraft 6",
+              "Wide Wrong Aircraft 6 (wrong 5)",
+              "Wide Wrong Aircraft 6 (wrong 2)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-6",
+            "choices": [
+              "Wide Wrong Aircraft 6",
+              "Wide Wrong Aircraft 6 (wrong 5)",
+              "Wide Wrong Aircraft 6 (wrong 3)",
+              "Wide Wrong Aircraft 6 (wrong 1)"
+            ],
+            "correctIndex": 0,
+            "repeat": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "wide-wrong/capped-per-airport/captain/trip-1",
+      "pool": "wide-wrong",
+      "policy": "capped-per-airport",
+      "rank": "captain",
+      "seed": "trip-1",
+      "expect": {
+        "deck": [
+          {
+            "itemId": "ww-4",
+            "choices": [
+              "Wide Wrong Aircraft 4",
+              "Wide Wrong Aircraft 4 (wrong 1)",
+              "Wide Wrong Aircraft 4 (wrong 3)",
+              "Wide Wrong Aircraft 4 (wrong 2)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-2",
+            "choices": [
+              "Wide Wrong Aircraft 2 (wrong 2)",
+              "Wide Wrong Aircraft 2 (wrong 3)",
+              "Wide Wrong Aircraft 2",
+              "Wide Wrong Aircraft 2 (wrong 1)"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-5",
+            "choices": [
+              "Wide Wrong Aircraft 5",
+              "Wide Wrong Aircraft 5 (wrong 1)",
+              "Wide Wrong Aircraft 5 (wrong 3)",
+              "Wide Wrong Aircraft 5 (wrong 2)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-9",
+            "choices": [
+              "Wide Wrong Aircraft 9 (wrong 2)",
+              "Wide Wrong Aircraft 9",
+              "Wide Wrong Aircraft 9 (wrong 3)",
+              "Wide Wrong Aircraft 9 (wrong 5)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-6",
+            "choices": [
+              "Wide Wrong Aircraft 6",
+              "Wide Wrong Aircraft 6 (wrong 4)",
+              "Wide Wrong Aircraft 6 (wrong 2)",
+              "Wide Wrong Aircraft 6 (wrong 5)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-3",
+            "choices": [
+              "Wide Wrong Aircraft 3 (wrong 4)",
+              "Wide Wrong Aircraft 3",
+              "Wide Wrong Aircraft 3 (wrong 2)",
+              "Wide Wrong Aircraft 3 (wrong 3)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-8",
+            "choices": [
+              "Wide Wrong Aircraft 8 (wrong 1)",
+              "Wide Wrong Aircraft 8 (wrong 4)",
+              "Wide Wrong Aircraft 8 (wrong 2)",
+              "Wide Wrong Aircraft 8"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-9",
+            "choices": [
+              "Wide Wrong Aircraft 9 (wrong 5)",
+              "Wide Wrong Aircraft 9 (wrong 3)",
+              "Wide Wrong Aircraft 9",
+              "Wide Wrong Aircraft 9 (wrong 1)"
+            ],
+            "correctIndex": 2,
+            "repeat": true
+          },
+          {
+            "itemId": "ww-1",
+            "choices": [
+              "Wide Wrong Aircraft 1 (wrong 1)",
+              "Wide Wrong Aircraft 1 (wrong 2)",
+              "Wide Wrong Aircraft 1 (wrong 3)",
+              "Wide Wrong Aircraft 1"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-7",
+            "choices": [
+              "Wide Wrong Aircraft 7 (wrong 1)",
+              "Wide Wrong Aircraft 7",
+              "Wide Wrong Aircraft 7 (wrong 3)",
+              "Wide Wrong Aircraft 7 (wrong 2)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "wide-wrong/capped-per-airport/check-airman/trip-1",
+      "pool": "wide-wrong",
+      "policy": "capped-per-airport",
+      "rank": "check-airman",
+      "seed": "trip-1",
+      "expect": {
+        "deck": [
+          {
+            "itemId": "ww-11",
+            "choices": [
+              "Wide Wrong Aircraft 11 (wrong 2)",
+              "Wide Wrong Aircraft 11",
+              "Wide Wrong Aircraft 11 (wrong 3)",
+              "Wide Wrong Aircraft 11 (wrong 1)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-5",
+            "choices": [
+              "Wide Wrong Aircraft 5 (wrong 1)",
+              "Wide Wrong Aircraft 5 (wrong 3)",
+              "Wide Wrong Aircraft 5",
+              "Wide Wrong Aircraft 5 (wrong 2)"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-2",
+            "choices": [
+              "Wide Wrong Aircraft 2 (wrong 2)",
+              "Wide Wrong Aircraft 2 (wrong 4)",
+              "Wide Wrong Aircraft 2 (wrong 1)",
+              "Wide Wrong Aircraft 2"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-3",
+            "choices": [
+              "Wide Wrong Aircraft 3 (wrong 2)",
+              "Wide Wrong Aircraft 3",
+              "Wide Wrong Aircraft 3 (wrong 1)",
+              "Wide Wrong Aircraft 3 (wrong 5)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-1",
+            "choices": [
+              "Wide Wrong Aircraft 1",
+              "Wide Wrong Aircraft 1 (wrong 2)",
+              "Wide Wrong Aircraft 1 (wrong 3)",
+              "Wide Wrong Aircraft 1 (wrong 1)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-4",
+            "choices": [
+              "Wide Wrong Aircraft 4 (wrong 1)",
+              "Wide Wrong Aircraft 4 (wrong 3)",
+              "Wide Wrong Aircraft 4 (wrong 2)",
+              "Wide Wrong Aircraft 4"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-10",
+            "choices": [
+              "Wide Wrong Aircraft 10",
+              "Wide Wrong Aircraft 10 (wrong 3)",
+              "Wide Wrong Aircraft 10 (wrong 1)",
+              "Wide Wrong Aircraft 10 (wrong 2)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-8",
+            "choices": [
+              "Wide Wrong Aircraft 8 (wrong 1)",
+              "Wide Wrong Aircraft 8",
+              "Wide Wrong Aircraft 8 (wrong 3)",
+              "Wide Wrong Aircraft 8 (wrong 4)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-6",
+            "choices": [
+              "Wide Wrong Aircraft 6 (wrong 1)",
+              "Wide Wrong Aircraft 6 (wrong 3)",
+              "Wide Wrong Aircraft 6",
+              "Wide Wrong Aircraft 6 (wrong 4)"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-9",
+            "choices": [
+              "Wide Wrong Aircraft 9",
+              "Wide Wrong Aircraft 9 (wrong 4)",
+              "Wide Wrong Aircraft 9 (wrong 2)",
+              "Wide Wrong Aircraft 9 (wrong 1)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "wide-wrong/capped-per-airport/chief-pilot/trip-1",
+      "pool": "wide-wrong",
+      "policy": "capped-per-airport",
+      "rank": "chief-pilot",
+      "seed": "trip-1",
+      "expect": {
+        "deck": [
+          {
+            "itemId": "ww-6",
+            "choices": [
+              "Wide Wrong Aircraft 6 (wrong 3)",
+              "Wide Wrong Aircraft 6 (wrong 2)",
+              "Wide Wrong Aircraft 6 (wrong 4)",
+              "Wide Wrong Aircraft 6"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-12",
+            "choices": [
+              "Wide Wrong Aircraft 12 (wrong 5)",
+              "Wide Wrong Aircraft 12 (wrong 4)",
+              "Wide Wrong Aircraft 12 (wrong 1)",
+              "Wide Wrong Aircraft 12"
+            ],
+            "correctIndex": 3,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-1",
+            "choices": [
+              "Wide Wrong Aircraft 1",
+              "Wide Wrong Aircraft 1 (wrong 1)",
+              "Wide Wrong Aircraft 1 (wrong 3)",
+              "Wide Wrong Aircraft 1 (wrong 2)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-7",
+            "choices": [
+              "Wide Wrong Aircraft 7 (wrong 2)",
+              "Wide Wrong Aircraft 7 (wrong 1)",
+              "Wide Wrong Aircraft 7",
+              "Wide Wrong Aircraft 7 (wrong 3)"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-5",
+            "choices": [
+              "Wide Wrong Aircraft 5 (wrong 3)",
+              "Wide Wrong Aircraft 5",
+              "Wide Wrong Aircraft 5 (wrong 1)",
+              "Wide Wrong Aircraft 5 (wrong 2)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-3",
+            "choices": [
+              "Wide Wrong Aircraft 3",
+              "Wide Wrong Aircraft 3 (wrong 1)",
+              "Wide Wrong Aircraft 3 (wrong 2)",
+              "Wide Wrong Aircraft 3 (wrong 3)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-4",
+            "choices": [
+              "Wide Wrong Aircraft 4 (wrong 1)",
+              "Wide Wrong Aircraft 4",
+              "Wide Wrong Aircraft 4 (wrong 3)",
+              "Wide Wrong Aircraft 4 (wrong 2)"
+            ],
+            "correctIndex": 1,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-8",
+            "choices": [
+              "Wide Wrong Aircraft 8",
+              "Wide Wrong Aircraft 8 (wrong 4)",
+              "Wide Wrong Aircraft 8 (wrong 3)",
+              "Wide Wrong Aircraft 8 (wrong 1)"
+            ],
+            "correctIndex": 0,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-9",
+            "choices": [
+              "Wide Wrong Aircraft 9 (wrong 1)",
+              "Wide Wrong Aircraft 9 (wrong 5)",
+              "Wide Wrong Aircraft 9",
+              "Wide Wrong Aircraft 9 (wrong 4)"
+            ],
+            "correctIndex": 2,
+            "repeat": false
+          },
+          {
+            "itemId": "ww-10",
+            "choices": [
+              "Wide Wrong Aircraft 10 (wrong 1)",
+              "Wide Wrong Aircraft 10",
+              "Wide Wrong Aircraft 10 (wrong 2)",
+              "Wide Wrong Aircraft 10 (wrong 3)"
+            ],
+            "correctIndex": 1,
             "repeat": false
           }
         ]

@@ -1,11 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { cleanCredit, exitCodeOf, photoSourceId, potdEntryData, resolveSeedPrincipal, seedRefusal } from "../src/content/demo-seed.js";
 import type { SeedConfig, SeedReport } from "../src/content/demo-seed.js";
 import { instagramHandle, matchPhoto, parsePlaneOfTheDay, potdCredit } from "../src/content/demo-seed-sources.js";
 import { readFirstSheet } from "../src/content/xlsx.js";
 import { CONTENT_HOLDS, heldItem } from "../src/content/content-holds.js";
-import { contentMappingFor } from "../src/content/content-modules.js";
+import type { ContentHold } from "../src/content/content-holds.js";
 import { MODULE_IDS } from "../src/rules/modules.js";
 import { xlsx } from "./fixtures.js";
 import type { TestCell } from "./fixtures.js";
@@ -262,12 +262,19 @@ describe("source ids and credits", () => {
   });
 });
 
-// Content holds (docs/plans/client-answers-2026-11-25.md Wave A); the seed side is in test/demo-seed.e2e.test.ts.
+// Content holds (docs/plans/client-answers-2026-11-25.md Wave A, snapshot plan U-3); the seed side is in test/demo-seed.e2e.test.ts.
 const HOLD_MIL = "aircraft-identifier-military";
-const HOLD_REAL_SHEET = "H:/Work/TheAviationArcade/docs/Military Airplane Identifier v1.xlsx";
+const HOLD_AS = "airport-spotter";
+const HOLD_SHEET_AS = "H:/Work/TheAviationArcade/docs/Airplane Games/2026-12-17/Airplane Games Game Files - Airport Spotter/Airport Spotter - Master Questions.xlsx";
+const TXL_FILE = "API_TXL_UNDATED_kkVavLm1Nvk.jpg";
 
 describe("content holds", () => {
-  it("holds mil-a7 while it names the C-17 photo, whatever the case or spacing of the file name", () => {
+  // The mechanism, on a synthetic hold with an id (the shipped Military hold was removed: the 12-17 import retires mil-a7).
+  const synthetic: ContentHold = { module: HOLD_MIL, id: "mil-a7", sourceFile: "MA_B1b_102326_1.jpg", reason: "the photo shows a C-17 (synthetic)" };
+  beforeAll(() => void (CONTENT_HOLDS as ContentHold[]).push(synthetic));
+  afterAll(() => void (CONTENT_HOLDS as ContentHold[]).splice((CONTENT_HOLDS as ContentHold[]).indexOf(synthetic), 1));
+
+  it("holds the named id while it names the held photo, whatever the case or spacing of the file name", () => {
     for (const file of ["MA_B1b_102326_1.jpg", "ma_b1b_102326_1.JPG", "  MA_B1b_102326_1.jpg ", "MA_B1b_102326_1.jpg\n"]) {
       expect(heldItem(HOLD_MIL, "mil-a7", { sourceFile: file }), file).toMatchObject({ id: "mil-a7", module: HOLD_MIL });
     }
@@ -283,25 +290,39 @@ describe("content holds", () => {
     expect(heldItem(HOLD_MIL, "mil-a7", undefined)).toBeUndefined();
   });
 
-  it("never catches mil-a5 (the C-17 row) or the same id and file in another module", () => {
+  it("never catches another id with the same file, or the same id and file in another module", () => {
     expect(heldItem(HOLD_MIL, "mil-a5", { sourceFile: "MA_B1b_102326_1.jpg" })).toBeUndefined();
-    expect(heldItem(HOLD_MIL, "mil-a5", { sourceFile: "MA_globemaster_102326_1.jpg" })).toBeUndefined();
     expect(heldItem("identifier", "mil-a7", { sourceFile: "MA_B1b_102326_1.jpg" })).toBeUndefined();
     expect(heldItem(HOLD_MIL, "mil-a70", { sourceFile: "MA_B1b_102326_1.jpg" })).toBeUndefined();
   });
 
-  it("names only real modules and one hold per row", () => {
-    expect(CONTENT_HOLDS.every((h) => (MODULE_IDS as readonly string[]).includes(h.module))).toBe(true);
-    expect(new Set(CONTENT_HOLDS.map((h) => `${h.module}/${h.id}`)).size).toBe(CONTENT_HOLDS.length);
+  it("ships one hold: Airport Spotter row 267 (TXL), matched by file name whatever the id, and released by another file or module", () => {
+    const shipped = CONTENT_HOLDS.filter((h) => h !== synthetic);
+    expect(shipped).toEqual([expect.objectContaining({ module: HOLD_AS, sourceFile: TXL_FILE })]);
+    for (const id of ["as-a1", "airport-spotter-17", "anything"]) {
+      expect(heldItem(HOLD_AS, id, { answer: "TXL", sourceFile: TXL_FILE }), id).toMatchObject({ module: HOLD_AS });
+    }
+    expect(heldItem(HOLD_AS, "as-a1", { sourceFile: ` ${TXL_FILE.toLowerCase()} ` })).toBeDefined();
+    expect(heldItem(HOLD_AS, "as-a1", { sourceFile: "API_BER_UNDATED_x.jpg" })).toBeUndefined();
+    expect(heldItem("identifier", "ai-a1", { sourceFile: TXL_FILE })).toBeUndefined();
+    // The answer holds too: a TXL question on another photo (Josh may swap the file) stays held; another airport on it does not.
+    expect(heldItem(HOLD_AS, "as-a9", { answer: "txl", sourceFile: "API_TXL_NEW.jpg" })).toBeDefined();
+    expect(heldItem(HOLD_AS, "as-a9", { answer: "BER", sourceFile: "API_BER_NEW.jpg" })).toBeUndefined();
+    expect(heldItem("identifier", "ai-a9", { answer: "TXL", sourceFile: "x.jpg" })).toBeUndefined();
   });
 
-  it.skipIf(!existsSync(HOLD_REAL_SHEET))("every hold names a row and a file that are in the client's sheet", async () => {
-    const mapping = contentMappingFor(HOLD_MIL)!;
-    const rows = mapping.parse(await readFirstSheet(readFileSync(HOLD_REAL_SHEET))).rows;
-    for (const hold of CONTENT_HOLDS.filter((h) => h.module === HOLD_MIL)) {
-      // A client sheet's ids are its data rows in order (mil-a1 ...), as the importer assigns them.
-      const n = Number(hold.id.replace("mil-a", ""));
-      expect(heldItem(HOLD_MIL, hold.id, rows[n - 1]?.data), hold.id).toBeDefined();
-    }
+  it("names only real modules and one hold per row", () => {
+    expect(CONTENT_HOLDS.every((h) => (MODULE_IDS as readonly string[]).includes(h.module))).toBe(true);
+    expect(new Set(CONTENT_HOLDS.map((h) => `${h.module}/${h.id ?? ""}/${h.sourceFile}`)).size).toBe(CONTENT_HOLDS.length);
+  });
+
+  it.skipIf(!existsSync(HOLD_SHEET_AS))("the TXL hold names a row and a file that are in the client's 12-17 Airport Spotter sheet (row 267, answer TXL)", async () => {
+    const rows = await readFirstSheet(readFileSync(HOLD_SHEET_AS));
+    const header = rows.findIndex((r) => r.some((c) => String(c ?? "").trim() === "File Name"));
+    const file = rows[header]!.findIndex((c) => String(c ?? "").trim() === "File Name");
+    const code = rows[header]!.findIndex((c) => String(c ?? "").trim() === "Correct Airport Code");
+    const row = rows.findIndex((r, n) => n > header && String(r[file] ?? "").trim() === TXL_FILE);
+    expect(row + 1).toBe(267);
+    expect(String(rows[row]![code])).toBe("TXL");
   });
 });

@@ -18,7 +18,7 @@ describe("militaryMapping.validatePayload", () => {
 
   it("lists a blank answer and each blank wrong answer", () => {
     const { problems } = militaryMapping.validatePayload({ ...good, answer: "  ", wrong: ["", "b", " "] });
-    expect(problems).toEqual(["Correct Answer is missing.", "Wrong Answer 1 is missing.", "Wrong Answer 3 is missing."]);
+    expect(problems).toEqual(["Correct Answer is missing.", "Incorrect Answer 1 is missing.", "Incorrect Answer 3 is missing."]);
   });
 
   it("requires all four options distinct after normalising case and spacing", () => {
@@ -26,12 +26,12 @@ describe("militaryMapping.validatePayload", () => {
     expect(problems).toEqual(["The correct and wrong answers must all be different."]);
   });
 
-  it("rejects the wrong shape: not an object, unknown keys, non-text values, not exactly three wrong answers", () => {
+  it("rejects the wrong shape: not an object, unknown keys, non-text values, fewer than three or more than five wrong answers", () => {
     for (const bad of [null, "x", [], 5]) expect(militaryMapping.validatePayload(bad).problems).toHaveLength(1);
     expect(militaryMapping.validatePayload({ ...good, extra: 1 }).problems[0]).toContain("Unknown field(s): extra");
     expect(militaryMapping.validatePayload({ ...good, answer: 5 }).problems).toContain("Correct Answer must be text.");
-    expect(militaryMapping.validatePayload({ ...good, wrong: ["a", "b"] }).problems).toContain("wrong must be exactly three answers.");
-    expect(militaryMapping.validatePayload({ ...good, wrong: "abc" }).problems).toContain("wrong must be exactly three answers.");
+    expect(militaryMapping.validatePayload({ ...good, wrong: ["a", "b"] }).problems).toContain("wrong must be three to five answers.");
+    expect(militaryMapping.validatePayload({ ...good, wrong: "abc" }).problems).toContain("wrong must be three to five answers.");
     const { sourceFile: _s, ...noFile } = good;
     expect(militaryMapping.validatePayload(noFile).problems).toEqual(["file must be text."]);
   });
@@ -42,7 +42,7 @@ describe("militaryMapping.validatePayload", () => {
 
   it("is the same function the sheet parser uses: a sheet row and a payload with the same fault give the same message", async () => {
     const rows = await militaryMapping.parse(
-      await readFirstSheet(await xlsx([CLIENT_HEADER, ["Trainee", "A", "a", "B", "C", "f.jpg", "P"]])),
+      await readFirstSheet(await xlsx([["Id", ...CLIENT_HEADER], ["mil-a1", "Trainee", "A", "a", "B", "C", "f.jpg", "P"]])),
     );
     expect(rows.rows).toHaveLength(0);
     expect(rows.issues[0]?.message).toBe("The correct and wrong answers must all be different.");
@@ -56,7 +56,7 @@ describe("edit diff and natural key through the planner", () => {
   const stored: ExistingItem = { id: "mil-a1", rank: "trainee", status: "approved", version: 3, data: good };
   const other: ExistingItem = { id: "mil-a2", rank: "captain", status: "retired", version: 1, data: { ...good, sourceFile: "b.jpg" } };
   const plan = (data: Record<string, unknown>) =>
-    planImport([{ row: 1, id: "mil-a1", naturalKey: militaryMapping.naturalKey(data), version: 3, rank: "trainee", data }], new Map([[stored.id, stored], [other.id, other]]), {
+    planImport([{ row: 1, id: "mil-a1", naturalKey: militaryMapping.naturalKey(data, "trainee"), version: 3, rank: "trainee", data }], new Map([[stored.id, stored], [other.id, other]]), {
       kind: "admin_export",
       mapping: militaryMapping,
     });

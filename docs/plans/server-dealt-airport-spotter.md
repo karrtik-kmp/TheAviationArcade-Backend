@@ -27,7 +27,7 @@ deployed. The 11-18 sheet (115 rows) is not imported (U-6 in TASKS); a later re-
 
 | # | Decision | Why |
 |---|---|---|
-| D-1 | Reuse `choice.v1` and root `flights`. No new format, no migration (0052 is NFR-07 account erasure's, 0053 Identifier S2's; 0051 is T58 leaderboards'; 0050 is T51 marketplace staff edit's; 0049 is T47's). | Shape fits; CHECK allows it. |
+| D-1 | Reuse `choice.v1` and root `flights`. No new format, no migration (0052 is NFR-07 account erasure's, 0054 Identifier S2's; 0051 is T58 leaderboards'; 0050 is T51 marketplace staff edit's; 0049 is T47's). | Shape fits; CHECK allows it. |
 | D-2 | New `src/trips/airport-deck.ts`: `dealsAirport`, `dealAirportDeck(tx, tripId, rank, now, …)`. Replay reuses `readTripFlights`. `release-deck.ts`, `active-release.ts`, `trip-deck.ts` not edited. | Mirrors `matching-deck.ts`. |
 | D-3 | Pool: one read in the open transaction: approved `airport-spotter` items with a linked, published, non-demo photo (join `media_items` + published `media_versions`), mapped by `rowToDealItem`. Filter by photo, not rank (the dealer drops higher ranks). | A deck must be servable; repeats `readinessErrors` photo rules (`release-rules.ts:165-195`) without the Military prep gate. |
 | D-4 | `photoKey` = the published version's `sha256`. | As Military (`release-deck.ts:75`); one photograph is never dealt twice under two items. |

@@ -235,10 +235,10 @@ describe("code-search mapping: payload and item rules", () => {
   });
 
   it("naturalKey is the target codes joined by a space, non-blank for a board", () => {
-    const key = codeSearchMapping.naturalKey(data);
+    const key = codeSearchMapping.naturalKey(data, "trainee");
     expect(key).toBe(trainee.targets.map((t) => t["code"]).join(" "));
     expect(key).not.toBe("");
-    expect(codeSearchMapping.naturalKey(null)).toBe("");
-    expect(codeSearchMapping.naturalKey({ targets: "x" })).toBe("");
+    expect(codeSearchMapping.naturalKey(null, "trainee")).toBe("");
+    expect(codeSearchMapping.naturalKey({ targets: "x" }, "trainee")).toBe("");
   });
 });

@@ -1,152 +1,130 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { planImport } from "../src/content/import-plan.js";
-import type { ExistingItem } from "../src/content/import-plan.js";
 import { contentMappingFor } from "../src/content/content-modules.js";
-import { AIRPORT_SPOTTER_CORRECTIONS, AIRPORT_SPOTTER_EXPORT_HEADER, airportSpotterMapping } from "../src/content/modules/airport-spotter.js";
+import { AIRPORT_SPOTTER_EXPORT_HEADER, airportSpotterMapping } from "../src/content/modules/airport-spotter.js";
 import { readFirstSheet } from "../src/content/xlsx.js";
 import type { SheetRow } from "../src/content/xlsx.js";
 import { xlsx } from "./fixtures.js";
 import type { TestCell } from "./fixtures.js";
 
-const CLIENT_FILE = new URL("../../docs/Airport Spotter v1.xlsx", import.meta.url);
-const UNITY_PACK = "C:/Unity/Projects/AviationArcade_v2/Assets/_Project/Resources/ClientContent/Arcade/airport_questions.json";
+const CLIENT_FILE = new URL("../../docs/Airplane Games/2026-12-17/Airplane Games Game Files - Airport Spotter/Airport Spotter - Master Questions.xlsx", import.meta.url);
 
-const HEADER = ["LEVEL", "Correct Airport", "Wrong Airport 1", "Wrong Airport 2", "Wrong Airport 3", "File name", "Image"];
-const withHeader = (rows: TestCell[][]) => xlsx([[null], [null], HEADER, ...rows]);
+const HEADER = ["Rank", "Correct Airport Code", "Correct Airport Name", "Incorrect Airport Code 1", "Incorrect Airport Name 1", "Incorrect Airport Code 2", "Incorrect Airport Name 2", "Incorrect Airport Code 3", "Incorrect Airport Name 3", "File Name", "Image Status"];
+const OLD_HEADER = ["LEVEL", "Correct Airport", "Wrong Airport 1", "Wrong Airport 2", "Wrong Airport 3", "File name", "Image"];
+/** One 12-17 row: names are filled in so a reader that mistook a name column for a code would fail. */
+const row = (rank: string, answer: string, wrong: string[], file: string | null): TestCell[] => [
+  rank, answer, `${answer} name`, wrong[0] ?? null, "n1", wrong[1] ?? null, "n2", wrong[2] ?? null, "n3", file, "Copied",
+];
+// Header on sheet row 5, from column B, as Josh's sheet is laid out.
+const sheet = (rows: TestCell[][]) => xlsx([[null], [null, "Airport Spotter"], [null, "Questions"], [null], [null, ...HEADER], ...rows.map((r) => [null, ...r])]);
 const parseBytes = async (bytes: Buffer) => airportSpotterMapping.parse(await readFirstSheet(bytes));
+const parseRows = async (rows: TestCell[][]) => parseBytes(await sheet(rows));
 
-const UNITY_RANK: Record<string, string> = {
-  Trainee: "trainee",
-  FirstOfficer: "first-officer",
-  Captain: "captain",
-  CheckAirman: "check-airman",
-  ChiefPilot: "chief-pilot",
-};
-
-describe("Airport Spotter mapping: the client's sheet", () => {
-  it.skipIf(!existsSync(CLIENT_FILE))("parses the real client file: 45 items, Unity's per-rank counts, the seven corrections as warnings", async () => {
-    const { kind, rows, issues } = await parseBytes(readFileSync(CLIENT_FILE));
+describe("Airport Spotter mapping: the 12-17 layout", () => {
+  it("reads Rank, the code columns and File Name; the name and provenance columns are ignored", async () => {
+    const { kind, rows, issues } = await parseRows([row("Captain", "lax", ["DEN", " LAS", "PIT"], " API_LAX_1.jpg ")]);
     expect(kind).toBe("client_sheet");
-    expect(rows).toHaveLength(45);
-    expect(rows.map((r) => r.row)).toEqual(Array.from({ length: 45 }, (_, i) => i + 4));
-    const perRank: Record<string, number> = {};
-    for (const r of rows) perRank[r.rank] = (perRank[r.rank] ?? 0) + 1;
-    expect(perRank).toEqual({ trainee: 4, "first-officer": 15, captain: 10, "check-airman": 14, "chief-pilot": 2 });
-
-    expect(issues.filter((i) => i.level !== "warning")).toEqual([]);
-    const corrected = issues.filter((i) => i.message.startsWith("Corrected on import"));
-    expect(corrected.map((i) => i.row)).toEqual([9, 17, 21, 24, 32, 40, 44]);
-    expect(corrected.find((i) => i.row === 44)?.message).toContain('Wrong Airport 1 "MUN" -> "MUC"');
-    expect(corrected.find((i) => i.row === 21)?.message).toContain('Wrong Airport 2 "LAS" -> "BOS"');
-    expect(corrected.find((i) => i.row === 9)?.message).toContain('File name "api_lax_10_22_26_6.jpg" -> "api_dca_10_22_26_1.jpg"');
-    // After the fixes every file name carries an image extension, so no extension warning remains.
-    expect(issues.filter((i) => i.message.includes("has no .jpg"))).toEqual([]);
-
-    const byRow = new Map(rows.map((r) => [r.row, r]));
-    expect(byRow.get(9)?.naturalKey).toBe("api_dca_10_22_26_1.jpg");
-    expect(byRow.get(40)?.naturalKey).toBe("api_dfw_10_22_26_2.jpg");
-    expect(byRow.get(32)?.data).toMatchObject({ sourceFile: "api_dca_10_22_26_3.jpg" });
-    expect(byRow.get(21)?.data).toMatchObject({ answer: "LAX", wrong: ["LAS", "BOS", "PHX"] });
-    expect(byRow.get(44)?.data).toMatchObject({ answer: "FRA", wrong: ["MUC", "LHR", "ORY"] });
-    // Row 10 (api_lax_..._7 shows DCA) is Unity's client question, not a correction: kept as written.
-    expect(byRow.get(10)?.data).toMatchObject({ answer: "DCA", sourceFile: "api_lax_10_22_26_7.jpg" });
-
-    // Ids: apt-a1..apt-a45 in sheet order; unique non-blank file names; re-import is all unchanged.
-    const first = planImport(rows, new Map(), { kind, mapping: airportSpotterMapping });
-    expect(first.issues).toEqual([]);
-    expect(first.rows.map((r) => r.id)).toEqual(Array.from({ length: 45 }, (_, i) => `apt-a${i + 1}`));
-    const stored = new Map<string, ExistingItem>(first.rows.map((r) => [r.id, { id: r.id, rank: r.rank, status: "approved", version: 1, data: r.data }]));
-    const again = planImport(rows, stored, { kind, mapping: airportSpotterMapping });
-    expect(again.counts).toEqual({ created: 0, updated: 0, unchanged: 45, retired: 0 });
-    expect(again.requiresConfirm).toBe(false);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ row: 6, rank: "captain", data: { answer: "LAX", wrong: ["DEN", "LAS", "PIT"], sourceFile: "API_LAX_1.jpg" } });
+    expect(issues).toEqual([]);
   });
 
-  it.skipIf(!existsSync(CLIENT_FILE) || !existsSync(UNITY_PACK))("matches Unity's pack: same rank, correct and wrong codes, and photo for every question", async () => {
-    const { rows } = await parseBytes(readFileSync(CLIENT_FILE));
-    const pack = JSON.parse(readFileSync(UNITY_PACK, "utf8").replace(/^\uFEFF/, "")) as {
-      records: { rank: string; optionIds: string[]; sourceRow: number; sourceFile: string }[];
-    };
-    expect(pack.records).toHaveLength(rows.length);
-    const byRow = new Map(rows.map((r) => [r.row, r]));
-    for (const record of pack.records) {
-      const ours = byRow.get(record.sourceRow);
-      expect(ours, `row ${record.sourceRow}`).toBeDefined();
-      expect(ours?.rank, `row ${record.sourceRow} rank`).toBe(UNITY_RANK[record.rank]);
-      expect(ours?.data, `row ${record.sourceRow} codes`).toMatchObject({ answer: record.optionIds[0], wrong: record.optionIds.slice(1) });
-      expect(String(ours?.data["sourceFile"]).toLowerCase(), `row ${record.sourceRow} file`).toBe(record.sourceFile.toLowerCase());
-    }
+  it("accepts the old header names as aliases", async () => {
+    const { rows } = await parseBytes(await xlsx([[null], [null], OLD_HEADER, ["Chief Pilot", "XXX", "AAA", "BBB", "CCC", "a.jpg", null]]));
+    expect(rows[0]).toMatchObject({ rank: "chief-pilot", data: { answer: "XXX", wrong: ["AAA", "BBB", "CCC"], sourceFile: "a.jpg" } });
   });
 
-  it("every correction in the table is for a distinct row/field and names its original and corrected value", () => {
-    expect(AIRPORT_SPOTTER_CORRECTIONS.map((c) => c.row)).toEqual([9, 17, 21, 24, 32, 40, 44]);
-    for (const c of AIRPORT_SPOTTER_CORRECTIONS) {
-      expect(c.from).not.toBe(c.to);
-      expect(c.reason.length).toBeGreaterThan(5);
-    }
-  });
-});
-
-// A small sheet laid out like the client's: rows 4.. are data. Rows 9, 21 etc. are reproduced by padding.
-function sheetWith(overrides: Record<number, TestCell[]>): Promise<Buffer> {
-  const rows: TestCell[][] = [[null], [null], HEADER];
-  for (let sheetRow = 4; sheetRow <= 48; sheetRow++) {
-    rows.push(overrides[sheetRow] ?? ["Trainee", "AAA", "BBB", "CCC", "DDD", `f${sheetRow}.jpg`, null]);
-  }
-  return xlsx(rows);
-}
-
-describe("Airport Spotter corrections (synthetic sheet)", () => {
-  it("fires only while the row still holds the original value", async () => {
-    const original = await parseBytes(
-      await sheetWith({
-        9: ["First Officer", "DCA", "IAD", "PIT", "PHL", "api_lax_10_22_26_6.jpg", null],
-        21: ["First Officer", "LAX", "LAS", "LAS", "PHX", "x21.jpg", null],
-        44: ["Check Airman", "FRA", "MUN", "LHR", "ORY", "x44.jpg", null],
-      }),
-    );
-    expect(original.issues.filter((i) => i.message.startsWith("Corrected")).map((i) => i.row)).toEqual([9, 21, 44]);
-    expect(original.issues.filter((i) => i.level === "error")).toEqual([]);
-
-    // The client fixed row 9's file and row 44's code: nothing fires for them and the values are kept.
-    const fixed = await parseBytes(
-      await sheetWith({
-        9: ["First Officer", "DCA", "IAD", "PIT", "PHL", "api_dca_10_22_26_1.jpg", null],
-        44: ["Check Airman", "FRA", "MUC", "LHR", "ORY", "x44.jpg", null],
-      }),
-    );
-    expect(fixed.issues.filter((i) => i.message.startsWith("Corrected"))).toEqual([]);
-    expect(fixed.rows.find((r) => r.row === 9)?.data).toMatchObject({ sourceFile: "api_dca_10_22_26_1.jpg" });
+  it("rejects a file without the header", async () => {
+    await expect(parseBytes(await xlsx([["Level", "Answer"], ["Trainee", "x"]]))).rejects.toThrow("header row");
   });
 
-  it("does not fire when a different airport sits on the row, or the original differs (never guessed)", async () => {
-    const { rows, issues } = await parseBytes(
-      await sheetWith({
-        44: ["Check Airman", "LHR", "MUN", "FRA", "ORY", "x44.jpg", null], // answer is not FRA: no correction
-        9: ["First Officer", "DCA", "IAD", "PIT", "PHL", "api_lax_10_22_26_66.jpg", null], // other file: kept as written
-        21: ["First Officer", "LAX", "LAS", "PHX", "ZZZ", "x21.jpg", null], // LAS only once here
-      }),
-    );
-    expect(issues.filter((i) => i.message.startsWith("Corrected"))).toEqual([]);
-    expect(rows.find((r) => r.row === 44)?.data).toMatchObject({ wrong: ["MUN", "FRA", "ORY"] }); // MUN passes as a valid code shape
-    expect(rows.find((r) => r.row === 9)?.data).toMatchObject({ sourceFile: "api_lax_10_22_26_66.jpg" });
+  it("the natural key is the folded file + rank + answer, and parse agrees with mapping.naturalKey", async () => {
+    const { rows } = await parseRows([row("Trainee", "ORD", ["DFW", "DEN", "IAH"], "API_ORD_001.JPG"), row("Captain", "ORD", ["DFW", "DEN", "IAH"], "API_ORD_001.jpg")]);
+    expect(rows[0]?.naturalKey).toBe("api_ord_001.jpg\u0000trainee\u0000ORD");
+    expect(rows[0]?.naturalKey).not.toBe(rows[1]?.naturalKey); // same photo, other rank: another question
+    for (const r of rows) expect(airportSpotterMapping.naturalKey(r.data, r.rank)).toBe(r.naturalKey);
   });
 
-  it("a duplicated code outside the table is an error, not guessed", async () => {
-    const { rows, issues } = await parseBytes(await sheetWith({ 5: ["Trainee", "LAX", "SAN", "SAN", "BUR", "g.jpg", null] }));
-    expect(rows.some((r) => r.row === 5)).toBe(false);
-    expect(issues.find((i) => i.row === 5)).toMatchObject({ level: "error", message: expect.stringContaining("different") });
+  it("opts in to repeated keys: two rows with one file, rank and answer both import, in sheet order", async () => {
+    const parsed = await parseRows([row("First Officer", "DFW", ["DTW", "DAL", "AUS"], "A.jpg"), row("First Officer", "DFW", ["PIT", "EWR", "JFK"], "A.jpg")]);
+    expect(airportSpotterMapping.repeatedKeys).toBe(true);
+    expect(parsed.rows.map((r) => r.row)).toEqual([6, 7]);
+    const plan = planImport(parsed.rows, new Map(), { kind: "client_sheet", mapping: airportSpotterMapping });
+    expect(plan.issues).toEqual([]);
+    expect(plan.rows.map((r) => r.id)).toEqual(["apt-a1", "apt-a2"]);
   });
 
-  it("an admin export (with an Id column) is taken as written, corrections never apply", async () => {
+  it("leaves out, with a warning, a row without a photo and a row that repeats an airport code", async () => {
+    const { rows, issues } = await parseRows([
+      row("Check Airman", "DCA", ["LGA", "SAN", "JFK"], null),
+      row("Trainee", "LAX", ["PHX", "LAX", "SFO"], "b.jpg"),
+      row("Trainee", "LAX", ["PHX", "SAN", "SFO"], "c.jpg"),
+    ]);
+    expect(rows.map((r) => r.row)).toEqual([8]);
+    expect(issues.map((i) => [i.row, i.level])).toEqual([[6, "warning"], [7, "warning"]]);
+    expect(issues[0]?.message).toContain("no photo");
+    expect(issues[1]?.message).toContain("twice");
+  });
+
+  it("imports a code missing from the OurAirports pin (TXL) with a warning", async () => {
+    const { rows, issues } = await parseRows([row("Trainee", "TXL", ["BER", "HAM", "FRA"], "t.jpg")]);
+    expect(rows).toHaveLength(1);
+    expect(issues).toEqual([expect.objectContaining({ row: 6, level: "warning", message: expect.stringContaining("TXL") })]);
+  });
+
+  it("a bad Level or a malformed code is still an error; blank rows are skipped", async () => {
+    const { rows, issues } = await parseRows([
+      ["Trainee", null, null, null, null, null, null, null, null, null, null],
+      ["Admiral", "AAA", "n", "BBB", "n", "CCC", "n", "DDD", "n", "a.jpg", null],
+      ["Trainee", "AAAA", "n", "BBB", "n", "CCC", "n", "DDD", "n", "a.jpg", null],
+    ]);
+    expect(rows).toEqual([]);
+    expect(issues.map((i) => [i.row, i.level])).toEqual([[6, "warning"], [7, "error"], [8, "error"]]);
+  });
+
+  it("an admin export (with an Id column) is read as written", async () => {
     const bytes = await xlsx([
       [...AIRPORT_SPOTTER_EXPORT_HEADER],
       ["apt-a1", 1, "Captain", "FRA", "MUN", "LHR", "ORY", "api_dca_10_22_26_3.JPG", "approved"],
     ]);
-    const { kind, rows, issues } = await parseBytes(bytes);
+    const { kind, rows } = await parseBytes(bytes);
     expect(kind).toBe("admin_export");
     expect(rows[0]).toMatchObject({ id: "apt-a1", version: 1, rank: "captain", data: { answer: "FRA", wrong: ["MUN", "LHR", "ORY"], sourceFile: "api_dca_10_22_26_3.JPG" } });
-    expect(issues.some((i) => i.message.startsWith("Corrected"))).toBe(false);
+  });
+});
+
+describe.skipIf(!existsSync(CLIENT_FILE))("Airport Spotter: Josh's real 12-17 sheet (client file, untrusted data)", () => {
+  it("keeps 352 of 355 rows: 81 and 167 have no photo, 152 repeats LAX; 110 and 111 both stay", async () => {
+    const { kind, rows, issues } = await parseBytes(readFileSync(CLIENT_FILE));
+    expect(kind).toBe("client_sheet");
+    expect(issues.filter((i) => i.level === "error")).toEqual([]);
+    expect(issues.filter((i) => i.message.startsWith("Left out")).map((i) => i.row)).toEqual([81, 152, 167]);
+    expect(issues.filter((i) => i.message.includes("pinned OurAirports")).map((i) => i.row)).toEqual([267]);
+    expect(rows).toHaveLength(352);
+    const kept = new Set(rows.map((r) => r.row));
+    expect(kept.has(110) && kept.has(111)).toBe(true);
+    const byRow = new Map(rows.map((r) => [r.row, r]));
+    expect(byRow.get(110)?.naturalKey).toBe(byRow.get(111)?.naturalKey);
+    for (const r of rows) expect(airportSpotterMapping.naturalKey(r.data, r.rank)).toBe(r.naturalKey);
+    const plan = planImport(rows, new Map(), { kind, mapping: airportSpotterMapping });
+    expect(plan.issues).toEqual([]);
+    expect(plan.counts).toEqual({ created: 352, updated: 0, unchanged: 0, retired: 0 });
+  });
+
+  it("the old AIRPORT_SPOTTER_CORRECTIONS (deleted) are not needed: the sheet carries none of their defects", async () => {
+    // The seven fixes were for Josh's 10-22 v1 sheet. Checked against the 12-17 sheet: the file-name defects (17, 24, 32: no
+    // extension, upper-case extension) are fixed in File Name and survive only in Original File Name; the MUN and LAS-twice
+    // defects (44, 21) are gone. Not carried, so client questions: row 9 (api_lax_10_22_26_6 named a DCA photo) and row 40
+    // (api_dfw_10_22_26_1 given twice; now rows 110 and 111 share it, which the user has ruled is allowed).
+    const sheetRows = await readFirstSheet(readFileSync(CLIENT_FILE));
+    const data = sheetRows.slice(5);
+    const codes = (r: SheetRow) => [r[2], r[4], r[6], r[8]];
+    expect(data.some((r) => r[2] === "FRA" && codes(r).includes("MUN"))).toBe(false);
+    expect(data.some((r) => new Set(codes(r)).size < 4 && r[10] !== null && r[2] !== "LAX")).toBe(false);
+    expect(data.every((r) => r[10] === null || /\.jpe?g$/i.test(String(r[10])))).toBe(true);
+    const original = new Set(data.map((r) => String(r[12] ?? "").toLowerCase()));
+    expect(original.has("api_lax_10_22_26_6.jpg") || original.has("api_lax_10_22_26_6")).toBe(false);
   });
 });
 
@@ -161,7 +139,7 @@ describe("Airport Spotter mapping: ids, export and registry", () => {
   });
 
   it("exports in the client's column wording plus Id, Version, Status, and re-parses to the same items", async () => {
-    const parsed = await parseBytes(await withHeader([["Captain", "lax", " DEN", "LAS", "PIT", " api_lax_10_22_26_1.jpg ", null]]));
+    const parsed = await parseRows([row("Captain", "lax", [" DEN", "LAS", "PIT"], " api_lax_10_22_26_1.jpg ")]);
     expect(parsed.rows[0]?.data).toEqual({ answer: "LAX", wrong: ["DEN", "LAS", "PIT"], sourceFile: "api_lax_10_22_26_1.jpg" });
     const exported = airportSpotterMapping.exportRows([{ id: "apt-a1", rank: "captain", status: "approved", version: 3, data: parsed.rows[0]?.data }]);
     expect(exported).toEqual([
@@ -171,26 +149,6 @@ describe("Airport Spotter mapping: ids, export and registry", () => {
     const again = airportSpotterMapping.parse(exported as SheetRow[]);
     expect(again.kind).toBe("admin_export");
     expect(again.rows[0]).toMatchObject({ id: "apt-a1", version: 3, rank: "captain", data: parsed.rows[0]?.data });
-  });
-
-  it("finds the header within the first 10 rows and rejects a file without one", async () => {
-    await expect(parseBytes(await xlsx([["Level", "Answer"], ["Trainee", "x"]]))).rejects.toThrow("header row");
-    const { rows } = await parseBytes(await xlsx([["Airports"], ["file name", "wrong airport 3", "Wrong Airport 2", "wrong airport 1", "correct airport", "level"], ["a.jpg", "CCC", "BBB", "AAA", "XXX", "Chief Pilot"]].map((r) => r.map((c) => c as TestCell))));
-    expect(rows[0]).toMatchObject({ rank: "chief-pilot", data: { answer: "XXX", wrong: ["AAA", "BBB", "CCC"], sourceFile: "a.jpg" } });
-  });
-
-  it("placeholder rows are skipped; a bad Level is an error; a missing file name is a warning at parse (planner errors)", async () => {
-    const { rows, issues } = await parseBytes(
-      await withHeader([
-        ["Trainee", null, null, null, null, null, null],
-        ["Admiral", "AAA", "BBB", "CCC", "DDD", "a.jpg", null],
-        ["Trainee", "AAA", "BBB", "CCC", "DDD", null, null],
-      ]),
-    );
-    expect(issues.map((i) => [i.row, i.level])).toEqual([[4, "warning"], [5, "error"], [6, "warning"]]);
-    expect(rows.map((r) => r.row)).toEqual([6]);
-    const plan = planImport(rows, new Map(), { kind: "client_sheet", mapping: airportSpotterMapping });
-    expect(plan.issues[0]?.message).toContain("File name is empty");
   });
 });
 

@@ -223,6 +223,19 @@ describe("PATCH an item", () => {
     expect(await audits()).toHaveLength(0);
   });
 
+  it("an item stored in an older shape (one the validator now refuses) can still change rank when the data is sent back verbatim", async () => {
+    await sql.query("UPDATE content_items SET data = jsonb_set(data, '{wrong}', data->'wrong' || '\"Fourth\"'::jsonb) WHERE module = $1 AND id = 'mil-a1'", [MODULE]);
+    const old = await dataOf("mil-a1");
+    expect(old.wrong).toHaveLength(4);
+    const res = await patch("mil-a1", { version: 1, rank: "captain", data: old });
+    expect(res.status).toBe(200);
+    expect(res.body.item).toMatchObject({ id: "mil-a1", rank: "captain", version: 2 });
+    // A changed payload is still checked.
+    const bad = await patch("mil-a1", { version: 2, data: { ...old, wrong: ["a", "b"] } });
+    expect(bad.status).toBe(422);
+    expect(bad.body.error.code).toBe("import_invalid");
+  });
+
   it("editing a retired item keeps it retired", async () => {
     expect((await retire("mil-a3")).status).toBe(200);
     const res = await patch("mil-a3", { version: 2, rank: "chief-pilot" });

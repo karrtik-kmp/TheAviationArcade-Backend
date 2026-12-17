@@ -372,6 +372,13 @@
       "when": 1797497957192,
       "tag": "0052_account_media_erasure",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1797505633044,
+      "tag": "0053_content_purge_module",
+      "breakpoints": true
     }
   ]
 }

@@ -3,28 +3,37 @@ import { SpreadsheetError } from "../xlsx.js";
 import type { Cell, SheetRow } from "../xlsx.js";
 import { isRank } from "../../rules/ranks.js";
 import { rankDisplayName, rankFromDisplayName } from "../../rules/catalog.js";
+import type { Rank } from "../../rules/ranks.js";
+import { AIRPORT_PIN } from "../airports/airport-names.js";
 
 /**
- * Airport Spotter from the client's sheet "Airport Spotter v1.xlsx": header on sheet row 3 (found by scanning
- * the first rows), then one photo question per row. The correct answer and the three wrong answers are 3-letter
- * IATA airport codes. The sheet has no photographer column (only an "Image" column of embedded pictures, which
- * is not read), so the payload is `{ answer, wrong[3], sourceFile }`, the same shape the Trip dealer reads for
- * Military. Airport display names are NOT stored: they come from Unity's pinned OurAirports snapshot, which is
- * not client content.
+ * Airport Spotter from Josh's 2026-12-17 "Airport Spotter - Master Questions.xlsx": header on sheet row 5 (found by
+ * scanning the first rows, from column B): Rank | Correct Airport Code | Correct Airport Name | Incorrect Airport Code 1..3 |
+ * Incorrect Airport Name 1..3 | File Name | provenance columns. The name columns and the provenance columns are not read:
+ * airport display names come from the pinned OurAirports file, which is not client content. The old header names (LEVEL,
+ * Correct Airport, Wrong Airport 1..3) are accepted as aliases, so older admin exports and test fixtures still parse.
+ * The payload is `{ answer, wrong[3], sourceFile }`, the same shape the Trip dealer reads for Military.
  *
- * Ids are `apt-a<N>` in sheet order (the planner assigns them). Unity's own ids (`airport-apt-<iata>-<n>`) are a
- * function of the photo file name, `api_<iata>_10_22_26_<n>.jpg` -> `apt-<iata>-<n>`, so they are not
- * sequential and cannot be the backend id; the file name (the natural key) is the join between the two.
+ * Ids are `apt-a<N>` (the planner assigns them). The natural key is the folded File Name + rank + correct code, and rows
+ * may repeat it (user ruling 2026-12-17: one photo may serve several questions; rows 110 and 111 share file, rank and
+ * answer): the planner pairs same-key rows with stored items in order.
  *
- * CORRECTIONS (user ruling 2026-11-03): the seven fixes Unity's import_airport_spotter.py applies are applied
- * here too, from the named table below. A correction fires only while its row still holds the original value
- * (row, correct airport and original text all match); once the client fixes a row, nothing fires. Each applied
- * correction is reported as a warning. Anything not in the table is validated as written and is an error.
+ * Left out with a warning (never guessed): a row without a photo, and a row that repeats an airport code. A code missing
+ * from the OurAirports pin (TXL) imports with a warning; a hold on it is the content-holds table's job.
  */
 
 export const AIRPORT_SPOTTER_ID = /^apt-a[1-9]\d{0,5}$/;
 
-const REQUIRED_HEADERS = ["level", "correct airport", "wrong airport 1", "wrong airport 2", "wrong airport 3", "file name"] as const;
+/** Each logical column and the header names it answers to: the 12-17 name first, then the older one. */
+const HEADERS = {
+  level: ["rank", "level"],
+  answer: ["correct airport code", "correct airport"],
+  wrong1: ["incorrect airport code 1", "wrong airport 1"],
+  wrong2: ["incorrect airport code 2", "wrong airport 2"],
+  wrong3: ["incorrect airport code 3", "wrong airport 3"],
+  file: ["file name"],
+} as const;
+type Column = keyof typeof HEADERS;
 const HEADER_SCAN_ROWS = 10;
 const IMAGE_FILE = /\.(jpe?g|png)$/i;
 const IATA = /^[A-Z]{3}$/;
@@ -41,38 +50,6 @@ export const AIRPORT_SPOTTER_EXPORT_HEADER = [
   "Status",
 ] as const;
 
-/** Where in a row a correction applies: the photo file name, or the wrong airport at index 0..2. */
-export type CorrectionField = "file" | 0 | 1 | 2;
-
-export type AirportCorrection = {
-  /** 1-based sheet row of the client's v1 sheet. */
-  row: number;
-  /** The row's correct airport; must still match, so a re-ordered sheet never triggers a fix on another row. */
-  answer: string;
-  field: CorrectionField;
-  /** The value the sheet held when Unity's importer fixed it. The correction applies only while the cell still holds exactly this. */
-  from: string;
-  to: string;
-  /** A wrong-answer index that must hold the same `from` value too (the "listed twice" case). */
-  alsoAt?: 0 | 1 | 2;
-  reason: string;
-};
-
-/**
- * The corrections, copied from Unity's import_airport_spotter.py (FILENAME_FIXES, CODE_FIXES, the extension/case
- * matching and the duplicate-code fix) as documented in Unity CLIENT_CONTENT_IMPORT.md "Airport Spotter".
- * The photo file names point at photos in Unity's delivery folder, which the backend does not hold.
- */
-export const AIRPORT_SPOTTER_CORRECTIONS: readonly AirportCorrection[] = [
-  { row: 9, answer: "DCA", field: "file", from: "api_lax_10_22_26_6.jpg", to: "api_dca_10_22_26_1.jpg", reason: "the named photo is not in the delivery; pointed at the unused api_dca_10_22_26_1.jpg" },
-  { row: 17, answer: "LAX", field: "file", from: "api_lax_10_22_26_14", to: "api_lax_10_22_26_14.jpg", reason: "the file name has no extension" },
-  { row: 21, answer: "LAX", field: 1, from: "LAS", to: "BOS", alsoAt: 0, reason: "LAS is listed twice; the duplicate became BOS (Unity drew it deterministically from the sheet's own codes; BOS is Unity's choice, not the client's)" },
-  { row: 24, answer: "DCA", field: "file", from: "api_dca_10_22_26_2", to: "api_dca_10_22_26_2.jpg", reason: "the file name has no extension" },
-  { row: 32, answer: "DCA", field: "file", from: "api_dca_10_22_26_3.JPG", to: "api_dca_10_22_26_3.jpg", reason: "the extension differs in case from the photo delivered" },
-  { row: 40, answer: "DFW", field: "file", from: "api_dfw_10_22_26_1.jpg", to: "api_dfw_10_22_26_2.jpg", reason: "the file is already row 39's; pointed at the unused api_dfw_10_22_26_2.jpg" },
-  { row: 44, answer: "FRA", field: 0, from: "MUN", to: "MUC", reason: "MUN is Maturin, Venezuela; read as Munich MUC (row 47 uses MUC)" },
-];
-
 /** Cell to trimmed text. Numbers and booleans are kept as written; blanks are "". */
 function text(cell: Cell | undefined): string {
   if (cell === null || cell === undefined) return "";
@@ -84,17 +61,23 @@ function normalise(value: string): string {
   return value.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
-function findHeader(rows: SheetRow[]): { rowIndex: number; columns: Map<string, number> } {
+function findHeader(rows: SheetRow[]): { rowIndex: number; columns: Map<string, number>; at: Record<Column, number> } {
   for (let rowIndex = 0; rowIndex < Math.min(rows.length, HEADER_SCAN_ROWS); rowIndex++) {
     const columns = new Map<string, number>();
     (rows[rowIndex] ?? []).forEach((cell, column) => {
       const name = normalise(text(cell));
       if (name && !columns.has(name)) columns.set(name, column);
     });
-    if (REQUIRED_HEADERS.every((name) => columns.has(name))) return { rowIndex, columns };
+    const at = {} as Record<Column, number>;
+    for (const key of Object.keys(HEADERS) as Column[]) {
+      const found = HEADERS[key].find((name) => columns.has(name));
+      if (found === undefined) break;
+      at[key] = columns.get(found) as number;
+    }
+    if (Object.keys(at).length === Object.keys(HEADERS).length) return { rowIndex, columns, at };
   }
   throw new SpreadsheetError(
-    "Could not find the header row (LEVEL, Correct Airport, Wrong Airport 1-3, File name) in the first 10 rows.",
+    "Could not find the header row (Rank, Correct Airport Code, Incorrect Airport Code 1-3, File Name) in the first 10 rows.",
   );
 }
 
@@ -143,52 +126,35 @@ function validatePayload(input: unknown): PayloadCheck {
   }
   const options = [answer, ...wrong];
   if (options.every((value) => IATA.test(value)) && new Set(options).size !== options.length) {
-    problems.push("The correct and wrong airports must all be different.");
+    problems.push(ALL_DIFFERENT);
   }
   return { data: { answer, wrong, sourceFile }, problems };
 }
 
-type RawRow = { file: string; answer: string; wrong: string[] };
+const ALL_DIFFERENT = "The correct and wrong airports must all be different.";
 
-/** Apply the table to one row's raw text. Returns the corrected row and a warning per fix that fired. */
-function applyCorrections(sheetRow: number, raw: RawRow): { row: RawRow; warnings: string[] } {
-  const row: RawRow = { file: raw.file, answer: raw.answer, wrong: [...raw.wrong] };
-  const warnings: string[] = [];
-  for (const fix of AIRPORT_SPOTTER_CORRECTIONS) {
-    if (fix.row !== sheetRow || raw.answer.toUpperCase() !== fix.answer) continue;
-    const original = fix.field === "file" ? raw.file : (raw.wrong[fix.field] ?? "");
-    if (original !== fix.from) continue;
-    if (fix.alsoAt !== undefined && (raw.wrong[fix.alsoAt] ?? "") !== fix.from) continue;
-    if (fix.field === "file") row.file = fix.to;
-    else row.wrong[fix.field] = fix.to;
-    const where = fix.field === "file" ? "File name" : `Wrong Airport ${fix.field + 1}`;
-    warnings.push(`Corrected on import: ${where} "${fix.from}" -> "${fix.to}" (${fix.reason}). Client to confirm.`);
-  }
-  return { row, warnings };
-}
+/** The module's natural key: folded File Name, rank and correct code, joined with NUL (the planner and the parser build it alike). */
+const keyFor = (sourceFile: string, rank: Rank, answer: string): string => [sourceFile.normalize("NFC").trim().toLowerCase(), rank, answer].join("\u0000");
 
 function parse(rows: SheetRow[]): ParsedSheet {
-  const { rowIndex: headerIndex, columns } = findHeader(rows);
-  const cell = (row: SheetRow, name: string): string => text(row[columns.get(name) ?? -1]);
+  const { rowIndex: headerIndex, columns, at } = findHeader(rows);
+  const cell = (row: SheetRow, name: Column): string => text(row[at[name]]);
   const hasIdColumn = columns.has("id");
   const hasVersionColumn = columns.has("version");
   const parsed: ParsedRow[] = [];
   const issues: ImportIssue[] = [];
-  // Without an Id column this is a client sheet and the corrections table applies. An admin export (our own
-  // file, with ids) is never "corrected": it is taken as written. A Status column is never read.
+  // Without an Id column this is a client sheet. A Status column is never read.
 
   for (let index = headerIndex + 1; index < rows.length; index++) {
     const row = rows[index] ?? [];
     const sheetRow = index + 1;
     const level = cell(row, "level");
-    const rawRow: RawRow = {
-      answer: cell(row, "correct airport"),
-      wrong: [cell(row, "wrong airport 1"), cell(row, "wrong airport 2"), cell(row, "wrong airport 3")],
-      file: cell(row, "file name"),
-    };
-    const explicitId = hasIdColumn ? cell(row, "id") : "";
+    const answer = cell(row, "answer");
+    const wrong = [cell(row, "wrong1"), cell(row, "wrong2"), cell(row, "wrong3")];
+    const file = cell(row, "file");
+    const explicitId = hasIdColumn ? text(row[columns.get("id") ?? -1]) : "";
 
-    const hasContent = rawRow.answer !== "" || rawRow.wrong.some((value) => value !== "") || rawRow.file !== "";
+    const hasContent = answer !== "" || wrong.some((value) => value !== "") || file !== "";
     if (!hasContent) {
       if (level !== "" || explicitId !== "") {
         issues.push({
@@ -201,13 +167,12 @@ function parse(rows: SheetRow[]): ParsedSheet {
       continue;
     }
 
-    const { row: fixed, warnings } = hasIdColumn ? { row: rawRow, warnings: [] as string[] } : applyCorrections(sheetRow, rawRow);
-
     const problems: string[] = [];
     const rank = rankFromDisplayName(level);
     if (!rank) problems.push(level === "" ? "Level is missing." : "Level is not one of Trainee, First Officer, Captain, Check Airman, Chief Pilot.");
-    const check = validatePayload({ answer: fixed.answer, wrong: fixed.wrong, sourceFile: fixed.file });
-    problems.push(...check.problems);
+    const check = validatePayload({ answer, wrong, sourceFile: file });
+    const repeatsCode = check.problems.includes(ALL_DIFFERENT);
+    problems.push(...check.problems.filter((problem) => problem !== ALL_DIFFERENT));
 
     let id: string | undefined;
     if (hasIdColumn) {
@@ -223,23 +188,28 @@ function parse(rows: SheetRow[]): ParsedSheet {
       else version = result;
     }
 
+    const where = { row: sheetRow, ...(id ? { id } : {}) };
     if (problems.length > 0 || !rank) {
-      issues.push({ row: sheetRow, ...(id ? { id } : {}), level: "error", message: problems.join(" ") });
+      issues.push({ ...where, level: "error", message: problems.join(" ") });
       continue;
     }
-
-    for (const message of warnings) issues.push({ row: sheetRow, ...(id ? { id } : {}), level: "warning", message });
+    // Never guessed: a question the sheet cannot answer is left out and reported for the client.
+    if (repeatsCode) {
+      issues.push({ ...where, level: "warning", message: "Left out: an airport code appears twice in the row (the client to fix)." });
+      continue;
+    }
     const sourceFile = String(check.data["sourceFile"]);
-    if (!IMAGE_FILE.test(sourceFile)) {
-      issues.push({
-        row: sheetRow,
-        ...(id ? { id } : {}),
-        level: "warning",
-        message: sourceFile === "" ? "File name is empty." : "File name has no .jpg/.jpeg/.png extension.",
-      });
+    if (sourceFile === "") {
+      issues.push({ ...where, level: "warning", message: "Left out: the row has no photo (File Name is empty)." });
+      continue;
+    }
+    if (!IMAGE_FILE.test(sourceFile)) issues.push({ ...where, level: "warning", message: "File name has no .jpg/.jpeg/.png extension." });
+    const unpinned = [answer, ...wrong].map((code) => code.toUpperCase()).filter((code) => !Object.hasOwn(AIRPORT_PIN.airports, code));
+    if (unpinned.length > 0) {
+      issues.push({ ...where, level: "warning", message: `Airport code ${unpinned.join(", ")} is not in the pinned OurAirports names; the deal label is the bare code.` });
     }
 
-    parsed.push({ row: sheetRow, id, naturalKey: sourceFile.normalize("NFC"), version, rank, data: check.data });
+    parsed.push({ row: sheetRow, id, naturalKey: keyFor(sourceFile, rank, String(check.data["answer"])), version, rank, data: check.data });
   }
   return { kind: hasIdColumn ? "admin_export" : "client_sheet", rows: parsed, issues };
 }
@@ -267,7 +237,11 @@ export const airportSpotterMapping: ContentModuleMapping = {
   module: "airport-spotter",
   parse,
   validatePayload,
-  naturalKey: (data) => String((data as { sourceFile?: unknown } | null)?.sourceFile ?? "").trim().normalize("NFC"),
+  repeatedKeys: true,
+  naturalKey: (data, rank) => {
+    const d = data as { sourceFile?: unknown; answer?: unknown } | null;
+    return keyFor(String(d?.sourceFile ?? ""), rank, String(d?.answer ?? "").trim().toUpperCase());
+  },
   formatId: (n) => {
     const id = `apt-a${n}`;
     return Number.isSafeInteger(n) && AIRPORT_SPOTTER_ID.test(id) ? id : undefined;

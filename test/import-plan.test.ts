@@ -3,8 +3,11 @@ import type { ParsedRow, SheetKind } from "../src/content/content-module.js";
 import { CLIENT_CONTENT_ONLY, canonicalJson, diffItem, planHash, planImport } from "../src/content/import-plan.js";
 import type { ExistingItem } from "../src/content/import-plan.js";
 import { compareIds } from "../src/content/content-modules.js";
-import { aircraftIdentifierMapping } from "../src/content/modules/aircraft-identifier.js";
+import { codeSearchMapping } from "../src/content/modules/code-search.js";
 import { militaryMapping } from "../src/content/modules/military.js";
+
+/** The Military mapping without its reserved ids, so these planner tests number from mil-a1. */
+const plainMapping = { ...militaryMapping, pinnedIds: undefined };
 
 const data = (answer: string, n = 0) => ({ answer, wrong: ["b", "c", "d"], sourceFile: `f${n}.jpg`, photographer: "P" });
 
@@ -32,7 +35,7 @@ const stored = (n: number, answer = `A${n}`, version = 1, rank: ExistingItem["ra
 ];
 
 const plan = (rows: ParsedRow[], existing: [string, ExistingItem][], kind: SheetKind) =>
-  planImport(rows, new Map(existing), { kind, mapping: militaryMapping });
+  planImport(rows, new Map(existing), { kind, mapping: plainMapping });
 const admin = (rows: ParsedRow[], existing: [string, ExistingItem][] = []) => plan(rows, existing, "admin_export");
 const sheet = (rows: ParsedRow[], existing: [string, ExistingItem][] = []) => plan(rows, existing, "client_sheet");
 
@@ -282,143 +285,283 @@ describe("helpers", () => {
   });
 });
 
-describe("planImport: keyIsId modules (Identifier: the id comes from the sheet)", () => {
-  const idata = (answer: string, file: string) => ({ answer, wrong: ["b", "c", "d"], sourceFile: file });
-  /** A client-sheet row: the parser puts the id it derived in naturalKey. */
-  const irow = (key: string, answer = "A", rank: ParsedRow["rank"] = "trainee", file = "ai-a1.jpg"): ParsedRow => ({
+describe("planImport: keyIsId modules (Code Search: the id comes from the sheet)", () => {
+  const cdata = (code: string) => ({ letters: "ABC", targets: [{ code }] });
+  /** A client-sheet row: the parser puts the id it read in naturalKey. */
+  const crow = (key: string, code = "AAA", rank: ParsedRow["rank"] = "trainee"): ParsedRow => ({
     row: 4,
     id: undefined,
     naturalKey: key,
     version: undefined,
     rank,
-    data: idata(answer, file),
+    data: cdata(code),
   });
-  const istored = (id: string, answer = "A", file = "ai-a1.jpg", version = 1, status: ExistingItem["status"] = "approved"): [string, ExistingItem] => [
+  const cstored = (id: string, code = "AAA", version = 1, status: ExistingItem["status"] = "approved"): [string, ExistingItem] => [
     id,
-    { id, rank: "trainee", status, version, data: idata(answer, file) },
+    { id, rank: "trainee", status, version, data: cdata(code) },
   ];
-  const iplan = (rows: ParsedRow[], existing: [string, ExistingItem][], kind: SheetKind) =>
-    planImport(rows, new Map(existing), { kind, mapping: aircraftIdentifierMapping });
+  const cplan = (rows: ParsedRow[], existing: [string, ExistingItem][], kind: SheetKind) =>
+    planImport(rows, new Map(existing), { kind, mapping: codeSearchMapping });
 
-  it("a client sheet creates each row under the id it carries, with gaps and a -2 suffix, no sequence", () => {
-    const p = iplan([irow("ai-a1"), irow("ai-a11", "B"), irow("ai-a11-2", "C"), irow("ai-a31", "D")], [], "client_sheet");
+  it("a client sheet creates each row under the id it carries, with gaps, no sequence", () => {
+    const p = cplan([crow("CS-TR-0001"), crow("CS-TR-0011", "BBB"), crow("CS-TR-0031", "CCC")], [], "client_sheet");
     expect(p.issues).toEqual([]);
     expect(p.rows.map((r) => [r.id, r.action])).toEqual([
-      ["ai-a1", "create"],
-      ["ai-a11", "create"],
-      ["ai-a11-2", "create"],
-      ["ai-a31", "create"],
+      ["CS-TR-0001", "create"],
+      ["CS-TR-0011", "create"],
+      ["CS-TR-0031", "create"],
     ]);
-    expect(p.counts).toEqual({ created: 4, updated: 0, unchanged: 0, retired: 0 });
+    expect(p.counts).toEqual({ created: 3, updated: 0, unchanged: 0, retired: 0 });
   });
 
   it("a key that is not an id of the module is a row error, never guessed", () => {
-    const p = iplan([irow("mil-a1"), irow("ai-a0"), irow("ai-a5-1")], [], "client_sheet");
+    const p = cplan([crow("mil-a1"), crow("CS-TR-12"), crow("ai-a5")], [], "client_sheet");
     expect(p.rows).toEqual([]);
     expect(p.issues.map((i) => [i.level, i.message])).toEqual([
       ["error", expect.stringContaining('"mil-a1" is not a valid id')],
-      ["error", expect.stringContaining('"ai-a0" is not a valid id')],
-      ["error", expect.stringContaining('"ai-a5-1" is not a valid id')],
+      ["error", expect.stringContaining('"CS-TR-12" is not a valid id')],
+      ["error", expect.stringContaining('"ai-a5" is not a valid id')],
     ]);
   });
 
   it("a repeated key is a row error on the later row; a blank one too", () => {
-    const p = iplan([irow("ai-a1"), irow("ai-a1", "B"), irow("")], [], "client_sheet");
-    expect(p.rows.map((r) => r.id)).toEqual(["ai-a1"]);
+    const p = cplan([crow("CS-TR-0001"), crow("CS-TR-0001", "BBB"), crow("")], [], "client_sheet");
+    expect(p.rows.map((r) => r.id)).toEqual(["CS-TR-0001"]);
     expect(p.issues).toHaveLength(2);
     expect(p.issues.every((i) => i.level === "error")).toBe(true);
   });
 
-  it("matches stored items by id, not by file: two stored items on one photo are not ambiguous", () => {
-    const existing = [istored("ai-a11", "A", "ai-a11.jpg"), istored("ai-a11-2", "B", "ai-a11.jpg")];
-    const p = iplan([irow("ai-a11", "A", "trainee", "ai-a11.jpg"), irow("ai-a11-2", "B", "trainee", "ai-a11.jpg")], existing, "client_sheet");
+  it("matches stored items by id: a re-run is all unchanged", () => {
+    const p = cplan([crow("CS-TR-0001"), crow("CS-TR-0002", "BBB")], [cstored("CS-TR-0001"), cstored("CS-TR-0002", "BBB")], "client_sheet");
     expect(p.issues).toEqual([]);
     expect(p.rows.map((r) => [r.id, r.action, r.expectedVersion])).toEqual([
-      ["ai-a11", "unchanged", 1],
-      ["ai-a11-2", "unchanged", 1],
+      ["CS-TR-0001", "unchanged", 1],
+      ["CS-TR-0002", "unchanged", 1],
     ]);
     expect(p.requiresConfirm).toBe(false);
   });
 
-  it("a changed answer is an update with a diff (and needs confirmation); a changed file name is an update too, not a new item", () => {
-    const p = iplan([irow("ai-a1", "Changed", "trainee", "ai-a1.png")], [istored("ai-a1")], "client_sheet");
-    expect(p.rows).toHaveLength(1);
-    expect(p.rows[0]).toMatchObject({ id: "ai-a1", action: "update", expectedVersion: 1 });
-    expect(p.rows[0]?.diff?.map((d) => d.field)).toEqual(["answer", "sourceFile"]);
+  it("a changed board is an update with a diff (and needs confirmation)", () => {
+    const p = cplan([crow("CS-TR-0001", "ZZZ")], [cstored("CS-TR-0001")], "client_sheet");
+    expect(p.rows[0]).toMatchObject({ id: "CS-TR-0001", action: "update", expectedVersion: 1 });
+    expect(p.rows[0]?.diff?.map((d) => d.field)).toEqual(["targets[0].code"]);
     expect(p.requiresConfirm).toBe(true);
   });
 
   it("approved items the sheet no longer lists are retired, reported by id, in id order; retired ones return as approved", () => {
-    const p = iplan([irow("ai-a2")], [istored("ai-a1"), istored("ai-a2"), istored("ai-a10"), istored("ai-a10-2"), istored("ai-a3", "A", "x.jpg", 1, "retired")], "client_sheet");
-    expect(p.retirements).toEqual([
-      { id: "ai-a1", naturalKey: "ai-a1", expectedVersion: 1 },
-      { id: "ai-a10", naturalKey: "ai-a10", expectedVersion: 1 },
-      { id: "ai-a10-2", naturalKey: "ai-a10-2", expectedVersion: 1 },
+    const p = cplan([crow("CS-TR-0002")], [cstored("CS-TR-0001"), cstored("CS-TR-0002"), cstored("CS-TR-0010"), cstored("CS-TR-0003", "AAA", 1, "retired")], "client_sheet");
+    expect(p.retirements.map((r) => [r.id, r.naturalKey])).toEqual([
+      ["CS-TR-0001", "CS-TR-0001"],
+      ["CS-TR-0010", "CS-TR-0010"],
     ]);
-    const back = iplan([irow("ai-a3", "A", "trainee", "x.jpg")], [istored("ai-a3", "A", "x.jpg", 1, "retired")], "client_sheet");
-    expect(back.rows[0]).toMatchObject({ id: "ai-a3", action: "update", reactivate: true });
+    const back = cplan([crow("CS-TR-0003")], [cstored("CS-TR-0003", "AAA", 1, "retired")], "client_sheet");
+    expect(back.rows[0]).toMatchObject({ id: "CS-TR-0003", action: "update", reactivate: true });
   });
 
-  it("an admin export may add any id of the right shape (no sequence ceiling) and the file name need not be unique", () => {
+  it("an admin export may add any id of the right shape (no sequence ceiling)", () => {
     const rows: ParsedRow[] = [
-      { ...irow("ai-a900", "N", "trainee", "ai-a1.jpg"), id: "ai-a900" },
-      { ...irow("ai-a1", "A", "trainee", "ai-a1.jpg"), id: "ai-a1" },
+      { ...crow("CS-TR-0900", "NEW"), id: "CS-TR-0900" },
+      { ...crow("CS-TR-0001"), id: "CS-TR-0001" },
     ];
-    const p = iplan(rows, [istored("ai-a1")], "admin_export");
+    const p = cplan(rows, [cstored("CS-TR-0001")], "admin_export");
     expect(p.issues).toEqual([]);
     expect(p.rows.map((r) => [r.id, r.action])).toEqual([
-      ["ai-a900", "create"],
-      ["ai-a1", "unchanged"],
+      ["CS-TR-0900", "create"],
+      ["CS-TR-0001", "unchanged"],
     ]);
   });
 
-  it("an admin export refuses an id of the wrong shape, and a rank edit of one item beside another on the same photo is not a conflict", () => {
-    const bad = iplan([{ ...irow("x", "N"), id: "ai-a-9" }], [], "admin_export");
-    expect(bad.issues).toEqual([expect.objectContaining({ level: "error", id: "ai-a-9", message: expect.stringContaining("not a valid id") })]);
-
-    const existing = [istored("ai-a11", "A", "ai-a11.jpg"), istored("ai-a11-2", "B", "ai-a11.jpg")];
-    const edit = iplan([{ ...irow("ai-a11", "A", "captain", "ai-a11.jpg"), id: "ai-a11", version: 1 }], existing, "admin_export");
-    expect(edit.issues).toEqual([]);
-    expect(edit.rows[0]).toMatchObject({ id: "ai-a11", action: "update" });
+  it("an admin export refuses an id of the wrong shape", () => {
+    const bad = cplan([{ ...crow("x", "NEW"), id: "CS-TR-9" }], [], "admin_export");
+    expect(bad.issues).toEqual([expect.objectContaining({ level: "error", id: "CS-TR-9" })]);
   });
 });
 
-describe("planImport: positionalIds (Military: Unity's row-based numbers into an empty module)", () => {
-  const at = (n: number, position: number): ParsedRow => ({ ...sheetRow(n), position });
+describe("planImport: natural key with rank, repeated keys, pinned ids", () => {
+  const key = (file: string, rank: string) => `${file}\u0000${rank}`;
+  const rankedMapping = {
+    ...plainMapping,
+    naturalKey: (d: unknown, rank: string) => `${(d as { sourceFile: string }).sourceFile}\u0000${rank}`,
+  };
+  /** A client row of a rank-keyed module. */
+  const rrow = (file: string, rank: ParsedRow["rank"] = "trainee", answer = "A", extra: Partial<ParsedRow> = {}): ParsedRow => ({
+    row: 4,
+    id: undefined,
+    naturalKey: key(file, rank),
+    version: undefined,
+    rank,
+    data: { ...data(answer), sourceFile: file },
+    ...extra,
+  });
+  const rstored = (n: number, file: string, rank: ExistingItem["rank"] = "trainee", answer = "A", status: ExistingItem["status"] = "approved"): [string, ExistingItem] => [
+    `mil-a${n}`,
+    { id: `mil-a${n}`, rank, status, version: 1, data: { ...data(answer), sourceFile: file } },
+  ];
+  const run = (rows: ParsedRow[], existing: [string, ExistingItem][], mapping: object = rankedMapping, kind: SheetKind = "client_sheet") =>
+    planImport(rows, new Map(existing), { kind, mapping: mapping as typeof militaryMapping });
+  const ids = (p: ReturnType<typeof run>) => p.rows.map((r) => [r.id, r.action]);
 
-  it("an empty module creates each row under formatId(position), so a gap stays a gap", () => {
-    const planned = sheet([at(1, 1), at(2, 2), at(3, 4)]);
-    expect(planned.issues).toEqual([]);
-    expect(planned.rows.map((r) => r.id)).toEqual(["mil-a1", "mil-a2", "mil-a4"]);
+  it("matches by the rank-aware key: the same file at another rank is a different question; a re-run is all unchanged", () => {
+    const existing = [rstored(1, "a.jpg", "trainee"), rstored(2, "a.jpg", "captain")];
+    const again = run([rrow("a.jpg", "trainee"), rrow("a.jpg", "captain")], existing);
+    expect(again.issues).toEqual([]);
+    expect(ids(again)).toEqual([["mil-a1", "unchanged"], ["mil-a2", "unchanged"]]);
+    expect(again.requiresConfirm).toBe(false);
+    // A rank change is a new key: the old item retires and a new id is created.
+    const moved = run([rrow("a.jpg", "first-officer"), rrow("a.jpg", "captain")], existing);
+    expect(ids(moved)).toEqual([["mil-a3", "create"], ["mil-a2", "unchanged"]]);
+    expect(moved.retirements.map((r) => [r.id, r.naturalKey])).toEqual([["mil-a1", key("a.jpg", "trainee")]]);
   });
 
-  it("a module with stored items ignores position: the usual file-name matching and next free id", () => {
-    const planned = sheet([at(1, 5), at(2, 9), at(3, 7)], [stored(1), stored(2, "old")]);
-    expect(planned.rows.map((r) => [r.id, r.action])).toEqual([["mil-a1", "unchanged"], ["mil-a2", "update"], ["mil-a3", "create"]]);
+  it("the admin-export path builds the key with the new rank too", () => {
+    const edit: ParsedRow = { ...rrow("a.jpg", "captain"), id: "mil-a1", version: 1 };
+    const p = run([edit], [rstored(1, "a.jpg", "trainee"), rstored(2, "a.jpg", "captain")], rankedMapping, "admin_export");
+    // The edited item takes the key of mil-a2: a clash for a module without repeatedKeys, none with it.
+    expect(p.issues).toEqual([expect.objectContaining({ id: "mil-a1", level: "error", message: expect.stringContaining("already used by mil-a2") })]);
+    const ok = run([edit], [rstored(1, "a.jpg", "trainee"), rstored(2, "a.jpg", "captain")], { ...rankedMapping, repeatedKeys: true }, "admin_export");
+    expect(ok.issues).toEqual([]);
+    expect(ok.rows[0]).toMatchObject({ id: "mil-a1", action: "update" });
   });
 
-  it("a row without a position is numbered in row order, as before", () => {
-    expect(sheet([sheetRow(1), sheetRow(2)]).rows.map((r) => r.id)).toEqual(["mil-a1", "mil-a2"]);
+  describe("repeatedKeys", () => {
+    const rep = { ...rankedMapping, repeatedKeys: true as const };
+    const same = (answer: string, row: number): ParsedRow => ({ ...rrow("a.jpg", "trainee", answer), row });
+
+    it("without the flag a repeated key stays a row error", () => {
+      const p = run([same("A", 4), same("B", 5)], []);
+      expect(p.rows).toHaveLength(1);
+      expect(p.issues).toEqual([expect.objectContaining({ row: 5, level: "error", message: expect.stringContaining("is repeated (first used on row 4)") })]);
+    });
+
+    it("two rows, two stored: paired in order (sheet order against id number), a re-run is unchanged", () => {
+      const p = run([same("A", 4), same("B", 5)], [rstored(11, "a.jpg", "trainee", "B"), rstored(2, "a.jpg", "trainee", "A")], rep);
+      expect(p.issues).toEqual([]);
+      expect(ids(p)).toEqual([["mil-a2", "unchanged"], ["mil-a11", "unchanged"]]);
+      expect(p.retirements).toEqual([]);
+    });
+
+    it("three rows, two stored: the surplus row creates", () => {
+      const p = run([same("A", 4), same("B", 5), same("C", 6)], [rstored(1, "a.jpg", "trainee", "A"), rstored(2, "a.jpg", "trainee", "B")], rep);
+      expect(ids(p)).toEqual([["mil-a1", "unchanged"], ["mil-a2", "unchanged"], ["mil-a3", "create"]]);
+    });
+
+    it("one row, two stored: the surplus stored item retires", () => {
+      const p = run([same("A", 4)], [rstored(1, "a.jpg", "trainee", "A"), rstored(2, "a.jpg", "trainee", "B")], rep);
+      expect(ids(p)).toEqual([["mil-a1", "unchanged"]]);
+      expect(p.retirements.map((r) => r.id)).toEqual(["mil-a2"]);
+    });
+
+    it("pairs approved items ahead of retired ones: one row, ai-a5 retired and ai-a9 approved, takes ai-a9 and reactivates nothing", () => {
+      const p = run([same("A", 4)], [rstored(5, "a.jpg", "trainee", "A", "retired"), rstored(9, "a.jpg", "trainee", "A")], rep);
+      expect(p.issues).toEqual([]);
+      expect(ids(p)).toEqual([["mil-a9", "unchanged"]]);
+      expect(p.rows[0]?.reactivate).toBeUndefined();
+      expect(p.retirements).toEqual([]);
+      expect(p.requiresConfirm).toBe(false);
+    });
+
+    it("two rows into an empty module create two ids", () => {
+      expect(ids(run([same("A", 4), same("B", 5)], [], rep))).toEqual([["mil-a1", "create"], ["mil-a2", "create"]]);
+    });
   });
 
-  it("a position beyond what an id can express is a row error", () => {
-    const planned = sheet([at(1, 1_000_000)]);
-    expect(planned.rows).toEqual([]);
-    expect(planned.issues).toEqual([expect.objectContaining({ level: "error", message: expect.stringContaining("no id left") })]);
+  describe("pinnedId", () => {
+    const pins = ["mil-a1", "mil-a2", "mil-a3", "mil-a4"];
+    const pm = { ...militaryMapping, pinnedIds: pins };
+    const pin = (n: number, id: string, row = n + 3): ParsedRow => ({ ...sheetRow(n), row, pinnedId: id });
+
+    it("an empty module: new rows ahead of the pinned rows get numbers above every pin; pinned rows keep theirs", () => {
+      const p = run([sheetRow(9, "N1", "trainee", "n1.jpg"), pin(1, "mil-a3"), sheetRow(8, "N2", "trainee", "n2.jpg"), pin(2, "mil-a1")], [], pm);
+      expect(p.issues).toEqual([]);
+      expect(ids(p)).toEqual([["mil-a5", "create"], ["mil-a3", "create"], ["mil-a6", "create"], ["mil-a1", "create"]]);
+    });
+
+    it("pins also reserve their numbers when the mapping lists none (a pin in the file counts)", () => {
+      const p = run([sheetRow(9, "N", "trainee", "n.jpg"), pin(1, "mil-a7")], [], plainMapping);
+      expect(ids(p)).toEqual([["mil-a8", "create"], ["mil-a7", "create"]]);
+    });
+
+    it("a stored retired id still holds its number", () => {
+      const p = run([sheetRow(9, "N", "trainee", "n.jpg")], [rstored(6, "old.jpg", "trainee", "A", "retired")], pm);
+      expect(ids(p)).toEqual([["mil-a7", "create"]]);
+    });
+
+    it("an unmatched row with a pin updates the stored item of that id; the old file no longer matches and nothing else retires", () => {
+      const renamed: ParsedRow = { ...sheetRow(1, "A1", "trainee", "renamed.jpg"), pinnedId: "mil-a1" };
+      const p = run([renamed], [stored(1)], pm);
+      expect(p.rows).toMatchObject([{ id: "mil-a1", action: "update", expectedVersion: 1 }]);
+      expect(p.rows[0]?.diff).toEqual([{ field: "sourceFile", from: "f1.jpg", to: "renamed.jpg" }]);
+      expect(p.retirements).toEqual([]);
+    });
+
+    it("a retired pinned item is updated with reactivate", () => {
+      const p = run([pin(1, "mil-a1")], [stored(1, "A1", 3, "trainee", "retired")], pm);
+      expect(p.rows[0]).toMatchObject({ id: "mil-a1", action: "update", reactivate: true, expectedVersion: 3 });
+      expect(p.requiresConfirm).toBe(true);
+    });
+
+    it("a pin whose stored item another row already matched by key is a row error, in both row orders", () => {
+      // mil-a1 holds f1.jpg; row f1 matches it by key, row f2 is pinned to mil-a1.
+      const matcher = sheetRow(1);
+      const pinned: ParsedRow = { ...sheetRow(2), pinnedId: "mil-a1" };
+      for (const order of [[matcher, pinned], [pinned, matcher]]) {
+        const p = run(order, [stored(1)], pm);
+        expect(p.rows.map((r) => [r.id, r.action])).toEqual([["mil-a1", "unchanged"]]);
+        expect(p.issues).toEqual([expect.objectContaining({ level: "error", message: expect.stringContaining("already belongs to another row") })]);
+      }
+    });
+
+    it("two rows with one pin: the later row is an error", () => {
+      const p = run([pin(1, "mil-a2"), pin(2, "mil-a2")], [], pm);
+      expect(ids(p)).toEqual([["mil-a2", "create"]]);
+      expect(p.issues).toEqual([expect.objectContaining({ row: 5, level: "error", message: expect.stringContaining("already pinned by row 4") })]);
+    });
+
+    it("a pin that fails idNumber is a row error", () => {
+      const p = run([pin(1, "ai-a1")], [], pm);
+      expect(p.rows).toEqual([]);
+      expect(p.issues).toEqual([expect.objectContaining({ level: "error", message: expect.stringContaining("not a valid id") })]);
+    });
+
+    it("a key match whose id differs from the pin is a row error", () => {
+      const p = run([pin(1, "mil-a4")], [stored(1)], pm);
+      expect(p.rows).toEqual([]);
+      expect(p.issues).toEqual([expect.objectContaining({ id: "mil-a1", level: "error", message: expect.stringContaining("pinned to mil-a4") })]);
+    });
+
+    it("a key match with the same pin is fine, and a re-run of pinned rows is all unchanged", () => {
+      const p = run([pin(1, "mil-a1"), pin(3, "mil-a3")], [stored(1), stored(3)], pm);
+      expect(p.issues).toEqual([]);
+      expect(ids(p)).toEqual([["mil-a1", "unchanged"], ["mil-a3", "unchanged"]]);
+      expect(p.requiresConfirm).toBe(false);
+    });
+
+    it("the Military mapping reserves mil-a1..a33 (mil-a7 included): a sheet with no pinned row numbers from mil-a34", () => {
+      const p = run([sheetRow(1, "N", "trainee", "n.jpg")], [], militaryMapping);
+      expect(ids(p)).toEqual([["mil-a34", "create"]]);
+    });
+
+    it("an admin export ignores pins", () => {
+      const p = admin([{ ...row(1), pinnedId: "mil-a9" }], [stored(1)]);
+      expect(p.issues).toEqual([]);
+      expect(p.rows.map((r) => r.action)).toEqual(["unchanged"]);
+    });
+
+    it("refuses a keyIsId mapping with a pinned row", () => {
+      expect(() => run([pin(1, "mil-a1")], [], { ...militaryMapping, keyIsId: true })).toThrow(/keyIsId/);
+    });
   });
 
-  it("a blank file name is still a row error in the planner (backstop)", () => {
-    const planned = sheet([{ ...at(1, 1), naturalKey: "" }]);
-    expect(planned.issues).toEqual([expect.objectContaining({ level: "error", message: expect.stringContaining("File name is empty") })]);
-  });
+  describe("answer-change warning", () => {
+    it("a key match that changes the answer warns (and is still an update); an unchanged answer does not", () => {
+      const p = sheet([sheetRow(1, "New"), sheetRow(2)], [stored(1), stored(2)]);
+      expect(p.issues).toEqual([expect.objectContaining({ row: 4, id: "mil-a1", level: "warning", message: expect.stringContaining("Card key stays") })]);
+      expect(p.rows[0]?.action).toBe("update");
+    });
 
-  it("refuses positionalIds together with keyIsId", () => {
-    expect(() =>
-      planImport([at(1, 1)], new Map(), { kind: "client_sheet", mapping: { ...militaryMapping, keyIsId: true, positionalIds: true } }),
-    ).toThrow(/keyIsId and positionalIds/);
-  });
-
-  it("does not change the plan hash of an existing sheet (position is not part of the plan)", () => {
-    expect(planHash(sheet([at(1, 1), at(2, 2)]))).toBe(planHash(sheet([sheetRow(1), sheetRow(2)])));
+    it("a pin match that changes the answer warns too", () => {
+      const p = sheet([{ ...sheetRow(9, "New", "trainee", "other.jpg"), pinnedId: "mil-a1" }], [stored(1)]);
+      expect(p.issues).toEqual([expect.objectContaining({ id: "mil-a1", level: "warning" })]);
+    });
   });
 });

@@ -85,16 +85,17 @@ export class ContentItemEditService {
   ) {}
 
   async edit(mapping: ContentModuleMapping, id: string, expectedVersion: number, change: ItemEdit, principal: string): Promise<ItemChange> {
-    // The payload rules are the mapping's own (the sheet parser calls the same function), checked before any lock.
-    let checked: { data: Record<string, unknown> } | undefined;
-    if (change.data !== undefined) {
-      const result = mapping.validatePayload(change.data);
-      if (result.problems.length > 0) {
-        throw new ApiError(422, "import_invalid", `The item is not valid: ${result.problems.join(" ")} Nothing was changed.`);
-      }
-      checked = { data: result.data };
-    }
     return this.run(mapping.module, id, expectedVersion, principal, async (tx, stored, existing, now) => {
+      // The payload rules are the mapping's own (the sheet parser calls the same function). A payload equal to the stored one is
+      // not validated: items in an older shape (Runway state/size, legacy Identifier) must still be able to change rank.
+      let checked: { data: Record<string, unknown> } | undefined;
+      if (change.data !== undefined && canonicalJson(change.data) !== canonicalJson(stored.data)) {
+        const result = mapping.validatePayload(change.data);
+        if (result.problems.length > 0) {
+          throw new ApiError(422, "import_invalid", `The item is not valid: ${result.problems.join(" ")} Nothing was changed.`);
+        }
+        checked = { data: result.data };
+      }
       const rank = change.rank ?? (isRank(stored.rank) ? stored.rank : undefined);
       if (!rank) throw new ApiError(422, "import_invalid", "The stored rank is not valid; send a rank. Nothing was changed.");
       // Every payload field is client text (answers, file name, credit, Code Search board): it changes only through a sheet
@@ -114,7 +115,7 @@ export class ContentItemEditService {
       // The natural-key rule lives in the planner (non-blank, unique across the module, retired items included):
       // plan this one row as an admin-export update against the locked rows and take any error it finds.
       const plan = planImport(
-        [{ row: 1, id, naturalKey: mapping.naturalKey(data), version: stored.version, rank, data }],
+        [{ row: 1, id, naturalKey: mapping.naturalKey(data, rank), version: stored.version, rank, data }],
         existing,
         { kind: "admin_export", mapping },
       );

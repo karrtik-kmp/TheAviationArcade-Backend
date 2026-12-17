@@ -218,7 +218,7 @@ export function releaseCoverage(module: ReleaseModule, chosen: readonly ReleaseI
  * the Trip, and staff see the shortfall on the coverage route.
  */
 export function coverageErrors(coverage: { perRank: Record<Rank, { flights: number }>; unusable: readonly string[]; noSource?: readonly string[] }): string[] {
-  const errors = coverage.unusable.map((id) => `${id}: the stored question is not usable (an answer and three wrong answers are needed).`);
+  const errors = coverage.unusable.map((id) => `${id}: the stored question is not usable (an answer and three to five different wrong answers are needed).`);
   for (const id of coverage.noSource ?? []) errors.push(`${id}: the stored question has no source file.`);
   for (const rank of RANKS) {
     if (coverage.perRank[rank].flights === 0) errors.push(`${rank}: no approved question at this rank or below, so a Trip cannot be dealt; add one.`);

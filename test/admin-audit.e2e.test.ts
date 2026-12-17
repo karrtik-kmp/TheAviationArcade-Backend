@@ -224,6 +224,7 @@ const DETAILS: Record<AdminAuditAction, { target: string; detail: Record<string,
   store_refund: { target: principal, actor: "store:apple_notification", detail: { store: "apple", productKind: "miles_pack", granted: 5000, clawed: 1200, shortfall: 3800 } },
   forum_action: { target: principal, detail: { actionId: 1, kind: "comment_remove", reasonLength: 20 } },
   account_media_erasure: { target: principal, detail: { phase: "requested", items: ["med-1"], published: 1, hidden: 0 }, actor: principal },
+  content_purge_module: { target: "identifier", actor: "operator:tester", detail: { module: "identifier", count: 2, ids: ["ai-a1", "ai-a2"] } },
 };
 
 /** Every key anywhere in the value, with the path to it. */

@@ -227,7 +227,7 @@ describe("coverage uses the backend dealer", () => {
     const pool = [...Array.from({ length: 10 }, (_, i) => ranked(i + 1, "trainee")), broken];
     const result = releaseCoverage(MIL, pool);
     expect(result.unusable).toEqual(["mil-a11"]);
-    expect(coverageErrors(result)).toEqual(["mil-a11: the stored question is not usable (an answer and three wrong answers are needed)."]);
+    expect(coverageErrors(result)).toEqual(["mil-a11: the stored question is not usable (an answer and three to five different wrong answers are needed)."]);
   });
 
   it("an item with a blank source file is named, not silently dropped from coverage", () => {
