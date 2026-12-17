@@ -19,7 +19,7 @@ Vocabulary: a backend Round = a Unity Flight; a backend Trip = a Unity Flight Se
 - **A perfect matching Round can be verified.** Perfect Rounds pay +50 SP and +50 Miles, plus streak and Perfect Manifest bonuses (points-progression.md). With no tap order, the server cannot refuse a claimed zero-error Round. That breaks "the server computes every award", so a derived `matches` fact must exist before delivery, and the Unity tap-order question is blocking.
 
 **Rulings.**
-- **G1 The 12-02 ruling is unmet, not unmeetable.** The 12-02 ruling sets ATC at 5/10/15 pairs, shown a page of 5 at a time (SRS OI-34, MG-MOD-05). This wave deals 5-pair boards only, as a dark stopgap. Do not claim the ruling is wrong.
+- **G1 Superseded 2026-12-17:** Josh set ATC at 5 pairs per round at every rank, so the 5-pair boards below are the rule, not a stopgap. Kept for the record: **The 12-02 ruling is unmet, not unmeetable.** The 12-02 ruling sets ATC at 5/10/15 pairs, shown a page of 5 at a time (SRS OI-34, MG-MOD-05). This wave deals 5-pair boards only, as a dark stopgap. Do not claim the ruling is wrong.
   - U-1 has three options:
     - (a) join the sheet's own `Source Round` parts 1 and 2 for First Officer and Captain at 10. The grouping is client-defined. The 57 clashing groups are skipped.
     - (b) "page of 5": a 10- or 15-pair board is 2 or 3 stored 5-pair rounds of that rank, shown one page at a time.
@@ -404,7 +404,7 @@ Importing the real masters into any database is an ops step after M1, and needs 
 - **U-8 Dealing.** Default: own rank only, as Code Search does; lower-rank mixing is not built.
 
 **Josh (through the Unity session's `CLIENT_CONTENT_IMPORT.md`)**
-- J-1 Confirm 5 airports per ATC round at every rank (the Flight Manual and the OI-34 answer say so).
+- J-1 Confirm 5 airports per ATC round at every rank (the Flight Manual and the OI-34 answer say so). **Answered 2026-12-17: 5 at every rank.**
 - J-2 Does V2 supersede the per-rank Google Sheets? Please send the missing `Corrections` sheet.
 - J-3 Typed mode at Check Airman and Chief Pilot: what exactly is it, and how should ambiguous labels (Chicago, London, Tokyo) be handled?
 - J-4 Timers per module and rank: is the 10-30 table final, and what are the Call Sign Check Airman and Chief Pilot clocks?
