@@ -6,8 +6,10 @@ export type DemoProduct = Omit<StoreProductRow, "version" | "createdAt" | "updat
 /**
  * The one seed list (user ruling R1, docs/plans/purchases.md): the client's catalog from Unity `Contracts/products.v1.json`
  * (CF-33 / BLK-13). The hint counts and the monthly/yearly split are the client's numbers; the Miles pack ids and amounts
- * (5,000 and 25,000, user ruling monetization U11, wave P-E) are placeholders too (amounts CQ7). The store ids are PLACEHOLDERS
- * (final ids: Unity Q4), which is why every row is `demo` (never listed or sold in production). Titles are plain staff labels.
+ * (5,000 and 25,000, user ruling monetization U11, wave P-E) are placeholders too (amounts CQ7). The hint and Miles pack store
+ * ids are PLACEHOLDERS (final ids: Unity Q4). The two First Class Pass ids are real on Google Play: the user created
+ * `aa.firstclass.monthly` and `aa.firstclass.yearly` in Play Console on 2026-12-17 (root PROJECT_STATE §3); the App Store ids are
+ * still open. Every row stays `demo` (never listed or sold in production) until all ids are final. Titles are plain staff labels.
  * Seeded by `npm run store:seed-demo` (slice P-B) and by test/store-helpers.ts. Prices are not stored: the store owns them.
  */
 export const DEMO_PRODUCTS: readonly DemoProduct[] = [
