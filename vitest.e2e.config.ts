@@ -36,6 +36,8 @@ delete process.env.LEVELPLAY_REWARDS;
 delete process.env.LEVELPLAY_PRIVATE_KEY_FILE;
 // Nor the forum gate and its limits (docs/plans/community-forum.md): the forum e2e suites set their own per app.
 for (const name of Object.keys(process.env)) if (name.startsWith("FORUM_")) delete process.env[name];
+// Nor real mail: a developer's .env may hold SMTP settings (contact form, ruling 2026-12-02); the contact suites fake the sender.
+for (const name of Object.keys(process.env)) if (name.startsWith("SMTP_")) delete process.env[name];
 
 // Local throwaway default (matches docker-compose.yml). Never the dev database.
 const DEFAULT_TEST_DATABASE_URL =
