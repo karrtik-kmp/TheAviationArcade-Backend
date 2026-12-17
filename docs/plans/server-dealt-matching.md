@@ -407,7 +407,7 @@ Importing the real masters into any database is an ops step after M1, and needs 
 - J-1 Confirm 5 airports per ATC round at every rank (the Flight Manual and the OI-34 answer say so). **Answered 2026-12-17: 5 at every rank.**
 - J-2 Does V2 supersede the per-rank Google Sheets? Please send the missing `Corrections` sheet.
 - J-3 Typed mode at Check Airman and Chief Pilot: what exactly is it, and how should ambiguous labels (Chicago, London, Tokyo) be handled?
-- J-4 Timers per module and rank: is the 10-30 table final, and what are the Call Sign Check Airman and Chief Pilot clocks?
+- J-4 Timers per module and rank: is the 10-30 table final, and what are the Call Sign Check Airman and Chief Pilot clocks? **ATC answered 2026-12-17: 35/30/25/20/20 s Trainee to Chief Pilot, final, may be tuned by an app update after playtests. Call Sign Check Airman and Chief Pilot still open.**
 
 **Unity (questions in `CLIENT_CONTENT_IMPORT.md`)**
 - Add `matchingBoards` decoding on Trip open (`FlightSegmentEnvelopeWire`).
