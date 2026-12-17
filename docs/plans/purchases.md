@@ -612,7 +612,7 @@ backup clone copies the working tree (it would then hold a second copy of the ke
    (stray store settings stop the backend from booting, `config.module.ts:522-526`), then restart.
 5. Rotation: new key in `airplane-games-9fe1e`, install, check, restart, delete the old key id in Cloud IAM, update the local
    `secrets/` copy.
-6. Done when, after the first sandbox purchase: `purchase.verify outcome=granted environment=sandbox` and
+6. Done when, after the first sandbox purchase: `purchase.verify outcome=valid environment=sandbox` (corrected 2026-12-17; paths now as in `docs/setup/store-credentials.md` "Hosted dev") and
    `purchase.acknowledge outcome=ok` in `apm2 logs`, the row in `GET /v1/admin/store/purchases`, and the order acknowledged in Play
    Console. (pm2 has no logrotate configured in `server/`; flagged to the server owner.)
 

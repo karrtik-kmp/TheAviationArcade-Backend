@@ -41,7 +41,8 @@ the same.
    alias works). On the test iPhone the sandbox account is under Settings → Developer → Sandbox Apple Account (or Settings → App Store on older
    iOS; verify); it appears after a development or TestFlight build first tries a purchase. Never sign in to iCloud with it. Sandbox purchases are free.
 6. **Server notifications (later, P4).** App Information → App Store Server Notifications: Version 2, a Production URL and a
-   Sandbox URL. This needs a public HTTPS address for the backend, which does not exist yet: skip this step for now.
+   Sandbox URL. For the dev sandbox test (possible since 2026-12-17): Version 2, **Sandbox URL** =
+   `https://dev.api.playairplanegames.com/api/v1/store/notifications/apple`, Production URL left empty until production carries the keys.
 
 **Send to the backend session:** Key ID, Issuer ID, the numeric Apple ID, and the path of the `.p8` file. Not the file itself.
 
@@ -67,11 +68,24 @@ the same.
    example `play-rtdn`). On the topic → Permissions → add principal `google-play-developer-notifications@system.gserviceaccount.com`
    with role **Pub/Sub Publisher**. Play Console → Monetize with Play → Monetization setup → Real-time developer notifications:
    enable, topic `projects/<project-id>/topics/play-rtdn`, choose **all notifications for subscriptions and one-time products**,
-   then **Send test message**. The push subscription to the backend needs the public HTTPS address (P4): do not create it yet. A topic without a
+   then **Send test message**. The push subscription (possible since 2026-12-17, see "Hosted dev" below) delivers to the backend. A topic without a
    subscription discards its messages (the test message too): notifications before P4 are lost, and P4 recovers refunds through
    the Voided Purchases API. Optional: add a pull subscription now so P4 can read the last 7 days.
 
 **Send to the backend session:** the project id, the service account email, the path of the JSON key file, and the topic name.
+
+## Status (2026-12-17)
+
+- **Google Play:** the user created `aa.firstclass.monthly` (USD 4.99/month, grace 7 days) and `aa.firstclass.yearly` (USD 49.99/year,
+  grace 14 days) in Play Console on 12-17; the changes wait for review there. **Check for duplicates first:** the 11-06 status below
+  already records both ids as ACTIVE subscriptions with one base plan each, and Play ids are permanent and unique per app. If Play
+  accepted the same ids again, they are either the 11-06 subscriptions edited (fine) or in a different app or package (wrong: the
+  backend and `stores:check` read `com.airplane.games` only). Confirm in Play Console → Monetize with Play → Subscriptions that the
+  app `com.airplane.games` shows each id once.
+- **App Store:** subscription group "First Class" (22552326) holds `aa.firstclass.monthly` and `aa.firstclass.yearly`, status
+  Prepare for Submission (12-17).
+- **Now possible (dev API is public):** Apple step 6 (server notifications, Sandbox URL only) and the Google Pub/Sub push
+  subscription (Google step 6). Steps and the server settings: "Hosted dev: First Class Pass sandbox test" below.
 
 ## Status (2026-11-06)
 
@@ -99,6 +113,96 @@ sign-off. Locally (PowerShell, in `Backend/`, real Firebase project inline for t
 $env:GOOGLE_PLAY_SERVICE_ACCOUNT_FILE="H:/Work/TheAviationArcade/Backend/secrets/play-service-account.json"; npm run stores:check`
 (then remove the three variables). On the dev server, as the app user, without a build and before editing the env file: see
 `docs/plans/purchases.md` wave P-K, K4 step 2. Exit 0 = every configured store passed; a WARN names a missing or mistyped product.
+
+## Hosted dev: First Class Pass sandbox test (2026-12-17, Checkpoint 3, MG-FCP-01)
+
+Root brief `docs/briefs/iap-store-setup.md`. Everything here is the user's to run on the server, with their sign-off; the
+Backend session runs nothing on hosted dev. Server layout (root `server/README.md`): the app runs from
+`/var/www/dev.api.playairplanegames.com/html/` (its cwd and repo root), secrets sit beside it in `envVar/` (root:aviation 0750,
+files 0640). This replaces the `/etc/aviation-arcade/secrets/` and `backend-dev.env` paths in `docs/plans/purchases.md` K4, written
+before that layout. The backend refuses a key file inside `html/`, so `envVar/` is the right place.
+
+**Webhooks (checked against the code):** routes are `POST /v1/store/notifications/apple` and `/google`; nginx serves the backend
+under `/api/`, so the public URLs are `https://dev.api.playairplanegames.com/api/v1/store/notifications/apple` and
+`.../api/v1/store/notifications/google`. Both are public (no Firebase login, no client-version header).
+- Apple: App Store Server Notifications **Version 2**, the dev URL as the **Sandbox URL**. Authenticated by Apple's signature; the
+  backend tries production then sandbox and records whichever verified. A "Request a Test Notification" is answered 200 and logged
+  as `"type":"TEST" ... "outcome":"ignored_type"`.
+- Google: Pub/Sub → topic `Airplane-Games-IAP-Playstore` → subscription, delivery **Push**, endpoint the dev Google URL,
+  **Enable authentication** on, a service account of the user's choice, **audience** = the endpoint URL (the console's default
+  when left blank). The backend accepts the push only if the token is RS256 from Google, its `aud` equals `GOOGLE_PUBSUB_AUDIENCE`
+  exactly, and its `email` equals `GOOGLE_PUBSUB_PUSH_SERVICE_ACCOUNT` exactly with `email_verified` true; otherwise 401 (no app
+  log line). Until both settings are set, the route answers 503 and Pub/Sub keeps retrying. Play Console "Send test message"
+  logs `google.rtdn type=test ... outcome=test` (only after the package check).
+
+**1. Copy the keys (from the user's Windows machine; `<user>@<server>` is the ssh login).**
+```
+scp "<path to>\AuthKey_9XXJXK6ZC3.p8" <user>@<server>:/tmp/apple-iap.p8
+scp "<path to>\play-service-account.json" <user>@<server>:/tmp/google-play.json
+```
+On the server:
+```
+D=/var/www/dev.api.playairplanegames.com/envVar
+sudo install -o root -g aviation -m 0640 /tmp/apple-iap.p8 "$D/apple-iap.p8"
+sudo install -o root -g aviation -m 0640 /tmp/google-play.json "$D/google-play.json"
+shred -u /tmp/apple-iap.p8 /tmp/google-play.json
+```
+Delete any extra downloaded copies on the Windows machine afterwards (keep the one in the secrets folder and the password manager).
+
+**2. Check before editing the env file** (read-only, as the app user, store settings inline; they win over `.env`):
+```
+cd /var/www/dev.api.playairplanegames.com/html
+sudo runuser -u aviation -- env STORE_VERIFIER=stores STORE_ENABLED=apple,google \
+  APPLE_BUNDLE_ID=com.airplane.games APPLE_IAP_KEY_ID=9XXJXK6ZC3 APPLE_IAP_ISSUER_ID=<issuer id> APPLE_APP_APPLE_ID=6822261921 \
+  APPLE_IAP_KEY_FILE=/var/www/dev.api.playairplanegames.com/envVar/apple-iap.p8 \
+  GOOGLE_PLAY_PACKAGE_NAME=com.airplane.games \
+  GOOGLE_PLAY_SERVICE_ACCOUNT_FILE=/var/www/dev.api.playairplanegames.com/envVar/google-play.json \
+  node --env-file=../envVar/.env scripts/stores-check.mjs
+```
+Exit 0 = both stores pass; a WARN names a missing or mistyped product id. It needs the deployed `dist/` (any deploy has it).
+
+**3. The env lines** (`sudo nano /var/www/dev.api.playairplanegames.com/envVar/.env`; back the file up first with
+`sudo install -o root -g aviation -m 0640 .env .env.bak`). Replace `STORE_VERIFIER=none` and uncomment:
+```
+STORE_VERIFIER=stores
+STORE_ENABLED=apple,google
+APPLE_BUNDLE_ID=com.airplane.games
+APPLE_IAP_KEY_ID=9XXJXK6ZC3
+APPLE_IAP_ISSUER_ID=<issuer id, a UUID>
+APPLE_APP_APPLE_ID=6822261921
+APPLE_IAP_KEY_FILE=/var/www/dev.api.playairplanegames.com/envVar/apple-iap.p8
+GOOGLE_PLAY_PACKAGE_NAME=com.airplane.games
+GOOGLE_PLAY_SERVICE_ACCOUNT_FILE=/var/www/dev.api.playairplanegames.com/envVar/google-play.json
+GOOGLE_PUBSUB_AUDIENCE=https://dev.api.playairplanegames.com/api/v1/store/notifications/google
+GOOGLE_PUBSUB_PUSH_SERVICE_ACCOUNT=<the push subscription's service account email>
+```
+Rules the backend enforces at start (a mistake stops it booting, naming the setting only): dev runs `APP_ENV=production`, so
+`STORE_ENABLED` must name exactly the configured stores (only Google ready: `STORE_ENABLED=google` and leave every `APPLE_*`
+commented); the two `GOOGLE_PUBSUB_*` lines go together or not at all (without them the Google route answers 503);
+`STORE_NOTIFICATIONS` stays unset (default `on`). Then `apm2 restart aviation-backend-dev --update-env`.
+
+**4. After the restart:** `apm2 logs aviation-backend-dev` shows `store verifier: stores (apple: key 9XXJXK6ZC3, google: <service
+account email>)`; `GET /api/health` 200; `GET /api/v1/store/products` (signed in) lists both Pass ids. If it does not, the live catalog rows are
+missing (K3: staff create `aa.firstclass.monthly` P1M and `aa.firstclass.yearly` P1Y with `demo: false`): a purchase of a product
+without a sellable row answers 200 `pending` with no store call and no log line. Then send the Apple test notification and Play's
+test message (lines above). Delete `.env.bak` once healthy. Rollback: restore `.env.bak` (or set `STORE_VERIFIER=none` and comment
+out every store line; stray store settings stop the boot), restart.
+
+**5. What to watch during the test** (`apm2 logs aviation-backend-dev`; hashes are 12 hex chars, tokens never logged):
+
+| Step | Log lines | Rows / reads |
+|---|---|---|
+| Purchase, Apple | `purchase.verify store=apple outcome=valid environment=sandbox reason=ok productId=aa.firstclass.monthly ...`; before a production release also WARN `... reason=production_refused_falling_back_to_sandbox` (expected) | `GET /v1/admin/store/purchases?store=apple` (a `store_transactions` row, environment sandbox, `grantedUntil`); `GET /v1/me/entitlements` answers `firstClassPass: true` with `firstClassUntil` and `productId`; `GET /v1/admin/store/players/:principal/entitlements` |
+| Purchase, Google | `purchase.verify outcome=valid environment=sandbox productId=... token=...`, then `purchase.acknowledge outcome=ok ...` | same reads with `store=google`; the order shows acknowledged in Play Console |
+| Renewal, Apple | JSON line `{"store":"apple","type":"DID_RENEW",...,"outcome":"applied"}` | `firstClassUntil` in `/v1/me/entitlements` moves forward |
+| Renewal, Google | `google.rtdn type=subscription subtype=2 outcome=applied ...` (subtype 2 = renewed) | same |
+| Cancel | Apple `DID_CHANGE_RENEWAL_STATUS` is logged `ignored_type` (no change); Google `subtype=3` keeps the Pass active until expiry. Expiry: Apple `"type":"EXPIRED"`, Google `subtype=13` → status `expired` | `firstClassPass` turns false after expiry |
+| Refund, Apple | `{"type":"REFUND",...,"outcome":"applied"}` | subscription status `revoked`, `firstClassPass` false |
+| Refund, Google | `google.rtdn type=voided subtype=2 outcome=applied` (or later `google.voided.sweep ... applied=1` on the hourly sweep) | same |
+| Trouble | Google push 401 (wrong audience or service account): no app line, Pub/Sub shows delivery failures; `google.token.exchange failed ...`; `purchase.verify ... reason=apple_rejected_credentials`; `apple.notification decode failed reason=...`; `store.ack still unacknowledged ...` | `GET /v1/admin/audit` holds `store_refund` rows for consumables only |
+
+No admin route lists `store_notifications` or the subscription table directly; the per-player entitlements view and the logs are
+the evidence.
 
 ## What the backend does with them
 
