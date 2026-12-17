@@ -74,7 +74,7 @@ Vocabulary: a backend Round = a Unity Flight; a backend Trip = a Unity Flight Se
 **User answers 2026-12-10 (binding).**
 - **U-1:** ask Josh first. Build 5-pair boards dark and change nothing about 10/15 until he answers J-1.
 - **U-2:** not yet. The server sends no timers this wave, and Unity keeps its table. Carry it later, once Josh confirms it is final and gives the Call Sign clocks (J-4).
-- **U-3:** typed mode is a **delivery precondition**. Matching delivery does not switch on until typed mode is built for ATC Check Airman and Chief Pilot. That needs its own Unity and Backend plan after J-3.
+- **U-3 (withdrawn 2026-12-17: N3, Josh, "No typing. Choosing from options at every rank", ATC and Call Sign; Unity ATC uses line-draw at Check Airman and Chief Pilot, 86cdd57):** typed mode was a **delivery precondition**. Matching delivery does not switch on until typed mode is built for ATC Check Airman and Chief Pilot. That needs its own Unity and Backend plan after J-3.
 - **U-6:** yes. After the build is verified locally, the two masters may be imported into hosted dev. No deploy and no switch change.
 
 ## 0. Pending gate (what the gate must decide)
